@@ -1,6 +1,5 @@
 tarpaulin-report.html
 target/
-Cargo.lock
 .ipynb_checkpoints/
 build_rs_cov.profraw
 *.fits
