@@ -1,116 +1,162 @@
 # celestial-solver
 
-Astronomical plate solver. Given an astronomical image and a star catalog, recovers the
-image's WCS solution — the mapping from pixel coordinates to sky coordinates.
+A plate solver: it finds where an astronomical image points by matching its
+stars against a Gaia/Hipparcos catalog, and returns the image's WCS, the
+mapping from pixel coordinates to sky coordinates.
 
 [![Crates.io](https://img.shields.io/crates/v/celestial-solver)](https://crates.io/crates/celestial-solver)
 [![Documentation](https://docs.rs/celestial-solver/badge.svg)](https://docs.rs/celestial-solver)
 [![License: MIT OR Apache-2.0](https://img.shields.io/crates/l/celestial-solver)](https://github.com/gaker/celestial)
 
-Matches star quads against a HEALPix-indexed Gaia/Hipparcos catalog, fits a TAN WCS, refines
-with weighted least squares, and optionally fits SIP polynomial distortion. Accepts any pixel
-type the FITS/XISF reader produces — no pre-processing required.
+You need a WCS to measure star positions, annotate a frame, stitch a mosaic
+or check where a mount pointed. Most capture programs (NINA, SharpCap, Ekos,
+SGP and others) already write a rough position, the time and the optics
+into the FITS header. The solver reads those, so a solve takes one call:
+
+```rust,ignore
+use celestial_catalog::query::catalog::Catalog;
+use celestial_images::formats::image::Image;
+use celestial_solver::solve::solve;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let img = Image::open("lights/m31_001.fits")?;
+    let catalog = Catalog::open("catalog.bin")?;
+
+    let result = solve(&img, &catalog).run()?;
+
+    println!("RMS: {:.3} px, {} stars matched", result.wcs.rms_px, result.wcs.n_stars);
+    println!("Projection origin: {:.4}°, {:.4}°", result.wcs.crval1, result.wcs.crval2);
+    Ok(())
+}
+```
+
+The catalog file comes from [celestial-catalog](../celestial-catalog), which
+has a download link and the steps to build one.
 
 ## Installation
 
 ```toml
 [dependencies]
 celestial-solver = "0.1"
-celestial-images = "0.1"   # opens FITS / XISF
+celestial-images = "0.1"   # opens FITS, XISF, PNG and TIFF
 celestial-catalog = "0.1"  # opens the star catalog
 ```
 
-## Example
+## What the solver reads from the header
 
-For any FITS image from a capture application (NINA, SharpCap, Ekos, SGP, PixInsight, etc.),
-the headers carry enough metadata that solving is one line:
+| Needed        | Header keywords, in the order tried                                                   |
+|---------------|---------------------------------------------------------------------------------------|
+| Position hint | The celestial WCS at the image center, `CRVAL1/2`, `RA`/`DEC`, `OBJCTRA`/`OBJCTDEC`   |
+| Epoch         | `MJD-OBS`, then `DATE-OBS` (with `TIME-OBS` when the date has no time)                |
+| Plate scale   | `FOCALLEN` (mm) and `XPIXSZ` (microns)                                                |
 
-```rust,ignore
-use celestial_images::formats::image::Image;
-use celestial_catalog::query::catalog::Catalog;
+The epoch moves catalog stars by their proper motion to the date of the
+image. The hint and the scale bound the search. By default the solver
+rejects a match whose plate scale is off from the hint by more than a factor
+of 2, or whose center is more than one field diagonal from the hint.
 
-let img = Image::open("lights/m31_001.fits")?;
-let catalog = Catalog::open("celestial-37M.bin")?;
-
-let result = celestial_solver::solve::solve(&img, &catalog).run()?;
-
-println!("RMS: {:.3} px, {} stars matched", result.wcs.rms_px, result.wcs.n_stars);
-println!("Projection origin: {:.4}°, {:.4}°", result.wcs.crval1, result.wcs.crval2);
-```
-
-The solver reads the header's celestial WCS at the image centre (or `CRVAL1/2`, `RA/DEC`,
-or `OBJCTRA/OBJCTDEC`) for the position hint, `MJD-OBS`/`DATE-OBS` for the epoch, and
-`FOCALLEN` + `XPIXSZ` for the plate scale.
-
-### Writing the solution back to the image
+## Write the solution back
 
 ```rust,ignore
-// Save a new file with WCS (and SIP, if fit) baked into the header.
-// Format dispatched on extension: .fits / .fit / .xisf
+// A new file with the WCS, and SIP if one was fitted, in the header.
+// The extension picks the format: .fits, .fit, .fts or .xisf.
 result.save_with(&img, "m31_001.solved.fits")?;
 
-// Or apply keywords to an in-memory Image you already have.
+// Or add the keywords to an Image you already hold.
 let mut annotated = img.clone();
 result.write_into(&mut annotated);
 ```
 
-### Overriding headers
+`save_with` leaves `img` unchanged and creates missing parent directories.
 
-The builder exposes one setter per piece of metadata. Missing fields fall back to headers.
+## Override a header value
+
+Each piece of metadata has a setter on the builder. Anything you don't set
+still comes from the header.
 
 ```rust,ignore
-// Scope has a focal reducer; FOCALLEN in the header reflects the bare OTA
-let result = celestial_solver::solve::solve(&img, &catalog)
-    .focal_length_mm(500)      // accepts any T: Into<f64>
+// The header's FOCALLEN is the bare telescope, but a focal reducer was in place.
+let result = solve(&img, &catalog)
+    .focal_length_mm(500)
     .run()?;
 ```
 
-### Images without headers
+The setters are `hint`, `epoch`, `focal_length_mm`, `pixel_size_um` and
+`plate_scale_arcsec`. A plate scale you set takes priority over the focal
+length and pixel size.
 
-For PNG, raw TIFF, or any image where the metadata lives elsewhere:
+## Images without headers
+
+PNG and TIFF files, or FITS files from software that writes no metadata,
+need everything passed in. `with_metadata` skips the header entirely:
 
 ```rust,ignore
-use celestial_solver::metadata::image_metadata::ImageMetadata;
 use celestial_coords::frames::icrs::ICRSPosition;
+use celestial_solver::metadata::image_metadata::ImageMetadata;
+use celestial_solver::solve::solve;
 use celestial_time::scales::utc::utc_from_calendar;
 
 let meta = ImageMetadata {
-    hint: ICRSPosition::from_degrees(83.633, 22.014)?,    // M1 (Crab)
+    hint: ICRSPosition::from_degrees(83.633, 22.014)?, // M1 (Crab)
     scale_arcsec: 1.5,
     epoch: utc_from_calendar(2026, 4, 21, 20, 0, 0.0)?.to_julian_date(),
     focal_mm: None,
     pixel_um: None,
 };
 
-let result = celestial_solver::solve::solve(&img, &catalog)
+let result = solve(&img, &catalog)
     .with_metadata(meta)
     .run()?;
 ```
 
 ## Pixel types
 
-`solve()` accepts any `Image` regardless of its pixel type. Raw8 from a planetary cam, raw16
-from a DSO session, stacked f32 masters — all handled natively, no conversion required.
+The solver takes any `Image` as it was read: 8-bit frames from a planetary
+camera, 16-bit raw frames, or stacked 32-bit float masters. You don't
+convert anything first.
 
-Saturation is estimated from the data for every pixel type: when two or more pixels share
-the image maximum and it is above the background, the limit is 90% of that maximum. Set
-`DetectionParams::saturation_adu` to override it. NaN pixels are treated as blank and
-skipped.
+Detection estimates the saturation level from the data. When two or more
+pixels share the image maximum and it is above the background, the limit is
+90% of that maximum. To set the limit yourself, use
+`DetectionParams::saturation_adu` (in `celestial_solver::detect`) through
+`SolveParams` and the builder's `params` method. NaN pixels count as blank
+and are skipped.
 
-## CLI
+## How a solve works
 
-The `image-solver` binary is behind the `cli` feature:
+1. **Detection.** A multi-scale wavelet filter builds a structure map. Its
+   connected regions become stars, centered by a thresholded barycenter.
+2. **Quad matching.** Hashes of four-star groups from the image are matched
+   against hashes built from the catalog stars around the hint.
+3. **Initial fit.** A weighted least-squares fit of a TAN WCS to the
+   matched pairs.
+4. **Refinement.** Every detected star is matched again against the
+   initial WCS, and the WCS is refitted with outlier rejection.
+5. **Distortion.** A SIP polynomial is fitted over the refined pairs. The
+   fit tries each order up to 4 by default and keeps the one with the
+   smallest leave-one-out residual, or no SIP at all.
+6. **Verification.** The solution is scored by its log-odds of being a real
+   match rather than chance. Every returned solution exceeds ln(10^9).
+
+`SolveParams` holds the tuning for each stage. Its defaults are the shipped
+configuration. `sip_order: None` turns distortion fitting off.
+
+## Command-line solver
+
+The `image-solver` binary needs the `cli` feature:
 
 ```sh
 cargo install celestial-solver --features cli
 ```
 
-It prints the solution report to stdout, and timings and log messages to stderr. An
-excerpt of the report:
+```sh
+image-solver --image m106.fit --catalog catalog.bin --output m106_solved.fits
+```
+
+It prints the solution report to stdout, and timings and log messages to
+stderr. An excerpt of the report:
 
 ```text
-image-solver --image m106.fit --catalog celestial-37M.bin --output m106_solved.fits
-
 Projection ............... Gnomonic (TAN-SIP)
 Projection origin ........ [1164.500000 880.500000] px -> [RA: 12 18 54.266  Dec: +47 18 38.81]
 Resolution ............... 0.575 arcsec/px (linear approximation)
@@ -121,18 +167,18 @@ Control points ........... 24
 SIP RMS .................. 0.2055 px
 ```
 
-Pass `--focal-length` / `--pixel-size` to override the headers, `--debug <DIR>` to write
-detection and solve-overlay PNGs for diagnostics.
+| Flag                   | Meaning                                                                 |
+|------------------------|-------------------------------------------------------------------------|
+| `-i`, `--image`        | Input image (FITS or XISF)                                              |
+| `-c`, `--catalog`      | Catalog file                                                            |
+| `-o`, `--output PATH`  | Write the solved image to PATH. The extension picks FITS or XISF        |
+| `--focal-length MM`    | Override the `FOCALLEN` header                                          |
+| `--pixel-size UM`      | Override the `XPIXSZ` header                                            |
+| `--max-stars N`        | Brightest stars used for quad matching on each side (default 100)       |
+| `--debug DIR`          | Write detection and solve-overlay PNGs to DIR                           |
+| `--verbose`            | Log debug-level messages from the pipeline                              |
 
-## Pipeline
-
-1. **Detection** — multi-scale wavelet structure map → connected components → thresholded
-   barycenter centroiding.
-2. **Quad matching** — four-star hash matching against a HEALPix-indexed catalog.
-3. **WCS fit** — weighted least squares on matched centroid pairs.
-4. **Refinement** — re-match all detected stars against the initial WCS, refit with outlier
-   rejection.
-5. **SIP** — optional polynomial distortion fit (default order 4).
+Without `--output`, the solver prints the solution and writes no file.
 
 ## License
 

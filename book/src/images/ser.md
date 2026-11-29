@@ -1,10 +1,11 @@
 # SER Video Files
 
-SER files hold the frames of a planetary or lunar capture, with an optional
-timestamp for each frame. `SerReader` opens a file and returns frames as
-slices of the file's bytes.
+Planetary and lunar imaging records thousands of short frames, then stacks
+the sharpest ones. Capture programs save those frames as SER files: one
+header, the raw frames back to back, and an optional trailer that holds a
+timestamp for each frame. The `ser` module reads and writes this format.
 
-## Reading Frames
+## Read the frames of a capture
 
 ```rust,ignore
 use celestial_images::ser::reader::SerReader;
@@ -25,14 +26,73 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-`open` checks that the file holds every frame the header declares. A file
-that is too short fails at `open`, not at the first frame read.
+`SerReader` memory-maps the file, so `frame.data` is a slice of the file's
+bytes and no frame is copied. `frame.timestamp` is `None` when the file has
+no trailer. `open` checks that the file holds every frame the header
+declares, so a file that is too short fails at `open` rather than at the
+first frame read.
 
-## Files That Change While Open
+For a part of the capture, `iter_frames_range(start, count)` iterates over
+`count` frames from `start`, and `read_frame(id)` returns one frame. Frames
+with a pixel depth of 9 to 16 bits store two bytes per sample.
+`read_frame_u16` decodes them in the byte order the header gives.
 
-`SerReader` memory-maps the file, so frame reads do not copy the data.
-Another program that changes the file while a `SerReader` has it open
-affects the reader:
+## Write a capture
+
+`SerWriter` takes a header and then one frame at a time:
+
+```rust,ignore
+use celestial_images::ser::header::SerHeader;
+use celestial_images::ser::timestamp::SerTimestamp;
+use celestial_images::ser::types::ColorId;
+use celestial_images::ser::writer::SerWriter;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let header = SerHeader {
+        color_id: ColorId::Mono,
+        image_width: 640,
+        image_height: 480,
+        pixel_depth_per_plane: 8,
+        ..SerHeader::default()
+    };
+    let mut writer = SerWriter::create("capture.ser", header)?;
+
+    let frame = vec![0u8; 640 * 480];
+    let time = SerTimestamp::from_unix_seconds(1_776_801_600.0)?;
+    writer.write_frame_with_timestamp(&frame, Some(time))?;
+
+    writer.finalize()?;
+    Ok(())
+}
+```
+
+The writer counts frames itself and ignores the header's `frame_count`.
+Each frame must be exactly one frame's worth of bytes for the header's
+size, color format and pixel depth. Either every frame has a timestamp or
+none does, because the trailer has one entry per frame.
+
+`finalize` writes the header with the final frame count, then the
+timestamp trailer. Call it and check its result. Dropping the writer
+finalizes the file too, but a drop has no way to report an error.
+`flush_buffer` updates the header without finalizing, so the file on disk
+holds every frame written so far. The trailer is still written only by
+`finalize`.
+
+To buffer frames in memory before they go to disk,
+`SerWriter::with_buffer(path, header, megabytes)` sets the buffer size. The
+limit is 1024 MiB, because the buffer is allocated in full up front.
+
+## Timestamps
+
+SER stores each timestamp as .NET ticks: 100 ns units since 0001-01-01, with
+no leap seconds. `SerTimestamp` converts between ticks and Unix time
+(`from_unix`, `to_unix`, `from_unix_seconds`, `to_unix_seconds`) and to and
+from the library's `UTC` type (`from_celestial_time`, `to_utc`).
+
+## Files that change while open
+
+Because `SerReader` memory-maps the file, another program that changes the
+file while the reader has it open affects the reader:
 
 - If it truncates the file, the next read of a removed page makes the
   kernel stop the process with `SIGBUS` on Linux and macOS. That read can be

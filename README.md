@@ -4,98 +4,96 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
-Pure Rust astronomical computation library. No runtime FFI.
+Astronomy in pure Rust: time scales, the IAU coordinate chain, ephemerides, FITS/XISF/SER images, WCS, telescope pointing models, a star catalog and a plate solver.
+
+Many astronomy libraries call ERFA or SOFA, which are written in C and Fortran. That works until you need to cross-compile for a mount controller, ship a single static binary, or step through the math in a debugger. Celestial has no FFI at runtime. The IAU models in `celestial-core` are tested against ERFA output with exact equality, so for those models you get the same numbers without the C dependency.
+
+Here's a star going from its catalog position to azimuth and elevation at Keck, using the Earth orientation data bundled with `celestial-coords`:
+
+```rust
+use celestial_coords::eop::EopProvider;
+use celestial_coords::frames::cirs::CIRSPosition;
+use celestial_coords::frames::icrs::ICRSPosition;
+use celestial_coords::transforms::CoordinateFrame;
+use celestial_core::constants::MJD_ZERO_POINT;
+use celestial_core::location::Location;
+use celestial_time::julian::JulianDate;
+use celestial_time::scales::tt::TT;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mjd = 60000.35;
+    let epoch = TT::from_julian_date(JulianDate::new(MJD_ZERO_POINT, mjd));
+    let eop = EopProvider::bundled()?.get(mjd)?;
+    let keck = Location::from_degrees(19.8283, -155.4783, 4145.0)?;
+
+    let sirius = ICRSPosition::from_hours_degrees(6.7525, -16.716)?;
+    let cirs = CIRSPosition::from_icrs(&sirius, &epoch)?;
+    let hour_angle = cirs.to_hour_angle(&keck, &eop)?;
+    let horizon = hour_angle.to_topocentric()?;
+
+    println!(
+        "HA = {:.3} h, az = {:.2}°, el = {:.2}°",
+        hour_angle.hour_angle().hours(),
+        horizon.azimuth().degrees(),
+        horizon.elevation().degrees()
+    ); // HA = 1.575 h, az = 214.02°, el = 46.68°
+    Ok(())
+}
+```
+
+Each step takes the input its physics needs: a TT epoch for precession and nutation, a site for the horizon, and Earth orientation parameters for the Earth's rotation. Each frame is its own type, so skipping a step is a compile error.
 
 ## Crates
 
-### celestial-core
+Pick the crate for the job. Each README has an example and the details.
 
-Low-level astronomical calculations: IAU 2000/2006 nutation/precession models, rotation matrices, angle handling, geodetic conversions.
+| Crate | Use it to |
+| --- | --- |
+| [`celestial-core`](celestial-core) | work with angles, vectors and rotation matrices, and run the IAU precession, nutation and Earth orientation models |
+| [`celestial-time`](celestial-time) | convert between UTC, TAI, TT, UT1, GPS, TDB, TCB and TCG, and compute sidereal time |
+| [`celestial-coords`](celestial-coords) | move positions through ICRS, GCRS, CIRS, TIRS and ITRS to hour angle and azimuth/elevation, with refraction and proper motion |
+| [`celestial-ephemeris`](celestial-ephemeris) | compute Sun, Moon and planet positions from VSOP2013 and ELP/MPP02, or read JPL SPK kernels |
+| [`celestial-wcs`](celestial-wcs) | convert between pixel and sky coordinates with FITS WCS headers, including SIP and TPV distortion |
+| [`celestial-images`](celestial-images) | read and write FITS, XISF, SER, PNG and TIFF, and stretch and debayer images |
+| [`celestial-catalog`](celestial-catalog) | run cone searches on a Gaia DR3 and Hipparcos catalog, and build the catalog file |
+| [`celestial-solver`](celestial-solver) | plate-solve an image and write the WCS solution back to its header |
+| [`celestial-pointing`](celestial-pointing) | fit and apply pointing models for equatorial mounts, from code or an interactive shell |
 
-```toml
-[dependencies]
-celestial-core = "0.1"
+Each crate depends only on crates earlier in this list:
+
+| Crate | Depends on |
+| --- | --- |
+| `celestial-core` | nothing in the workspace |
+| `celestial-time` | core |
+| `celestial-wcs` | core |
+| `celestial-ephemeris` | core, time |
+| `celestial-coords` | core, time |
+| `celestial-images` | core, time, wcs |
+| `celestial-catalog` | core, time, coords |
+| `celestial-pointing` | core, time, coords |
+| `celestial-solver` | core, time, coords, wcs, images, catalog |
+
+## Limits
+
+- The API is still changing. Expect breaking changes between releases.
+- Pointing models cover equatorial mounts only. Alt-azimuth mounts aren't supported yet.
+
+## Where to start
+
+- To place a star in your sky, start with [`celestial-coords`](celestial-coords).
+- To find where a planet or the Moon is, start with [`celestial-ephemeris`](celestial-ephemeris).
+- To solve an image, start with [`celestial-solver`](celestial-solver). It needs the catalog file described in [`celestial-catalog`](celestial-catalog).
+- To build a pointing model from a night of observations, start with [`celestial-pointing`](celestial-pointing).
+- For longer guides, see the book in [`book/`](book/src/introduction.md).
+
+## Building
+
+The toolchain is pinned in `rust-toolchain.toml`. Run the tests and lints the way CI does:
+
+```sh
+cargo test --workspace
+cargo clippy --workspace -- -D warnings
 ```
-
-### celestial-time
-
-8 astronomical time scales (UTC, TAI, TT, UT1, GPS, TDB, TCB, TCG) with nanosecond-precision Julian Dates, leap second support, and IAU-standard sidereal time.
-
-```toml
-[dependencies]
-celestial-time = "0.1"
-```
-
-### celestial-coords
-
-Type-safe coordinate frame transformations (ICRS, CIRS, GCRS, TIRS, ITRS, Galactic, Ecliptic, Topocentric) with aberration, light deflection, and Earth orientation support.
-
-```toml
-[dependencies]
-celestial-coords = "0.1"
-```
-
-### celestial-ephemeris
-
-Planetary and lunar ephemerides using VSOP2013 and ELP/MPP02 theories. JPL SPK kernel support.
-
-```toml
-[dependencies]
-celestial-ephemeris = "0.1"
-```
-
-### celestial-images
-
-FITS, XISF, and SER image format support with compression (Gzip, Rice), binary/ASCII tables, and Bayer demosaicing.
-
-```toml
-[dependencies]
-celestial-images = "0.1"
-```
-
-### celestial-pointing
-
-Build, fit, and apply telescope pointing models using standard equatorial and harmonic terms. Interactive REPL with TPOINT-compatible workflow: load observations, fit models via least-squares, analyze residuals with plots, and export corrections.
-
-```toml
-[dependencies]
-celestial-pointing = "0.1"
-```
-
-### celestial-wcs
-
-World Coordinate System (WCS) transformations for FITS images. Pixel to celestial coordinate mapping with distortion support.
-
-```toml
-[dependencies]
-celestial-wcs = "0.1"
-```
-
-### celestial-catalog
-
-37M star HEALPix-indexed catalog (Gaia DR3 + Hipparcos). Memory-mapped reader with <10ms cone search and `forge` CLI for building catalogs from upstream sources.
-
-```toml
-[dependencies]
-celestial-catalog = "0.1"
-```
-
-### celestial-solver
-
-Plate solver: wavelet/connected-components star detection, quad-based catalog matching, WCS fitting with SIP distortion refinement.
-
-```toml
-[dependencies]
-celestial-solver = "0.1"
-```
-
-## Development
-
-Early stage. API will change. Each crate has its own README with detailed documentation.
-
-## Requirements
-
-Rust 1.95 or later.
 
 ## License
 

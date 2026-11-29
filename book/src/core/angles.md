@@ -1,13 +1,30 @@
 # Angles
 
-The `Angle` type is the most-used type in the Celestial workspace. It wraps an `f64`
-storing radians and provides conversions to degrees, hours, arcminutes, and arcseconds.
+Astronomy mixes angle units constantly. Right ascension comes in hours, declination in
+degrees, catalog errors in arcseconds, and every trig function wants radians. A bare
+`f64` doesn't say which one it holds, so a degree value passed where radians belong
+compiles fine and gives a wrong answer.
 
-All trigonometric methods use `libm` internally for cross-platform deterministic results.
+`Angle` fixes that by making the unit part of the type. You build one from whatever unit
+your data uses and read it back in whatever unit you need:
 
-## Creating Angles
+```rust,ignore
+use celestial_core::angle::Angle;
 
-Five constructors, one for each unit:
+let dec = Angle::from_degrees(-16.7161);
+let ra = Angle::from_hours(6.752472);
+
+let (sin_dec, cos_dec) = dec.sin_cos(); // no manual conversion to radians
+ra.degrees(); // 101.28708
+```
+
+`Angle` stores radians in a single `f64`. It's `Copy`, so you pass it by value everywhere.
+All of its trig methods call the pure-Rust `libm` crate instead of the platform math
+library.
+
+## Create an angle
+
+There's one constructor per unit:
 
 ```rust,ignore
 use celestial_core::angle::Angle;
@@ -15,13 +32,13 @@ use celestial_core::constants::QUARTER_PI;
 
 let a = Angle::from_degrees(45.0);
 let b = Angle::from_radians(QUARTER_PI);
-let c = Angle::from_hours(3.0);           // 3h = 45°
-let d = Angle::from_arcseconds(162000.0); // 3600" per degree × 45
-let e = Angle::from_arcminutes(2700.0);   // 60' per degree × 45
+let c = Angle::from_hours(3.0);           // 1h = 15°
+let d = Angle::from_arcseconds(162000.0); // 3600" per degree
+let e = Angle::from_arcminutes(2700.0);   // 60' per degree
 ```
 
-`from_radians` is the only `const fn` constructor, since radians are the internal
-representation and no conversion is needed:
+`from_radians` is the only `const fn` constructor, because radians need no conversion.
+Use it to define angle constants:
 
 ```rust,ignore
 use celestial_core::angle::Angle;
@@ -30,43 +47,31 @@ use celestial_core::constants::HALF_PI;
 const RIGHT_ANGLE: Angle = Angle::from_radians(HALF_PI);
 ```
 
-Use constants from `celestial_core::constants` rather than `std::f64::consts`.
-The library defines its own `PI`, `HALF_PI`, `TWOPI`, etc. for the same reason
-it uses `libm` — deterministic, cross-platform values that don't depend on the
-std implementation.
+Take `PI`, `HALF_PI`, `TWOPI` and friends from `celestial_core::constants`, not
+`std::f64::consts`. The library uses its own constants everywhere, so your values match
+the ones its code computes with.
 
-### Constants
+`Angle` also has three associated constants: `Angle::ZERO`, `Angle::PI` (180°) and
+`Angle::HALF_PI` (90°).
 
-Three constants for common values:
+### Shorthand functions
 
-```rust,ignore
-use celestial_core::angle::Angle;
-
-Angle::ZERO;    // 0 radians
-Angle::PI;      // π radians (180°)
-Angle::HALF_PI; // π/2 radians (90°)
-```
-
-### Shorthand Functions
-
-For terser code, the `angle` module has free-function constructors:
+The `angle` module has short free functions that call the matching constructor:
 
 ```rust,ignore
 use celestial_core::angle::{arcmin, arcsec, deg, hours, rad};
 use celestial_core::constants::QUARTER_PI;
 
-let a = deg(45.0);
-let b = rad(QUARTER_PI);
-let c = hours(3.0);
+let a = deg(45.0);       // Angle::from_degrees
+let b = rad(QUARTER_PI); // Angle::from_radians
+let c = hours(3.0);      // Angle::from_hours
 let d = arcsec(162000.0);
 let e = arcmin(2700.0);
 ```
 
-These are identical to calling `Angle::from_degrees`, `Angle::from_radians`, etc.
+## Read an angle in another unit
 
-## Unit Conversions
-
-Every constructor has a corresponding accessor:
+Every constructor has a matching accessor:
 
 ```rust,ignore
 use celestial_core::angle::Angle;
@@ -80,308 +85,230 @@ angle.arcseconds(); // 162000.0
 angle.arcminutes(); // 2700.0
 ```
 
-### Hours and Degrees
-
-Astronomy uses hours for right ascension. The relationship is:
-
-- 24 hours = 360 degrees
-- 1 hour = 15 degrees
-- 1 minute of time = 15 arcminutes
-- 1 second of time = 15 arcseconds
+Right ascension is measured in hours of time, and 24 hours make a full circle. One hour
+is 15°, one minute of time is 15 arcminutes, and one second of time is 15 arcseconds.
 
 ```rust,ignore
 use celestial_core::angle::Angle;
 
 // Sirius RA: 6h 45m 8.9s
 let ra = Angle::from_hours(6.0 + 45.0 / 60.0 + 8.9 / 3600.0);
-ra.degrees(); // ~101.287
-ra.hours();   // ~6.7525
+ra.degrees(); // 101.28708333333333
+ra.hours();   // 6.752472222222222
 ```
 
 ## Trigonometry
 
-Four methods, all using `libm` internally:
+`sin`, `cos` and `tan` return `f64`. `sin_cos` returns both as a `(sin, cos)` tuple,
+which is what rotation matrices and coordinate transforms usually need.
 
 ```rust,ignore
 use celestial_core::angle::Angle;
 
 let angle = Angle::from_degrees(30.0);
 
-angle.sin();     // 0.5
-angle.cos();     // 0.8660254037844387
-angle.tan();     // 0.5773502691896258
+angle.sin(); // 0.5
+angle.cos(); // 0.8660254037844386
+angle.tan(); // 0.5773502691896258
 
-// When you need both sin and cos (common in rotation matrices):
 let (sin, cos) = angle.sin_cos();
 ```
 
-`sin_cos()` returns the tuple `(sin, cos)`. This is the method you'll reach for most
-often in coordinate transforms where you need both values.
+## Wrap an angle into a standard range
 
-## Normalization
-
-Two methods for wrapping angles into standard ranges:
-
-```rust,ignore
-use celestial_core::angle::Angle;
-
-let angle = Angle::from_degrees(270.0);
-
-// Wraps to [0, 360°) — use for right ascension
-let n = angle.normalized()?;
-n.degrees(); // 270.0 (already in range)
-
-// Wraps to [-180°, +180°) — use for hour angles, longitude differences
-let w = angle.wrapped()?;
-w.degrees(); // -90.0
-```
-
-Both return an error if the angle is NaN or infinite.
-
-The difference matters. 270° and -90° are the same direction, but RA is conventionally
-positive (use `normalized`), while hour angles and longitude differences use the
-shortest-arc representation (use `wrapped`).
+270° and -90° point the same way, but conventions differ on which one to report. Right
+ascension and azimuth are conventionally positive. Hour angles and longitude differences
+read better as the short way round. Two methods cover both:
 
 ```rust,ignore
 use celestial_core::angle::Angle;
 
 let angle = Angle::from_degrees(-90.0);
 
-angle.normalized()?.degrees(); // 270.0
-angle.wrapped()?.degrees();    // -90.0
+angle.normalized()?.degrees(); // 270.0, range [0°, 360°)
+angle.wrapped()?.degrees();    // -90.0, range -180° to +180°
 ```
+
+Both return `Result` and fail on NaN or infinity, so a bad input stops at the wrap
+instead of spreading through later math. One edge case: `wrapped()` turns exactly +180°
+into -180° and exactly -180° into +180°.
+
+Arithmetic results are never wrapped for you. Call `normalized()` or `wrapped()` when
+you need a result in a standard range.
 
 `abs()` returns the absolute value:
 
 ```rust,ignore
-let neg = Angle::from_degrees(-45.0);
-neg.abs().degrees(); // 45.0
+use celestial_core::angle::Angle;
+
+Angle::from_degrees(-45.0).abs().degrees(); // 45.0
 ```
 
-### Free Functions on Raw Radians
+### Wrap raw radians
 
-If you're working with raw `f64` values in radians, two free functions are available:
+When you have a bare `f64` in radians, `wrap_0_2pi` and `wrap_pm_pi` do the same job.
+Both return `Result<f64, AstroError>` and fail on NaN or infinity.
 
 ```rust,ignore
 use celestial_core::angle::{wrap_0_2pi, wrap_pm_pi};
 
-wrap_0_2pi(-1.0)?;  // wraps to [0, 2π); errors on NaN or infinity
-wrap_pm_pi(5.0)?;   // wraps to [-π, +π); errors on NaN or infinity
+wrap_0_2pi(-1.0)?; // 5.283185307179586
+wrap_pm_pi(5.0)?;  // -1.2831853071795862
 ```
 
-## Validation
+## Validate an angle
 
-Four methods check that an angle falls within a physically meaningful range.
-All return `Result<Angle, AstroError>` and reject NaN/Infinity inputs.
+User input and file headers can hold anything. The validators check that an angle makes
+sense for what it claims to be. Each returns `Result<Angle, AstroError>` and rejects NaN
+and infinity.
 
-### Right Ascension
-
-Cyclic — any finite angle is normalized to [0, 360°):
+| Method | Accepts | On success returns |
+| ------ | ------- | ------------------ |
+| `validate_right_ascension()` | any finite angle | the angle wrapped to [0°, 360°) |
+| `validate_declination(false)` | [-90°, +90°] | the angle unchanged |
+| `validate_declination(true)` | [-180°, +180°] | the angle unchanged |
+| `validate_latitude()` | [-90°, +90°] | the angle unchanged |
 
 ```rust,ignore
 use celestial_core::angle::Angle;
 
-let ra = Angle::from_degrees(400.0);
-let valid = ra.validate_right_ascension().unwrap();
-valid.degrees(); // 40.0
+let ra = Angle::from_degrees(400.0).validate_right_ascension()?;
+ra.degrees(); // 40.00000000000001
 
-let nan = Angle::from_radians(f64::NAN);
-nan.validate_right_ascension().is_err(); // true
+let dec = Angle::from_degrees(100.0);
+dec.validate_declination(false).is_err(); // true
+dec.validate_declination(true)?;          // ok
 ```
 
-### Declination
+Right ascension is cyclic, so its validator wraps instead of rejecting. 2π has no exact
+`f64` value, which is why 400° comes back one bit above 40°.
 
-Bounded. Standard range is [-90°, +90°]. The `beyond_pole` flag extends to [-180°, +180°]
-for German equatorial mounts that can track past the pole:
+The `beyond_pole` flag on `validate_declination` widens the range to ±180°. German
+equatorial mounts report declinations past the pole when they track through it.
 
-```rust,ignore
-use celestial_core::angle::Angle;
+There is no longitude validator. Longitude is cyclic, so use `normalized()`.
 
-let dec = Angle::from_degrees(45.0);
-dec.validate_declination(false).unwrap(); // ok
-
-let bad = Angle::from_degrees(100.0);
-bad.validate_declination(false).is_err(); // true — outside [-90, +90]
-bad.validate_declination(true).unwrap();  // ok — within [-180, +180]
-```
-
-### Latitude
-
-Same as `validate_declination(false)` — range [-90°, +90°]:
+The same checks exist as free functions that take the angle as an argument:
 
 ```rust,ignore
-use celestial_core::angle::Angle;
-
-let lat = Angle::from_degrees(33.0); // San Diego
-lat.validate_latitude().unwrap();
-
-let bad = Angle::from_degrees(91.0);
-bad.validate_latitude().is_err(); // true
-```
-
-### Longitude
-
-There is no separate longitude validator. `normalized()` wraps any finite angle to
-[0, 360°) and returns an error for NaN or infinity:
-
-```rust,ignore
-use celestial_core::angle::Angle;
-
-let lon = Angle::from_degrees(-90.0);
-lon.normalized().unwrap(); // 270°
-```
-
-### Standalone Functions
-
-The same validations are available as free functions in `celestial_core::angle`:
-
-```rust,ignore
-use celestial_core::angle::Angle;
 use celestial_core::angle::{
-    validate_right_ascension,
-    validate_declination,
-    validate_latitude,
+    validate_declination, validate_latitude, validate_right_ascension, Angle,
 };
 
 let angle = Angle::from_degrees(45.0);
 
-validate_right_ascension(angle).unwrap();
-validate_declination(angle, false).unwrap();
-validate_latitude(angle).unwrap();
+validate_right_ascension(angle)?;
+validate_declination(angle, false)?;
+validate_latitude(angle)?;
 ```
 
-## Parsing & Formatting
+## Parse an angle from a string
 
-### Parsing from Strings
+The `angle` module has two parsers. They accept different notations, so pick by where
+your strings come from.
 
-Two parsing systems are available. The `parse` module provides regex-based parsing
-with verbose format support. The `format` module provides a lightweight splitter.
+### Units you know: `AngleUnits`
 
-#### Explicit Unit Parsing (AngleUnits trait)
-
-The `AngleUnits` trait is implemented on `str` and provides methods for each unit.
-All return `Result<Angle, AstroError>`:
+When you know what a string holds, the `AngleUnits` trait on `str` reads it directly.
+Every method returns `Result<Angle, AstroError>`.
 
 ```rust,ignore
 use celestial_core::angle::AngleUnits;
 
-// Decimal values with explicit units
-let a = "45.5".deg().unwrap();
-let b = "0.785".rad().unwrap();
-let c = "12.5".hours().unwrap();
-let d = "60.0".arcmin().unwrap();
-let e = "3600.0".arcsec().unwrap();
+// Decimal numbers in a named unit
+let a = "45.5".deg()?;
+let b = "0.785".rad()?;
+let c = "12.5".hours()?;
+let d = "60.0".arcmin()?;
+let e = "3600.0".arcsec()?;
 
-// Sexagesimal formats
-let ra  = "12:34:56".hms().unwrap();    // colon-separated
-let dec = "-45:30:15".dms().unwrap();   // negative DMS
+// Sexagesimal
+let ra = "12:34:56".hms()?;
+let dec = "-45:30:15".dms()?;
 
-// Verbose formats
-let ra2  = "12h34m56s".hms().unwrap();
-let ra3  = "12 hours 34 minutes 56 seconds".hms().unwrap();
-let dec2 = "45d30m15s".dms().unwrap();
-let dec3 = "45 degrees 30 arcmin 15 arcsec".dms().unwrap();
+// Letter markers and spelled-out units
+let ra2 = "12h34m56s".hms()?;
+let ra3 = "12 hours 34 minutes 56 seconds".hms()?;
+let dec2 = "45d30m15s".dms()?;
+let dec3 = "45 degrees 30 arcmin 15 arcsec".dms()?;
 ```
 
-#### Auto-Detection (ParseAngle trait)
+`.hms()` and `.dms()` need all three fields. `"12h30m"` is an error. The free functions
+`parse_hms` and `parse_dms` do the same parsing as these two methods.
 
-The `ParseAngle` trait provides `.to_angle()` which tries formats in order:
-HMS, then DMS, then decimal degrees:
+### Units you don't know: `ParseAngle`
+
+For free-form input, `ParseAngle::to_angle` tries HMS, then DMS, then decimal degrees:
 
 ```rust,ignore
 use celestial_core::angle::ParseAngle;
 
-// Detected as HMS (colon format tries HMS first)
-let a = "12:34:56".to_angle().unwrap();
-a.hours(); // ~12.582
-
-// Detected as DMS (degree marker gives it away)
-let b = "45d30m15s".to_angle().unwrap();
-b.degrees(); // ~45.504
-
-// Falls back to decimal degrees
-let c = "45.5".to_angle().unwrap();
-c.degrees(); // 45.5
+"12:34:56".to_angle()?.hours();    // 12.582222222222223, read as HMS
+"45d30m15s".to_angle()?.degrees(); // 45.50416666666667, read as DMS
+"45.5".to_angle()?.degrees();      // 45.5, read as decimal degrees
 ```
 
-Colon-separated values like `12:34:56` are ambiguous — they could be HMS or DMS.
-Auto-detection tries HMS first. If you know the format, use `.hms()` or `.dms()`.
+A colon string like `12:34:56` could be hours or degrees, and `to_angle` always picks
+hours. Call `.dms()` when you know the string is a declination.
 
-#### Lightweight Parsing (parse_angle)
+### Symbol notation: `parse_angle`
 
-`parse_angle` in the `format` module is a simpler parser that returns `ParsedAngle`
-(a wrapper containing the `Angle`). It tries HMS then DMS, splitting on delimiter
-characters rather than using regex:
+`parse_angle` splits on marker characters, including `°`, `'`, `"` and the superscripts
+`ʰ ᵐ ˢ`. It reads the output of `DmsFmt` and `HmsFmt` (below), which the `AngleUnits`
+methods reject. It returns a `ParsedAngle`, whose `angle` field holds the result.
 
 ```rust,ignore
 use celestial_core::angle::parse_angle;
 
-let parsed = parse_angle("05h14m32.27s").unwrap();
-let angle = parsed.angle; // extract the Angle
+let ra = parse_angle("05h14m32.27s")?.angle;
+ra.hours(); // 5.242297222222223
 
-let dec = parse_angle("-08°12'05.9\"").unwrap();
-dec.angle.degrees(); // ~-8.2016
+let dec = parse_angle("-08°12'05.9\"")?.angle;
+dec.degrees(); // -8.201638888888889
 ```
 
-### Formatting
+`parse_angle` reads a string as HMS when it has an `h`, `ʰ` or `:`, and as DMS otherwise.
+A bare number such as `"45.5"` is 45.5°. A colon string such as `"12:30:15"` comes back
+in hours, so call `.dms()` from `AngleUnits` when a colon string holds degrees.
 
-Two formatters for astronomical notation, plus the default `Display` impl.
+## Format an angle for display
 
-#### DMS (Degrees-Minutes-Seconds)
-
-Used for declination, latitude, altitude:
+`DmsFmt` writes degrees, arcminutes and arcseconds, for declination, latitude and
+altitude. The sign is always shown. `frac_digits` sets the decimal places on the
+arcseconds.
 
 ```rust,ignore
-use celestial_core::angle::Angle;
-use celestial_core::angle::DmsFmt;
+use celestial_core::angle::{Angle, DmsFmt};
 
 let dec = Angle::from_degrees(-23.4392);
 
-let fmt0 = DmsFmt { frac_digits: 0 };
-fmt0.fmt(dec); // "-23° 26' 21\""
-
-let fmt2 = DmsFmt { frac_digits: 2 };
-fmt2.fmt(dec); // "-23° 26' 21.12\""
+DmsFmt { frac_digits: 0 }.fmt(dec); // -23° 26' 21"
+DmsFmt { frac_digits: 2 }.fmt(dec); // -23° 26' 21.12"
 ```
 
-Sign is always shown (+ or -). Degrees and arcminutes are whole numbers.
-`frac_digits` controls decimal places on the arcseconds component.
-
-#### HMS (Hours-Minutes-Seconds)
-
-Used for right ascension and hour angles:
+`HmsFmt` writes hours, minutes and seconds with the superscript markers `ʰ ᵐ ˢ`, for
+right ascension and hour angles. It wraps negative angles into [0h, 24h).
 
 ```rust,ignore
-use celestial_core::angle::Angle;
-use celestial_core::angle::HmsFmt;
-
-let ra = Angle::from_hours(14.5); // 14h 30m 00s
+use celestial_core::angle::{Angle, HmsFmt};
 
 let fmt = HmsFmt { frac_digits: 1 };
-fmt.fmt(ra); // "14ʰ 30ᵐ 0.0ˢ"
 
-// Negative angles wrap to [0, 24h)
-let neg = Angle::from_hours(-1.5);
-fmt.fmt(neg); // "22ʰ 30ᵐ 0.0ˢ"
+fmt.fmt(Angle::from_hours(14.5));  // 14ʰ 30ᵐ 0.0ˢ
+fmt.fmt(Angle::from_hours(-1.5));  // 22ʰ 30ᵐ 0.0ˢ
 ```
 
-Uses Unicode superscript markers: ʰ, ᵐ, ˢ.
-
-#### Display Trait
-
-The default `Display` formats as decimal degrees with 6 decimal places:
+`Display` prints decimal degrees with six decimal places:
 
 ```rust,ignore
 use celestial_core::angle::Angle;
 
-let a = Angle::from_degrees(45.123456789);
-format!("{}", a); // "45.123457°"
+format!("{}", Angle::from_degrees(45.123456789)); // 45.123457°
 ```
 
 ## Arithmetic
 
-Angles support addition, subtraction, scalar multiplication, scalar division,
-and negation:
+Angles add, subtract and negate, and multiply or divide by an `f64`:
 
 ```rust,ignore
 use celestial_core::angle::Angle;
@@ -389,12 +316,19 @@ use celestial_core::angle::Angle;
 let a = Angle::from_degrees(30.0);
 let b = Angle::from_degrees(15.0);
 
-let sum  = a + b;   // 45°
-let diff = a - b;   // 15°
-let scaled = a * 2.0; // 60°
-let half = a / 2.0;   // 15°
-let neg  = -a;       // -30°
+(a + b).degrees();   // 45.00000000000001
+(a - b).degrees();   // 15.000000000000002
+(a * 2.0).degrees(); // 60.00000000000001
+(a / 2.0).degrees(); // 15.000000000000002
+(-a).degrees();      // -30.000000000000004
 ```
 
-Results are not automatically normalized. If you need the result in a standard
-range, call `.normalized()` or `.wrapped()` on the result.
+The trailing digits come from the round trip through radians. Each degree value is
+converted to radians on the way in and back on the way out, and each conversion rounds.
+Compare angles with a tolerance, or keep your values in radians, when the last bit
+matters.
+
+## Where next
+
+- [Vectors and rotation matrices](vectors-and-matrices.md) for turning angles into
+  directions and transforming them between frames.

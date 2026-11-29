@@ -1,8 +1,15 @@
 # The Command Shell
 
-`pointing` is a command shell for fitting a mount's pointing model. It reads
-observations from an INDAT file, fits model terms to them, and writes the
-model with OUTMOD. Build it with the `cli` feature:
+You've pointed the mount at a few dozen stars and saved the run as an INDAT
+file. Now you want to know which pointing terms the data supports, how well
+they fit, and which stars don't belong. `pointing` is a command shell for that
+job. It reads the observations, fits the terms you ask for, lets you look at
+the residuals, and writes the model as an OUTMOD file.
+
+Pointing models here are for equatorial mounts. Alt-azimuth mounts aren't
+supported yet, and INDAT files marked `:ALTAZ` or `:GIMBAL` are rejected.
+
+Build the shell with the `cli` feature:
 
 ```sh
 cargo install --path celestial-pointing --features cli
@@ -23,8 +30,14 @@ with `--plain`, it runs in line mode, which prints exactly what a script
 prints.
 
 In a script, the shell prints each line after a `*` before it runs it. A
-failing line prints `Error: ...` and the script goes on to the next line. The
-exit status is 1 when any line failed.
+failing line prints `Error: ...` and the script goes on to the next line, so
+one typo doesn't throw away the rest of the run. The exit status is 1 when any
+line failed.
+
+```text
+*foo
+Error: unknown command: foo
+```
 
 ## Line Editing and Completion
 
@@ -43,7 +56,7 @@ when there is more than one.
 | `.` | procedure names |
 | `USE`, `LOSE`, `FIX`, `UNFIX` | term names, and the terms in the model |
 | `CALL` | procedure names |
-| `INDAT`, `INMOD`, `OUTMOD`, `INPRO`, `GC P`, `GC B` | file and directory names |
+| `INDAT`, `INMOD`, `OUTMOD`, `FLIST`, `INPRO`, `GC P`, `GC B` | file and directory names |
 
 Harmonic terms complete one factor at a time. `HD` and Tab lists `HDSH`,
 `HDCH`, `HDSD` and the other sine and cosine factors, and `HDSH` and Tab
@@ -60,23 +73,42 @@ Scripts and piped input are read as plain text, with no editing.
 
 ## The Full-Screen UI
 
-The full-screen UI runs every line exactly as line mode does: the session
+The full-screen UI runs every line exactly as line mode does. The session
 pane on the left shows the same text a script prints, with each line after
-a `*`. The input line sits under it, and the status bar at the bottom shows
-the INDAT caption, the observation, mask and term counts, and the Sky RMS
-and PSD of the last fit.
+a `*`, and the input line is under it. The sidebar on the right shows plots
+and tables of the current fit. The status bar at the bottom shows the INDAT
+caption, the observation, mask and term counts, and the Sky RMS and PSD of
+the last fit.
 
 ```text
-┌ Session ─────────────────────────┐┌ Sidebar ─────────────────┐
-│*FIT                              ││                          │
-│ ...                              ││                          │
-│Sky RMS =   1.28                  ││                          │
-├──────────────────────────────────┤│                          │
-│*USE HD                           ││                          │
-│USE <term>...                     ││                          │
-└──────────────────────────────────┘└──────────────────────────┘
- probe · 7 obs · 0 masked · 5 terms, 0 fixed · Sky 1.28 · F1 help
+┌ Session ─────────────────────────────────┐┌──────────────────────────────────┐
+│*USE IH ID CH ME MA                       ││ GSCAT   G D H   GDIST   Model   O│
+│*FIT                                      ││dD north-south (arcsec)           │
+│                                          ││+2 ┤      ⢀⡠⠴⠒⠊⠉⠉⠍⠉⠑⠒⠦⢄⡀          │
+│       coeff       change     value    sig││   │   ⢀⡠⠚⠁      ⠅•    ⠈⠓⢄⡀       │
+│                                          ││   │  ⣠⠊         ⠅    •   ⠑⣄      │
+│  1     IH       +299.786   +299.79    0.7││   │ ⡰⠁      ⣠⠴⠒⠒⠗⠒⠦⣄      ⠈⢆     │
+│  2     ID       -200.299   -200.30    0.7││   │⢰⠃     ⣠⠋  ⢀•⣅⡀  ⠙⣄     ⠘⡆    │
+│  3     CH       +100.232   +100.23    0.5││   │⡎     •⠃ ⢀⡔⠉•⠅⠉⢢⡀ ⠘⡆     ⢱    │
+│  4     ME        -79.899    -79.90    0.6││ 0 ┤⡇⠄⠄⠄⠄⠄⢼⠄⠄⢼⠄⠄⠄⡥⠠⠠⡧⠠⠠⡧⠠⠠⠠⠠⠠⢸    │
+│  5     MA         +1.423     +1.42    0.9││   │⢇     ⠸⡄ ⠈⠣⣀ ⡂⣀⠜⠁ ⢠⠇     ⡸    │
+│                                          ││   │⠸⡄     ⠙⣄  ⠈⠉⡋⠁  ⣠⠋     ⢠⠇    │
+│Sky RMS =   1.28                          ││   │ ⠱⡀      ⠙⠲⠤⠤⡦⠤⠖⠋      ⢀⠎     │
+│Popn SD =   2.39                          ││   │  ⠙⢄     •   ⡂        ⡠⠋      │
+│                                          ││   │   ⠈⠑⢤⡀   •  ⡂     ⢀⡤⠊⠁       │
+│Observation #1 is a very weak outlier cand││-2 ┤      ⠈⠑⠲⠤⢄⣀⣀⣂⣀⡠⠤⠖⠊⠁          │
+│                                          ││   └┬────────────┬───────────┬    │
+│Sky RMS 1.28                              ││   -2            0          +2    │
+│                                          ││    dX east-west (arcsec)         │
+├──────────────────────────────────────────┤│circles at 0.5, 1, 2 arcsec       │
+│*                                         ││7 observations, radial RMS 1.28 ar│
+│F1 help · Tab completes · F6 sidebar      ││Arrows or a click select a point. │
+└──────────────────────────────────────────┘└──────────────────────────────────┘
+ probe: M… · 7 obs · 0 masked · 5 terms, 0 fixed · Sky 1.28 · PSD 2.39 · F1 help
 ```
+
+The status bar uses the INDAT file name when the caption is blank, and
+leaves out the PSD when the last fit has none.
 
 The input line edits and completes as line mode does and shares its history
 file. Tab opens a list of the choices, with each command's description; Tab
@@ -120,7 +152,8 @@ arguments and still prints the plot in the session pane, so `GC P` and
 |-----|------|
 | Tab, Shift-Tab, `1` to `5` | switch tabs; a click on a title does the same |
 | arrow keys on G and GSCAT | select the nearest point in the arrow's direction; a click selects the point nearest to it |
-| Up, Down, PgUp, PgDn, Home, End | move the selection in Obs and Model |
+| Up, Down, Home, End | move the selection in Obs and Model |
+| PgUp, PgDn | move the selection in Obs by a page |
 | `s`, `r` | sort Obs by the next column, reverse the order; a click on a heading sorts by it |
 | `m`, `u` on G, GSCAT and Obs | run `MASK n` or `UNMASK n` for the selected observation, then `FIT` |
 | Enter on Obs | mask or unmask the selected row, then `FIT` |
@@ -145,24 +178,30 @@ of this one.
 
 ### Long Searches
 
-Lines run in the background, so the screen keeps drawing. While `FAUTO`
-searches, the session pane shows its log as it is written, a spinner and
-the seconds taken:
+An automodel search can take several seconds, and you don't want the screen
+to freeze while it runs. Lines run in the background, so the screen keeps
+drawing. While `FAUTO` searches, the session pane shows its log as it is
+written, a spinner and the seconds taken. Here it runs on `paramount.dat`:
 
 ```text
 *FAUTO 8
-start IH ID CH NP ME MA psd 32.931
-fix at zero NP (0.9 sigma); psd 32.184
-⠙ FAUTO 8 · 12 s · Esc cancels
+start IH ID CH NP ME MA psd 85.173
+fix at zero NP (0.8 sigma); psd 85.112
+add DAF +397.72+-29.41; psd 85.112 -> 62.963
+⠙ FAUTO 8 · 2 s · Esc cancels
 ```
 
 Esc or Ctrl-C cancels. `FAUTO` stops between steps with the error
-`the search was cancelled` and leaves the model, the mask and the last fit
-as they were; lines not yet run are skipped. Typing goes on while a line
+`the search was cancelled`, and leaves the model, the mask and the last fit
+as they were. Lines not yet run are skipped. You can keep typing while a line
 runs, and Enter waits until it ends. Line mode prints the log with the
-result, as before.
+result.
 
 ## A Session
+
+This session fits the six basic equatorial terms to `warp-astron.dat`, 98
+observations from one night, then asks MVET whether every term earns its
+place. The data files are in `celestial-pointing/tests/data`.
 
 ```text
 *INDAT warp-astron.dat
@@ -206,10 +245,10 @@ Model term NP is the weakest, and has been removed.
 No weak terms detected.
 ```
 
-INDAT prints the file it reads. FIT prints each term's change in this fit,
-its value and its sigma, all in arcseconds. A fixed term has no sigma. The
-population SD is printed only when there are more observations than floating
-terms.
+INDAT prints the file it reads, and clears the mask and the last fit. FIT
+prints each term's change in this fit, its value and its sigma, all in
+arcseconds. A fixed term has no sigma. The population SD is printed only when
+there are more observations than floating terms.
 
 The outlier line names the observation least like the others. The grade comes
 from the probability of a residual that large if the observation were typical:
@@ -223,12 +262,14 @@ from the probability of a residual that large if the observation were typical:
 
 MVET ranks the floating terms and marks weak ones with `|`. `MVET n` removes
 the weakest term, refits and ranks again, up to `n` times. With no `n`, it
-only ranks.
+fits and ranks without removing anything. Here MVET removes NP and finds no
+weak terms among the five left.
 
 ## Procedures
 
-A library file holds procedures between `PROC <name>` and `RETURN`. Lines
-outside a procedure are ignored. `!` starts a comment, and a line that ends
+Procedures save typing when you run the same steps on night after night of
+data. A library file holds procedures between `PROC <name>` and `RETURN`.
+Lines outside a procedure are ignored. `!` starts a comment, and a line that ends
 with `\` continues on the next line.
 
 ```text
@@ -248,30 +289,34 @@ The library now contains 5 lines.
 ```
 
 `.STEP april.dat` is short for `CALL STEP april.dat`. `$1`, `$2` and so on
-are replaced by the arguments. A procedure stops at its first error. With
-`ECHO ON`, the shell prints each command a procedure runs after a `>`.
-INPRO with no path empties the library.
+are replaced by the arguments. A procedure stops at its first error.
+Procedure names match in any case. Reading a library replaces any procedure
+of the same name, and INPRO with no path empties the library.
+
+Echo is off at the start. `ECHO` or `ECHO ON` makes the shell print each
+command a procedure runs after a `>`, and `ECHO OFF` stops it.
 
 ## Commands
 
-`HELP` lists every command with its arguments. The model and fitting
-commands are:
+`HELP` lists every command with its arguments. Command names match in any
+case. The model and fitting commands are:
 
 | Command | Does |
 |---------|------|
-| `INDAT <path>` | read observations |
+| `INDAT <path>` | read observations, clearing the mask and the last fit |
 | `APPEND [ON\|OFF]` | add the next INDAT file's observations to those already read |
-| `USE [<term>...]` | add terms at zero and set them floating; with no terms, float every term |
+| `USE [<term>...]` | add terms at zero and set them floating, keeping the values of terms already present; with no terms, float every term |
 | `LOSE [<term>...]` | remove terms; with no terms, remove them all |
 | `FIX` / `UNFIX <term>...` | hold terms at their values, or let them float |
-| `MASK` / `UNMASK <n>...` | leave observations out of the fit, or return them |
+| `MASK <n>...` | leave observations out of the fit, numbered among those kept on reading |
+| `UNMASK [<n>...]` | return observations to the fit; with no numbers, all of them |
 | `REFRACT <A> <B>` | set the refraction constants in arcseconds |
-| `REFMODEL [CIDDOR\|HS\|CLOSED]` | choose how refraction is computed from the INDAT weather |
+| `REFMODEL [CIDDOR\|HS\|CLOSED]` | choose how refraction is computed from the INDAT weather when REFRACT has not set it (default `CIDDOR`); with no argument, report the model and the constants in use |
 | `FIT` | fit the floating terms |
 | `MVET [<n>]` | rank the terms and remove up to `n` weak ones |
 | `SLIST [<r>] [P]` | residuals of each observation, leaving out those below `r` arcseconds |
 | `LOO` | leave-one-out residuals and the jackknife PSD |
-| `FAUTO` | build an automodel |
+| `FAUTO [<max harmonic> [<significance>]] [CROSS]` | build an automodel; see below |
 | `G <ydata> <xdata> [<scale>]` | plot one residual component against one coordinate |
 | `GSCAT [E\|A] [<radius>]` | plot the residuals as a scatter diagram |
 | `GDIST` | plot histograms of the residuals |
@@ -280,13 +325,44 @@ commands are:
 | `FLIST <path>` | write the residuals of the unmasked observations to a file |
 | `END`, `QUIT`, `QU`, `Q` | leave |
 
+The shell's own commands are `INPRO`, `CALL`, `ECHO` (see
+[Procedures](#procedures)), `GC` (see [Writing a graph as SVG](#writing-a-graph-as-svg))
+and `HELP`.
+
+`FAUTO` searches for the terms the unmasked observations support. It starts
+from a basic model whose size grows with the number of observations. Then it
+offers harmonics up to `<max harmonic>` (default 8), and adds terms of at
+least `<significance>` sigma (default 2). `CROSS` also offers single cross
+harmonics such as `HDCH3CD8`. FAUTO replaces the model, and adds the outliers
+it masks to the mask. Its log names each step:
+
+```text
+*INDAT warp-astron.dat
+...
+*FAUTO
+start IH ID CH NP ME MA psd 112.609
+fix at zero NP (0.7 sigma); psd 112.311
+add HDSD -172.64+-20.53, HDCD -110.74+-18.31; psd 112.311 -> 76.659
+add DAF +254.46+-37.15; psd 76.659 -> 63.400
+...
+fix at zero ME (0.0 sigma); psd 53.075
+mask obs 98; psd 49.031
+Masked observations: 98
+```
+
+The fitted model follows, in the same layout as FIT prints.
+
 ## Listing the Residuals
 
 `SLIST` prints the residuals of every observation at the current
 coefficients, with the RMS of dX, dD and dR over the unmasked observations.
-Here on cgx-l-data.dat with `REFMODEL HS` and the model of cgxl-outmod.dat:
+Here it lists `cgx-l-data.dat` against the model in `outmods/cgxl-outmod.dat`:
 
 ```text
+*INDAT cgx-l-data.dat
+...
+*REFMODEL HS
+*INMOD outmods/cgxl-outmod.dat
 *MASK 14
 *SLIST
 
@@ -305,26 +381,35 @@ through east) and zenith distance in degrees, then the residuals in
 arcseconds. `b` marks a mount reading beyond the pole and `M` a masked
 observation. `SLIST 300` leaves out the observations whose radial error dR is
 below 300 arcseconds. Masked observations count as zero, so they appear only
-without a threshold. A `P` before or after the threshold asks for paged
-output in the manual; the shell accepts it and ignores it.
+without a threshold. A `P` (paged output) before or after the threshold is
+accepted and ignored.
 
 `FLIST <path>` writes the same residuals to a file at higher resolution, one
-record per unmasked observation and a closing `END`, in the record layout of
-the manual's FLIST command. The first record of the session above is:
+record per unmasked observation and a closing `END`. The first record of the
+session above is:
 
 ```text
    1b -05 19 56.6945 +72 29 13.382   22.709  50.141   90.192  -47.500  -54.428  -86.229  101.965
 ```
 
 A residual whose text takes 9 characters or more, such as `-1798.640`, joins
-the field before it, as in the manual's layout.
+the field before it, with no space between them.
 
 ## Graphs
 
 The graph commands plot the residuals of the last fit, so run `FIT` first.
-Masked observations are left out. Residuals are in arcseconds, in the sense
-telescope minus star, as `SLIST` prints them. The terminal plots use braille
-characters, so the terminal font needs them.
+Masked observations are left out. The examples below fit five terms to the
+218 observations of `paramount.dat`:
+
+```text
+*INDAT paramount.dat
+*USE IH ID CH ME MA
+*FIT
+```
+
+Residuals are in arcseconds, in the sense telescope minus star, as `SLIST`
+prints them. The terminal plots use braille characters, so the terminal font
+needs them.
 
 ### G: one residual component against one coordinate
 
@@ -366,19 +451,19 @@ dD declination (arcsec)
 +200 ┤
      │
      │
-     │                              ⢀
-     │                       ⡀⠠⠄⠒⠐ ⠂  ⠐  ⠂ ⠂  ⠄
-+100 ┤                      ⠰⢀ ⡄ ⠁⠂      ⡠
-     │                          ⠁⠠ ⢡   ⢀⡀ ⢀⢒⠠⡈⡀  ⠂
-     │                     ⢠⠉ ⠄⢀⢕⡨⠅⠼⡐  ⠐  ⠉⠈⠐⠄ ⡀ ⠁
-     │                    ⠠⡂ ⠁ ⠄⠢⠐  ⠁
-     │                     ⠤   ⠠⠁⠅⡀⠨ ⠸  ⢀⢀    ⠄⠠⢄⠄⠄⠂ ⢀
-   0 ┤⠁ ⠁ ⠁ ⠁ ⠁ ⠁ ⠁ ⠁ ⠁ ⠁ ⠅ ⠉ ⠁⠄⠡ ⠁ ⠱⠂⡁ ⠁ ⠁⢀⠑⢠⢩⠉⠑⠁⠁⢀⠅ ⠁ ⠁ ⠁ ⠁ ⠁ ⠁ ⠁ ⠁ ⠁
-     │                 ⢐ ⢀⢀⠄⣀   ⡐⢰⠠⠊⠐      ⠁  ⠄⠅⢂⠈⠡ ⢀
-     │                  ⠄⠄ ⠠ ⠈  ⠐⠊⠔  ⢌ ⠈ ⢀⡀  ⢀⠐⢑⡠ ⠠⠃
-     │                     ⠢⠐⣀⠠⠠⠁ ⢀         ⠐⠨⡀⢀
-     │                  ⠂⢀ ⢂ ⠈⠄⠐⢀    ⠂       ⠊
--100 ┤                      ⠐⠈⢨⠐    ⢀
+     │                              ⠠
+     │                       ⡀⠠⠄⠒⡐ ⠁  ⠐  ⠂ ⠂  ⠄
++100 ┤                      ⠰⢀ ⡂  ⠂⡀     ⠤
+     │                          ⠁⠐⡀⢠   ⢀⡀ ⢀⠱⠠⡈⡀  ⠂
+     │                     ⢠⠉⡀⠆⠠⠵⡨⠅⠜⡈  ⠈  ⠉⠈⠈⠂ ⡀ ⠁
+     │                    ⠠⡂   ⠄⠒⠐  ⠁
+     │                     ⠤⢀  ⠠⠁⠅⠄⠨ ⠘  ⠠⢀    ⠄⠠⠢⠂⠆⠂ ⢀
+   0 ┤⠁ ⠁ ⠁ ⠁ ⠁ ⠁ ⠁ ⠁ ⠁ ⠁ ⠅ ⠁ ⠁⠄⠡ ⠁⢀⠩⠂⡁ ⠁ ⠁⡠⠉⠰⠹⡉⠉⠁⠁⢀⠅ ⠁ ⠁ ⠁ ⠁ ⠁ ⠁ ⠁ ⠁ ⠁
+     │                 ⠐ ⢀⢀⠄⣀   ⡐⢰⠠⠂⠐⢀ ⢀      ⠂⠂⢂⠈⠑ ⢀
+     │                 ⠈⠄⠄ ⠠ ⠈  ⠐⠉⠔  ⢂   ⢀⠄  ⠠⠐⢉⡠ ⠠⠁
+     │                     ⠢⠐⣀⠐⠠⠁ ⠠         ⠐⠘⡀⢀
+     │                  ⠂⢀ ⢂  ⢄⠐⢀    ⠂       ⠊
+-100 ┤                      ⠐⠈⢠⠈    ⠠
      │                         ⠈  ⠐
      │
      │
@@ -407,20 +492,20 @@ dD north-south (arcsec)
 +200 ┤            ⢀⠠⠐⠐⠐⠈⠈⠈⠍⠈⠈⠐⠐⠐⠠⢀
      │         ⠄⠂⠁⠁       ⠅       ⠁⠁⠂⠄
      │      ⡀⠔⠈           ⠅          ⠈⠐⠄⡀
-     │    ⠠⠐             •⠅             ⠐⠠
-     │   ⡐⠁            ••••   •• •   •    ⠑⡀
-     │  ⡐            ⡀⠄⠂⠂⠁•⠈•⠐••••         ⠐⡀
-     │ ⠌          ••⠁•  • ⠅•  •••⢄ •••      ⠈⠄
-     │⠠⠁         ⡠• •  •••••••••••••         ⠡
-     │⠌         ⢐   ••⠔⠁• • •⠑• •• ⠡         ⠈⠄
-     │⠅       • ⡂•• •••• •⠅ • ••••••⠅         ⠅
-   0 ┤⠅⠁⠁⠁⠁⠁⠁⠁⠁⠁•••••⠅•••⠁••••⠁⠅⠁•⠁⠁⠅⠁⠁⠁⠁•⠁⠁⠁⠁⠅
-     │⠅        ••••••⠈• ••⠅• •• •••⠠••        ⠅
-     │⠨         ••• ••••••⠅•⠂⠁••••⢀••        ⠨
-     │ ⠅          •⢀••••• ••••   ⠔ •         ⠅
-     │ ⠈⢂      •  • •⠂⠄⡀• • ⢀⢀••••• •      ⢀⠊
-     │   ⢂         •     ⠁•• ••           ⢀⠂
-     │    ⠡⢀        •     •             ⢀⠠⠁
+     │    ⠠⠐            • ⠅             ⠐⠠
+     │   ⡐⠁           ••••⠅   •  •   •    ⠑⡀
+     │  ⡐         •  ⡀⠄⠂⠂•⠍••••••          ⠐⡀
+     │ ⠌          ⠠•••  • ⠅• •••⠁⢄••••      ⠈⠄
+     │⠠⠁         ⡠•••  •••••⡀•••• •••        ⠡
+     │⠌         ⢐   ••⠔⠁• ⠅ •⠑• •• ⠡         ⠈⠄
+     │⠅      •  ⡂• ••••  •⠅ •••⠄••• •         ⠅
+   0 ┤⠅⠁⠁⠁⠁⠁⠁⠁⠁⠁•••••⠅•••••••••⠅⠁•⠁⠁⠅⠁⠁⠁•⠁⠁⠁⠁⠁⠅
+     │⠅        •••••••••  •••⢀• •••⠠⠁•        ⠅
+     │⠨         ••• •••••••••⠁••• ⢀⠅••       ⠨
+     │ ⠅          ⠡• •••• ••••• •⠔ •         ⠅
+     │ ⠈⢂       •  ••⠂⠄⡀• ⠅•⢀⢀⠠•• • •      ⢀⠊
+     │   ⢂          •    ⠁⠍• •••          ⢀⠂
+     │    ⠡⢀         •    •             ⢀⠠⠁
      │      ⠂⢄            ⠅           ⢀⠄⠂
      │        ⠈⠄⡀         ⠅         ⡀⠌
      │           ⠁⠑⠠⢀⢀⢀   ⠅  ⢀⢀⢀⠠⠐⠁⠁
@@ -429,7 +514,7 @@ dD north-south (arcsec)
     -200                  0                 +200
              dX east-west (arcsec)
 circles at 50, 100, 200 arcsec
-218 observations, radial RMS 83.99 arcsec
+218 observations, radial RMS 84.13 arcsec
 ```
 
 ### GDIST: histograms
@@ -445,22 +530,22 @@ residual rounded up to 1, 2 or 5 times a power of ten, and one count scale.
 
 GDIST
     X             D             S             Z             R
-                 ⣀ ⣀           ⣀ ⣀           ⣿             ⣤
-   ⣀⣶⣶           ⣿⣤⣿           ⣿⣶⣿           ⣿             ⣿
-   ⣿⣿⣿           ⣿⣿⣿           ⣿⣿⣿          ⣀⣿            ⣶⣿⣿
-   ⣿⣿⣿           ⣿⣿⣿           ⣿⣿⣿          ⣿⣿⣤⣿          ⣿⣿⣿
-  ⣤⣿⣿⣿           ⣿⣿⣿           ⣿⣿⣿          ⣿⣿⣿⣿          ⣿⣿⣿
-  ⣿⣿⣿⣿⣶          ⣿⣿⣿          ⣤⣿⣿⣿          ⣿⣿⣿⣿⣤        ⣤⣿⣿⣿⣿
+   ⣤             ⣀             ⣶ ⣀           ⣿             ⣀
+   ⣿⣤⣶           ⣿⣤⣶           ⣿⣿⣿           ⣿            ⣤⣿
+   ⣿⣿⣿           ⣿⣿⣿           ⣿⣿⣿          ⣶⣿            ⣿⣿⣿
+   ⣿⣿⣿           ⣿⣿⣿           ⣿⣿⣿          ⣿⣿⣿⣿          ⣿⣿⣿
+  ⣀⣿⣿⣿           ⣿⣿⣿           ⣿⣿⣿          ⣿⣿⣿⣿          ⣿⣿⣿⣤
+  ⣿⣿⣿⣿⣤         ⣤⣿⣿⣿⣀         ⣀⣿⣿⣿          ⣿⣿⣿⣿⣶        ⣀⣿⣿⣿⣿
   ⣿⣿⣿⣿⣿         ⣿⣿⣿⣿⣿         ⣿⣿⣿⣿⣿         ⣿⣿⣿⣿⣿        ⣿⣿⣿⣿⣿
   ⣿⣿⣿⣿⣿         ⣿⣿⣿⣿⣿         ⣿⣿⣿⣿⣿         ⣿⣿⣿⣿⣿        ⣿⣿⣿⣿⣿
-  ⣿⣿⣿⣿⣿         ⣿⣿⣿⣿⣿⣀        ⣿⣿⣿⣿⣿        ⣀⣿⣿⣿⣿⣿       ⣀⣿⣿⣿⣿⣿
- ⣀⣿⣿⣿⣿⣿⣶       ⣶⣿⣿⣿⣿⣿⣿       ⣶⣿⣿⣿⣿⣿⣀       ⣿⣿⣿⣿⣿⣿⣀      ⣿⣿⣿⣿⣿⣿⣤⣀
+  ⣿⣿⣿⣿⣿         ⣿⣿⣿⣿⣿⣶        ⣿⣿⣿⣿⣿         ⣿⣿⣿⣿⣿       ⣀⣿⣿⣿⣿⣿
+ ⣀⣿⣿⣿⣿⣿⣶       ⣤⣿⣿⣿⣿⣿⣿       ⣿⣿⣿⣿⣿⣿⣀       ⣶⣿⣿⣿⣿⣿⣀      ⣿⣿⣿⣿⣿⣿⣤⣀
 ────┴────     ────┴────     ────┴────     ────┴────     ┴────────
 -200 +200     -200 +200     -200 +200     -200 +200     0    +200
-m +0.87       m +3.96       m -3.83       m -11.88      m +78.11
-sd 58.69      sd 59.95      sd 56.88      sd 60.52      sd 30.89
+m +0.83       m +5.34       m -3.78       m -13.05      m +78.32
+sd 58.62      sd 60.10      sd 56.86      sd 60.50      sd 30.72
 X east-west, D north-south, S left-right, Z up-down, R total, in arcsec
-218 observations, 9 bins, tallest bin 59
+218 observations, 9 bins, tallest bin 58
 ```
 
 ### Writing a graph as SVG

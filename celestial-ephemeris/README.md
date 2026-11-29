@@ -1,31 +1,21 @@
 # celestial-ephemeris
 
-Planetary and lunar positions, and a reader for JPL SPK kernels.
+Planetary and lunar positions in pure Rust, plus a reader for JPL SPK kernels.
 
 [![Crates.io](https://img.shields.io/crates/v/celestial-ephemeris)](https://crates.io/crates/celestial-ephemeris)
 [![Documentation](https://docs.rs/celestial-ephemeris/badge.svg)](https://docs.rs/celestial-ephemeris)
 [![License: MIT OR Apache-2.0](https://img.shields.io/crates/l/celestial-ephemeris)](https://github.com/gaker/celestial)
 
-Pure Rust implementation of the VSOP2013 planetary theory and the ELP/MPP02
-lunar theory, plus a JPL SPK kernel reader. The theories' series are built in,
-so they need no data files. No runtime FFI.
-
-## Installation
+Precise planet positions usually come from a JPL kernel, a data file you have
+to download and ship. DE432s, one of the smaller ones, is 11 MB. This crate
+builds the VSOP2013 planetary theory and the ELP/MPP02 lunar theory in as
+truncated series. You get positions for the Sun, Moon and planets with no data files
+and no FFI. When you need more accuracy, the same crate reads JPL kernels.
 
 ```toml
 [dependencies]
 celestial-ephemeris = "0.1"
 ```
-
-## Modules
-
-| Module    | Purpose                                                             |
-|-----------|---------------------------------------------------------------------|
-| `planets` | VSOP2013 Mercury to Pluto and the Earth-Moon barycenter             |
-| `earth`   | Heliocentric Earth: the Earth-Moon barycenter less the Moon's share |
-| `sun`     | Geocentric Sun, given the Earth                                     |
-| `moon`    | ELP/MPP02 geocentric Moon                                           |
-| `jpl`     | JPL SPK kernel reader for DE440, DE432s and the other DE kernels    |
 
 ## Example
 
@@ -52,7 +42,53 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-## JPL SPK Kernels
+The geocentric planet methods take the Earth's state as an argument, so you
+compute the Earth once per epoch and reuse it for every body.
+
+## What you get
+
+- **No data files.** The crate keeps 83,780 of VSOP2013's 2.6 million terms
+  and 10,754 of ELP/MPP02's 35,901, compiled in.
+- **Known accuracy.** Against DE432s over 1950 to 2050, directions seen from
+  the Earth's center are within 7 to 30 mas for Mercury through Saturn, 2.3 mas
+  for the Sun and 38 mas for the Moon. Neptune is within 0.2″, Uranus 0.8″ and
+  Pluto 3″.
+- **One set of units.** The theories take a `&TDB` and return ICRS positions
+  in AU and velocities in AU/day.
+- **Checked dates.** Each theory accepts only its published range. VSOP2013
+  covers −4000 to +8000, with Pluto limited to 0 to +4000. ELP/MPP02, and so
+  the Earth, covers −3000 to +3000. Epochs outside the range, and NaN or
+  infinite epochs, return an error.
+- **Two Moon fits.** `ElpMpp02Moon::new()` uses the constants fitted to lunar
+  laser ranging, and `Vsop2013Earth` uses it too. `with_de405_fit()` uses the
+  constants fitted to DE405.
+
+## Modules
+
+| Module    | Purpose                                                             |
+|-----------|---------------------------------------------------------------------|
+| `planets` | VSOP2013 Mercury to Pluto and the Earth-Moon barycenter             |
+| `earth`   | Heliocentric Earth: the Earth-Moon barycenter less the Moon's share |
+| `sun`     | Geocentric Sun, given the Earth                                     |
+| `moon`    | ELP/MPP02 geocentric Moon                                           |
+| `jpl`     | JPL SPK kernel reader for DE440, DE432s and the other DE kernels    |
+
+## Limits
+
+- **Geometric positions.** No light time, aberration or light deflection is
+  applied.
+- **Heliocentric only.** "Heliocentric" means relative to the Sun's center.
+  The Sun moves about the solar system barycenter at up to 16 m/s, so
+  aberration computed from heliocentric velocities is off by up to 11 mas. Use
+  a kernel for the Earth's barycentric velocity.
+- **Measured over 1950 to 2050 only.** The accuracy figures above come from
+  DE432s, which covers only that span. Expect the error to grow further from
+  J2000.
+
+## JPL SPK kernels
+
+For barycentric positions, or accuracy beyond the built-in series, read a DE
+kernel:
 
 ```rust
 use celestial_ephemeris::jpl::bodies;
@@ -76,24 +112,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 `open` reads the whole kernel into memory and validates it. Only type 2
 segments in the J2000 frame can be evaluated, which covers the DE kernels.
+Kernels return km and km/s, where the built-in theories return AU and AU/day.
 
 ## Features
 
-- **`serde`** — Enables `serde` in celestial-core and celestial-time, whose types this crate takes and returns.
-- **`cli`** — Builds `vsop2013-gen` and `elpmpp02-gen`, which download the theories' data files and regenerate the built-in tables.
+- **`serde`**: enables `serde` in celestial-core and celestial-time, whose
+  types this crate takes and returns.
+- **`cli`**: builds `vsop2013-gen` and `elpmpp02-gen`, which download the
+  theories' data files and regenerate the built-in tables.
 
-## Design Notes
-
-- **ICRS, AU and TDB**: the theories take a `&TDB` and return ICRS positions in AU and velocities in AU/day. SPK kernels return km and km/s.
-- **Geometric positions**: no light time, aberration or light deflection is applied.
-- **Heliocentric, not barycentric**: "heliocentric" means relative to the Sun's center. The Sun moves about the solar system barycenter at up to 16 m/s, so aberration computed from heliocentric velocities is off by up to 11 mas. Use a kernel for the barycentric Earth.
-- **Two Moon fits**: `ElpMpp02Moon::new()` uses the constants fitted to lunar laser ranging, and `Vsop2013Earth` uses it too. `with_de405_fit()` uses the constants fitted to DE405.
-- **Date ranges are enforced**: VSOP2013 accepts −4000 to +8000 (Pluto 0 to +4000), and ELP/MPP02 and the Earth accept −3000 to +3000. Epochs outside the range, and NaN or infinite epochs, return an error.
-- **Truncated series**: the crate keeps 83,780 of VSOP2013's 2.6 million terms and 10,754 of ELP/MPP02's 35,901. Against DE432s over 1950–2050, directions seen from the Earth's center are within 7 to 30 mas for Mercury through Saturn, 0.2″ for Neptune, 0.8″ for Uranus, 3″ for Pluto, 38 mas for the Moon and 2.3 mas for the Sun.
+## Where to start
 
 The [Ephemeris chapter](https://github.com/gaker/celestial/tree/main/book/src/ephemeris)
-of the book has the per-body accuracy, the kernel lookup rules, and how to
-regenerate the tables at other thresholds.
+of the book covers:
+
+- the planets, Sun and Moon, including light time and date ranges;
+- JPL kernels and how lookups chain between bodies;
+- per-body accuracy against DE432s;
+- regenerating the tables at other thresholds.
 
 ## License
 

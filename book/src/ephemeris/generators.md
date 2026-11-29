@@ -1,6 +1,11 @@
 # Regenerating the Tables
 
-Two tools behind the `cli` feature generate the coefficient tables:
+The coefficient tables in the crate are truncated copies of VSOP2013 and
+ELP/MPP02. Regenerate them when you want a different trade between accuracy
+and size: more terms for a body you care about, or fewer to shrink the crate.
+[Accuracy](./accuracy.md) explains how the shipped thresholds were chosen.
+
+Two tools behind the `cli` feature do the work:
 
 | Tool           | Writes                                                                            |
 |----------------|-----------------------------------------------------------------------------------|
@@ -13,13 +18,13 @@ Both tools have the same three subcommands:
 - `analyze` reports how many terms a threshold keeps.
 - `generate` writes Rust source.
 
-## Data Files
+## Download the data files
 
-VSOP2013 comes as `VSOP2013p1.dat` to `VSOP2013p9.dat`, one file per body, from
-IMCCE at <https://ftp.imcce.fr/pub/ephem/planets/vsop2013/solution/>. Each
-file's number is the body's number in the table below; 3 is the Earth-Moon
-barycenter.
-ELP/MPP02 comes as `ELP_MAIN.S1`–`S3` and `ELP_PERT.S1`–`S3` from
+VSOP2013 comes as `VSOP2013p1.dat` to `VSOP2013p9.dat`, one file per body,
+from IMCCE at <https://ftp.imcce.fr/pub/ephem/planets/vsop2013/solution/>.
+Each file's number is the body's number in the [thresholds](#choose-a-threshold)
+table below, so 3 is the Earth-Moon barycenter. ELP/MPP02 comes as
+`ELP_MAIN.S1` to `ELP_MAIN.S3` and `ELP_PERT.S1` to `ELP_PERT.S3`, from
 <http://cyrano-se.obspm.fr/pub/2_lunar_solutions/2_elpmpp02/>.
 
 ```sh
@@ -29,23 +34,22 @@ cargo run --release -p celestial-ephemeris --features cli --bin elpmpp02-gen -- 
     download --output elpmpp02
 ```
 
-`vsop2013-gen download --planet 5` fetches a single body. The nine VSOP2013
-files total about 305 MB.
+The nine VSOP2013 files total about 305 MB. If you only need one body,
+`vsop2013-gen download --planet 5` fetches that body alone.
 
-## Thresholds
+## Choose a threshold
 
 A threshold keeps only the terms whose amplitude passes it:
 
 - **VSOP2013:** `sqrt(S² + C²) > threshold`. Units follow the variable: AU for
   the semi-major axis, radians for the mean longitude, and none for the four
   eccentricity and inclination variables.
-- **ELP/MPP02:** `amplitude >= threshold`. For main-problem terms the amplitude
-  is the absolute value of the first coefficient; for perturbation terms it is
-  `sqrt(S² + C²)`. Units are arcseconds for longitude and latitude, and km for
-  distance.
+- **ELP/MPP02:** `amplitude >= threshold`. For main-problem terms the
+  amplitude is the absolute value of the first coefficient. For perturbation
+  terms it is `sqrt(S² + C²)`. Units are arcseconds for longitude and
+  latitude, and km for distance.
 
-The shipped tables were cut at these thresholds, chosen as the
-[Accuracy](./accuracy.md) page describes:
+The shipped tables were cut at these thresholds:
 
 | Body                    | Threshold | Terms kept | Terms in the series |
 |-------------------------|----------:|-----------:|--------------------:|
@@ -61,7 +65,7 @@ The shipped tables were cut at these thresholds, chosen as the
 | Moon (ELP/MPP02)        |      1e-4 |     10,754 |              35,901 |
 
 The generators use these thresholds unless `--threshold` overrides them.
-Before changing one, see what it keeps:
+Before you change one, check how many terms it keeps:
 
 ```sh
 cargo run --release -p celestial-ephemeris --features cli --bin vsop2013-gen -- \
@@ -70,7 +74,7 @@ cargo run --release -p celestial-ephemeris --features cli --bin elpmpp02-gen -- 
     analyze --input elpmpp02 --threshold 1e-5
 ```
 
-## Generating
+## Generate the source
 
 ```sh
 cargo run --release -p celestial-ephemeris --features cli --bin vsop2013-gen -- \
@@ -81,8 +85,9 @@ rustfmt --edition 2021 celestial-ephemeris/src/planetary_coefficients/*.rs \
     celestial-ephemeris/src/lunar_coefficients/moon.rs
 ```
 
-`vsop2013-gen generate --planet N` regenerates a single body. The bodies
-already in the output directory stay listed in the new `mod.rs`.
+`vsop2013-gen generate --planet N` regenerates a single body. The new
+`mod.rs` still lists the bodies already in the output directory, so the
+others stay in the build.
 
 Each generated file starts with the command and threshold that produced it:
 
@@ -97,17 +102,18 @@ Each generated file starts with the command and threshold that produced it:
 The output is deterministic. Running the commands above with the default
 thresholds, then `rustfmt`, reproduces the shipped files byte for byte.
 
-## Shipping New Thresholds
+## Ship new thresholds
 
-The tests pin the shipped tables, so a new threshold means updating the
-following. Paths are relative to `celestial-ephemeris/`.
+The tests pin the shipped tables, so a new threshold means updating each of
+the following. Paths are relative to `celestial-ephemeris/`.
 
 - `default_threshold` in `src/bin/vsop2013_gen/generate/mod.rs`, or
-  `DEFAULT_THRESHOLD` in `src/bin/elpmpp02_gen/generate/mod.rs`. A test checks
-  that these match the headers of the shipped files.
+  `DEFAULT_THRESHOLD` in `src/bin/elpmpp02_gen/generate/mod.rs`. A test
+  checks that these match the headers of the shipped files.
 - The exact values in `src/planets/tests/state.rs`.
 - The bounds in `src/planets/tests/ctl.rs` and `src/planets/tests/de432s.rs`.
   Each bound is the largest miss of the shipped table, rounded up.
 - For the Moon, the vectors in `src/moon/tests/authors/vectors.rs`. They come
-  from the authors' Fortran run on the same truncated series.
-- The numbers on the [Accuracy](./accuracy.md) page.
+  from the authors' Fortran, run on the same truncated series.
+- The numbers on the [Accuracy](./accuracy.md) page, and the term counts in
+  `celestial-ephemeris/README.md`.

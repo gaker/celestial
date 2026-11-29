@@ -1,88 +1,67 @@
 # Celestial
 
-Astronomical computation in Rust. Eight crates covering time scales, coordinate
-transforms, ephemerides, image I/O, WCS projections, telescope pointing models,
-and star catalog queries.
+Celestial is a set of Rust crates for astronomy software: time scales, the IAU coordinate chain, ephemerides, images, WCS, telescope pointing models, a star catalog and a plate solver.
 
-Pure Rust at runtime. No FFI dependencies in production code. Algorithms follow
-IAU 2000/2006 standards validated against ERFA/SOFA test vectors and JPL
-Horizons.
+Everything runs in pure Rust, with no C or Fortran underneath. The IAU precession, nutation and Earth orientation models are tested against ERFA output with exact equality. For those models you get the same numbers as ERFA, in a binary you can cross-compile without a C toolchain and step through in a debugger.
 
-## Crates
+## A first example
 
-| Crate                 | What it does                                                                                 |
-|-----------------------|----------------------------------------------------------------------------------------------|
-| `celestial-catalog`   | HEALPix-indexed star catalog (Gaia DR3 + Hipparcos), memory-mapped, cone search              |
-| `celestial-core`      | Angles, 3D vectors, rotation matrices, precession/nutation models (IAU 2000A/B, 2006A)       |
-| `celestial-time`      | Eight time scales (UTC, TAI, TT, UT1, GPS, TDB, TCB, TCG), Julian dates, sidereal time       |
-| `celestial-coords`    | Coordinate frames with full IAU transformation chain                                         |
-| `celestial-ephemeris` | Planetary positions (VSOP2013), lunar positions (ELP/MPP02), JPL SPK kernel reader           |
-| `celestial-images`    | FITS, XISF, SER reading and writing with compression, binary/ASCII tables, Bayer demosaicing |
-| `celestial-wcs`       | WCS pixel-to-sky and sky-to-pixel transforms, 26 projections                                 |
-| `celestial-pointing`  | TPOINT-compatible telescope pointing models, weighted least-squares fitting                  |
+Here's a star going from its catalog position to azimuth and elevation at Keck:
 
-## Dependencies
-
-```text
-celestial-core              (no internal deps)
-    |
-    +-- celestial-wcs        (core)
-    |
-celestial-time              (core)
-    |
-    +-- celestial-ephemeris  (core, time)
-    |
-celestial-coords            (core, time)
-    |
-    +-- celestial-pointing   (core, time, coords)
-    +-- celestial-catalog    (core, time, coords)
-    |
-celestial-images            (core, time, wcs)
-```
-
-No circular dependencies. `core` depends on nothing internal. `time` and `wcs`
-depend only on `core`. `coords` and `ephemeris` depend on `core` and `time`.
-Everything else builds on `coords`.
-
-## Example
-
-Convert a catalog position (ICRS) to where it appears in the local sky.
-
-```rust
-use celestial_core::{angle::Angle, location::Location};
-use celestial_time::scales::tt::{TT, tt_from_calendar};
-use celestial_coords::eop::record::EopRecord;
+```rust,ignore
+use celestial_coords::eop::EopProvider;
 use celestial_coords::frames::cirs::CIRSPosition;
 use celestial_coords::frames::icrs::ICRSPosition;
 use celestial_coords::transforms::CoordinateFrame;
+use celestial_core::constants::MJD_ZERO_POINT;
+use celestial_core::location::Location;
+use celestial_time::julian::JulianDate;
+use celestial_time::scales::tt::TT;
 
-// Sirius in ICRS (catalog coordinates)
-let sirius = ICRSPosition::new(
-    Angle::from_degrees(101.287),   // RA 6h 45m 8.9s
-    Angle::from_degrees(-16.716),   // Dec -16d 42' 58"
-).unwrap();
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mjd = 60000.35;
+    let epoch = TT::from_julian_date(JulianDate::new(MJD_ZERO_POINT, mjd));
+    let eop = EopProvider::bundled()?.get(mjd)?;
+    let keck = Location::from_degrees(19.8283, -155.4783, 4145.0)?;
 
-// Observation epoch in TT
-let tt = tt_from_calendar(2024, 6, 15, 22, 30, 0.0).unwrap();
+    let sirius = ICRSPosition::from_hours_degrees(6.7525, -16.716)?;
+    let cirs = CIRSPosition::from_icrs(&sirius, &epoch)?;
+    let hour_angle = cirs.to_hour_angle(&keck, &eop)?;
+    let horizon = hour_angle.to_topocentric()?;
 
-// ICRS -> CIRS (applies precession, nutation, aberration, light deflection)
-let cirs = CIRSPosition::from_icrs(&sirius, &tt).unwrap();
-
-// Observer location
-let observatory = Location::from_degrees(33.0, -117.0, 100.0).unwrap();
-
-// CIRS -> hour angle -> topocentric (needs UT1-UTC for Earth rotation).
-// Values are illustrative; real ones come from IERS data via EopProvider.
-// Arguments: MJD, x_p and y_p (arcsec), UT1-UTC and LOD (seconds).
-let eop = EopRecord::new(60477.0, 0.2, 0.4, 0.01).unwrap().to_parameters();
-let ha = cirs.to_hour_angle(&observatory, &eop).unwrap();
-let topo = ha.to_topocentric().unwrap();
-
-println!("Azimuth:   {}", topo.azimuth());
-println!("Elevation: {}", topo.elevation());
+    println!(
+        "HA = {:.3} h, az = {:.2}°, el = {:.2}°",
+        hour_angle.hour_angle().hours(),
+        horizon.azimuth().degrees(),
+        horizon.elevation().degrees()
+    ); // HA = 1.575 h, az = 214.02°, el = 46.68°
+    Ok(())
+}
 ```
 
-The transformation chain is explicit. Each step requires its physical inputs:
-TT epoch for precession/nutation, observer location for the terrestrial
-conversion, Earth orientation parameters (UT1-UTC) for the Earth rotation
-angle. The type system enforces the correct order.
+Each step takes the input its physics needs. Precession and nutation need a TT epoch, the Earth's rotation needs Earth orientation parameters, and the horizon needs a site. Each frame is its own type, so you can't skip a step by accident. `EopProvider::bundled()` reads the IERS tables that ship with `celestial-coords`, so this works offline.
+
+## The crates
+
+| Crate | Use it to |
+| --- | --- |
+| `celestial-core` | work with angles, vectors and rotation matrices, and run the IAU precession, nutation and Earth orientation models |
+| `celestial-time` | convert between UTC, TAI, TT, UT1, GPS, TDB, TCB and TCG, and compute sidereal time |
+| `celestial-coords` | move positions through ICRS, GCRS, CIRS, TIRS and ITRS to hour angle and azimuth/elevation |
+| `celestial-ephemeris` | compute Sun, Moon and planet positions from VSOP2013 and ELP/MPP02, or read JPL SPK kernels |
+| `celestial-wcs` | convert between pixel and sky coordinates with FITS WCS headers |
+| `celestial-images` | read and write FITS, XISF, SER, PNG and TIFF |
+| `celestial-catalog` | run cone searches on a Gaia DR3 and Hipparcos star catalog |
+| `celestial-solver` | plate-solve an image and write the WCS solution back to its header |
+| `celestial-pointing` | fit and apply pointing models for equatorial mounts |
+
+`celestial-core` depends on no other crate in the workspace. `time` and `wcs` build on `core`, and the rest build on those. The plate solver uses the most: coords, wcs, images and catalog.
+
+## What this book covers
+
+The book has guides for part of the workspace so far. For the other crates, each crate's README has an example and the details.
+
+- To use angles, vectors and rotation matrices, read [Angles](./core/angles.md) and [Vectors & Rotation Matrices](./core/vectors-and-matrices.md).
+- To find where a planet, the Sun or the Moon is, start with [Planets, Sun and Moon](./ephemeris/theories.md). [Accuracy](./ephemeris/accuracy.md) says how close the built-in series come to the JPL ephemerides, and [JPL SPK Kernels](./ephemeris/spk.md) covers reading a kernel when you need more.
+- To read or write planetary video, see [SER Video Files](./images/ser.md).
+- To build a pointing model from a night of observations, see [The Command Shell](./pointing/shell.md).
