@@ -2,66 +2,73 @@ name: Rust CI
 
 on:
   push:
-    branches: ['**']  # Run on all branches
+    branches: ['**']
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  test:
-    name: Unit Tests
+  clippy:
+    name: Clippy
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install Rust
-        uses: actions-rust-lang/setup-rust-toolchain@v1.16.1
-
-      - name: Run tests
-        run: cargo test --workspace
+        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
 
       - name: Run clippy
         run: cargo clippy --workspace -- -D warnings
 
-  coverage:
-    name: Code Coverage
+  test:
+    name: Test and coverage
     runs-on: ubuntu-latest
-    needs: test
-    if: success()
+    timeout-minutes: 60
+    env:
+      # The solver and image tests are 4x faster at opt-level 1. Results are
+      # unchanged because rustc does not alter float semantics between levels.
+      CARGO_PROFILE_TEST_OPT_LEVEL: 1
 
     steps:
       - name: Checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install Rust
-        uses: actions-rust-lang/setup-rust-toolchain@v1.16.1
-
-      - name: Cache cargo + tarpaulin
-        uses: actions/cache@v3
+        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
         with:
-          path: |
-            ~/.cargo/bin
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}-tarpaulin
+          components: llvm-tools-preview
 
-      - name: Install Tarpaulin (if missing)
-        run: |
-          if ! command -v cargo-tarpaulin &> /dev/null; then
-            cargo install cargo-tarpaulin
-          fi
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-llvm-cov@0.9.2
 
-      - name: Run code coverage
-        run: |
-          cargo tarpaulin --workspace --ignore-tests --out Xml --verbose --exclude-files vendor/*
+      # Runs the unit and integration tests once, with coverage instrumentation.
+      - name: Run tests with coverage
+        run: cargo llvm-cov --workspace --codecov --output-path codecov.json
+
+      # cargo llvm-cov runs doctests only on nightly, so run them separately.
+      - name: Run doctests
+        run: cargo test --workspace --doc
 
       - name: Upload coverage to Codecov
-        if: github.ref == 'refs/heads/main'  # Only upload coverage from main branch
-        uses: codecov/codecov-action@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
-          files: ./cobertura.xml
+          files: ./codecov.json
           flags: rust
-        env:
-          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
-          
+          token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: true
