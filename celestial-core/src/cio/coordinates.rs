@@ -17,9 +17,10 @@
 //!
 //! # Coordinate ranges
 //!
-//! X and Y are stored in radians. Current values are on the order of 10^-7 radians
-//! (~0.02 arcseconds). The validation threshold of 0.2 radians (~11 degrees) catches
-//! obviously invalid matrices while allowing for long-term secular drift.
+//! X and Y are stored in radians. X grows by about 2000 arcseconds per century, so in
+//! 2026 it is about 2.5e-3 radians (523 arcseconds) and Y about 3e-5 radians. The
+//! validation threshold of 0.2 radians (~11 degrees) catches invalid matrices while
+//! allowing for the drift over the models' 20-century range, where X reaches about 0.19.
 
 use crate::angle::Angle;
 use crate::errors::{AstroError, AstroResult};

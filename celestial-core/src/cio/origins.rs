@@ -11,7 +11,8 @@
 //! GAST = ERA - EO
 //! ```
 //!
-//! Typical values are a few arcseconds, slowly drifting due to precession.
+//! EO is near zero at J2000.0 and grows with accumulated precession in right ascension,
+//! by about 46 arcseconds per year; in 2026 it is about -1204 arcseconds.
 //!
 //! # When to use this
 //!

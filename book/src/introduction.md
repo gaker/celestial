@@ -62,6 +62,7 @@ Each step takes the input its physics needs. Precession and nutation need a TT e
 The book has guides for part of the workspace so far. For the other crates, each crate's README has an example and the details.
 
 - To use angles, vectors and rotation matrices, read [Angles](./core/angles.md) and [Vectors & Rotation Matrices](./core/vectors-and-matrices.md).
+- To understand why catalog coordinates need precession and nutation, and how the CIO-based and equinox-based chains relate, read [Precession, Nutation & Obliquity](./core/precession-nutation.md) and [The CIO and the Equinox](./core/cio-and-equinox.md). [Ecliptic Coordinates](./core/ecliptic.md) and [Observer Locations](./core/locations.md) cover the other frames and the observer.
 - To find where a planet, the Sun or the Moon is, start with [Planets, Sun and Moon](./ephemeris/theories.md). [Accuracy](./ephemeris/accuracy.md) says how close the built-in series come to the JPL ephemerides, and [JPL SPK Kernels](./ephemeris/spk.md) covers reading a kernel when you need more.
 - To read or write planetary video, see [SER Video Files](./images/ser.md).
 - To build a pointing model from a night of observations, see [The Command Shell](./pointing/shell.md).

@@ -53,8 +53,9 @@
 //!
 //! # Time Argument
 //!
-//! IAU 2000 takes time as Julian centuries of TT (Terrestrial Time) since J2000.0.
-//! IAU 2006 takes a two-part Julian Date in TT for improved numerical precision.
+//! Both models' `compute` methods take a two-part Julian Date in TT (Terrestrial Time).
+//! [`PrecessionIAU2006::fukushima_williams_angles`] and
+//! [`PrecessionIAU2006::npb_matrix_iau2006a`] take Julian centuries of TT since J2000.0.
 
 mod iau2000;
 mod iau2006;

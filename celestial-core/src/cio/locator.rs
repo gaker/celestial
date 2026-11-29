@@ -2,7 +2,7 @@
 //!
 //! The CIO locator `s` positions the Celestial Intermediate Origin on the CIP equator.
 //! It's the arc length from the GCRS x-axis intersection to the CIO, measured along
-//! the CIP equator. This small angle (microarcseconds) completes the transformation
+//! the CIP equator. This small angle (milliarcseconds) completes the transformation
 //! from GCRS to CIRS coordinates.
 //!
 //! # The transformation chain

@@ -104,9 +104,8 @@ impl Location {
         Angle::from_radians(self.longitude)
     }
 
-    /// Returns the Royal Observatory, Greenwich (0, 0, 0).
-    ///
-    /// Useful as a default or reference location.
+    /// Returns latitude 0, longitude 0 and height 0: the Greenwich meridian at the
+    /// equator, not the Royal Observatory (about 51.48° N).
     pub fn greenwich() -> Self {
         Self {
             latitude: 0.0,

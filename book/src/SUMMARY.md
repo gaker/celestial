@@ -6,6 +6,10 @@
 
 - [Angles](./core/angles.md)
 - [Vectors & Rotation Matrices](./core/vectors-and-matrices.md)
+- [Precession, Nutation & Obliquity](./core/precession-nutation.md)
+- [The CIO and the Equinox](./core/cio-and-equinox.md)
+- [Ecliptic Coordinates](./core/ecliptic.md)
+- [Observer Locations](./core/locations.md)
 
 # Ephemeris
 

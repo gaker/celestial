@@ -33,7 +33,7 @@
 //!
 //! # Algorithm
 //!
-//! The precession matrix is constructed using the Lieske (1979) angles with
+//! The precession matrix is constructed using the Lieske et al. (1977) angles with
 //! IAU 2000 corrections:
 //!
 //! 1. Compute the Lieske precession angles (psi_A, omega_A, chi_A) using
