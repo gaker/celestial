@@ -474,6 +474,8 @@ mod tests {
             Projection::sin_with_params(f64::NAN, 0.0),
             Projection::azp(2.0, 90.0),
             Projection::azp(2.0, -90.0),
+            Projection::azp(-1.0, 0.0),
+            Projection::azp(-1.0, 30.0),
             Projection::azp(f64::NAN, 30.0),
             Projection::szp(f64::INFINITY, 0.0, 90.0),
             Projection::zpn(vec![0.0, 1.0, f64::NAN]),

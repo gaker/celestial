@@ -1,5 +1,3 @@
-use celestial_core::constants::RAD_TO_DEG;
-
 use crate::common::{native_coord, pole_native_coord, ZERO_LIMIT};
 use crate::coordinate::{IntermediateCoord, NativeCoord};
 use crate::error::{WcsError, WcsResult};
@@ -56,12 +54,9 @@ pub(crate) fn deproject_azp(
     }
     let phi = atan2d(x, -y * cos_gamma);
     let r = libm::sqrt(x * x + (y * cos_gamma).powi(2));
-    // The denominator is in degrees.
+    // The denominator of eq. 27, in degrees.
     let denom = to_degrees(mu + 1.0) + y * sin_gamma;
-    if denom.abs() < ZERO_LIMIT * RAD_TO_DEG {
-        return Err(outside_azp());
-    }
-    let (psi, omega) = azp_angles(r / denom, mu)?;
+    let (psi, omega) = azp_angles(r, denom, mu)?;
     // Eq. 24 has the two solutions ψ − ω and ψ + ω + 180°, and the valid one
     // closer to 90° is the answer. The first exceeds the second, taken as
     // ψ + ω − 180°, by 180° − 2ω ≥ 0, so the second is the answer only when
@@ -69,13 +64,16 @@ pub(crate) fn deproject_azp(
     native_coord(phi, psi - omega).or_else(|_| native_coord(phi, psi + omega - 180.0))
 }
 
-// Eq. 24's ψ and ω.
-fn azp_angles(rho: f64, mu: f64) -> WcsResult<(f64, f64)> {
-    let s = rho * mu / libm::sqrt(rho * rho + 1.0);
+// Eqs. 25 and 26 with ρ = r/d multiplied through by |d|:
+// ψ = arg(r sgn d, |d|) and sin ω = µ r sgn d / √(r² + d²). They hold at
+// d = 0, where ρ is infinite, and either sign of zero gives the same θ.
+fn azp_angles(r: f64, d: f64, mu: f64) -> WcsResult<(f64, f64)> {
+    let signed_r = libm::copysign(r, d);
+    let s = signed_r * mu / libm::sqrt(r * r + d * d);
     if s.abs() > 1.0 {
         return Err(outside_azp());
     }
-    Ok((atan2d(1.0, rho), asind(s)))
+    Ok((atan2d(libm::fabs(d), signed_r), asind(s)))
 }
 
 fn outside_azp() -> WcsError {
@@ -132,6 +130,16 @@ mod tests {
         }
     }
 
+    // Only µ = −1 itself is refused; one ulp either side builds.
+    #[test]
+    fn test_azp_accepts_mu_next_to_minus_one() {
+        let minus_one = (-1.0f64).to_bits();
+        for mu in [f64::from_bits(minus_one - 1), f64::from_bits(minus_one + 1)] {
+            let result = Projection::azp(mu, 0.0).check_parameters();
+            assert!(result.is_ok(), "µ = {mu:?}: {result:?}");
+        }
+    }
+
     // µ + sin θ is 1.1e-12 here: near the divergence but not on it, so the
     // point projects, far out.
     #[test]
@@ -161,12 +169,10 @@ mod tests {
             err
         );
 
-        // Deproject: each way past the boundary. With µ = 0 and γ = 30° the
-        // denominator of eq. 25 is (180°/π) + y/2, exactly zero at this y.
+        // Deproject: each way past the boundary.
         let cases = &[
-            (10.0, 0.0, 50.0, 50.0),               // no slant, far out
-            (0.0, 30.0, 0.0, -114.59155902616465), // denominator zero
-            (10.0, 30.0, 80.0, 80.0),              // s out of bounds with slant
+            (10.0, 0.0, 50.0, 50.0),  // no slant, far out
+            (10.0, 30.0, 80.0, 80.0), // s out of bounds with slant
         ];
         for &(mu, gamma, x, y) in cases {
             let inter = IntermediateCoord::new(x, y);
@@ -206,6 +212,30 @@ mod tests {
             assert!(
                 inside || matches!(got, Err(WcsError::OutOfBounds { .. })),
                 "{label}"
+            );
+        }
+    }
+
+    // The denominator of eq. 27 is (180°/π)(µ + 1)(µ + sin θ) / (µ + sin θ +
+    // cos θ cos φ tan γ), so with a tilt the points with sin θ = −µ are finite
+    // and ρ is infinite there. The first case rounds that denominator to 0 and
+    // the second to 1.4e-14. Against a 60-digit evaluation at the projected
+    // (x, y) the first θ is 1.29 ulp low. The second is 1.1e-15° high, from the
+    // 2.0e-15 error of 180°/π in the denominator.
+    #[test]
+    fn test_azp_deprojects_where_rho_is_infinite() {
+        let cases = [
+            ((0.5, 25.0), (37.5, -30.0), (37.5, -30.000000000000004)),
+            ((0.0, 30.0), (0.0, 0.0), (0.0, 8.204640795236542e-15)),
+        ];
+        for ((mu, gamma), (phi, theta), want) in cases {
+            let azp = Projection::azp(mu, gamma);
+            let inter = azp.project(NativeCoord::new(phi, theta)).unwrap();
+            let back = azp.deproject(inter).unwrap();
+            assert_eq!(
+                (back.phi_deg(), back.theta_deg()),
+                want,
+                "(µ, γ) = ({mu}, {gamma}) via {inter:?}"
             );
         }
     }

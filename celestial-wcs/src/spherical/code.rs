@@ -149,6 +149,10 @@ impl Kind {
             Kind::Azp { sincos_gamma, .. } if sincos_gamma.1 == 0.0 => {
                 invalid("gamma = +/-90 (Paper II section 5.1.1)")
             }
+            // µ + 1 scales eq. 22, so every point projects to the origin.
+            Kind::Azp { mu, .. } if *mu == -1.0 => {
+                invalid("mu = -1 maps the whole sphere to one point")
+            }
             Kind::Air { theta_b, .. } if !(-90.0..=90.0).contains(theta_b) => {
                 invalid("theta_b must be within [-90, 90]")
             }

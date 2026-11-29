@@ -224,9 +224,9 @@ Depending on the projection, the error is `WcsError::OutOfBounds` or
 `WcsError::Singularity`. If you convert a whole grid of pixels, expect some of
 them to fail at the edges of a wide map, and skip those.
 
-Parameters outside Paper II's range fail when you build. AZP with γ = ±90°, CEA
-with λ ≤ 0 and AIR with θb outside [−90°, 90°] each return
-`WcsError::InvalidParameter`.
+Parameters outside Paper II's range fail when you build. AZP with γ = ±90°, AZP
+with µ = −1 (every point projects to the origin), CEA with λ ≤ 0 and AIR with
+θb outside [−90°, 90°] each return `WcsError::InvalidParameter`.
 
 ## Where next
 

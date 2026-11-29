@@ -180,9 +180,10 @@ pub(crate) fn deproject_ait(inter: IntermediateCoord) -> WcsResult<NativeCoord> 
     }
     let z = libm::sqrt(z_sq);
     let phi = 2.0 * atan2d(z / 2.0 * u, 2.0 * z_sq - 1.0);
-    // v·Z = sin θ, and v²(1 − v²/4) ≤ 1 for every v, so the clamp only removes
-    // rounding at the poles.
-    native_coord(phi, asind((v * z).clamp(-1.0, 1.0)))
+    // Eq. 107's sin θ = vZ, and 1 − v²Z² = (1 − v²/2)² + (uv/4)² for every u
+    // and v. sin⁻¹ near ±1 would lose √ε of θ; this cos θ keeps ε.
+    let cos_theta = libm::hypot(libm::fma(-v, v / 2.0, 1.0), u * v / 4.0);
+    native_coord(phi, atan2d(v * z, cos_theta))
 }
 
 #[cfg(test)]
@@ -328,6 +329,26 @@ mod tests {
             ),
         ];
         assert_pinned(&Projection::ait(), &rows);
+    }
+
+    // Against a 60-digit evaluation of eq. 107 at the projected (x, y) each θ
+    // is within 0.97 ulp. Eq. 107's sin⁻¹ loses √ε near ±1, and taken
+    // directly it is 6.0e-7° off at 89.9999994°. φ is not checked: near the
+    // pole it is proportional to 1/x, and x is of order 1e-7°.
+    #[test]
+    fn test_ait_round_trip_near_pole_keeps_theta() {
+        let ait = Projection::ait();
+        let cases = [
+            ((37.5, 89.9999994), 89.99999940000001),
+            ((37.5, 89.999999), 89.99999899999999),
+            ((37.5, 89.9999999), 89.99999989999999),
+            ((120.0, -89.9999995), -89.9999995),
+        ];
+        for ((phi, theta), want) in cases {
+            let inter = ait.project(NativeCoord::new(phi, theta)).unwrap();
+            let back = ait.deproject(inter).unwrap();
+            assert_eq!(back.theta_deg(), want, "({phi}, {theta}) via {inter:?}");
+        }
     }
 
     // Every parallel shrinks to a point at a pole, where x = 0 for any φ.
