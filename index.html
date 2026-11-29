@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Celestial docs</title>
+<script>
+  // versions.json lists releases newest first, then dev. The book workflow
+  // rewrites it on every publish, so this page redirects to the newest
+  // release, or to dev before the first release.
+  fetch("versions.json", { cache: "no-cache" })
+    .then((response) => response.json())
+    .then((versions) => location.replace(versions[0].path))
+    .catch(() => {});
+</script>
+</head>
+<body>
+<p><a href="dev/">Celestial docs</a></p>
+</body>
+</html>

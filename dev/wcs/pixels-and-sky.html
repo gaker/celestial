@@ -1,0 +1,439 @@
+<!DOCTYPE HTML>
+<html lang="en" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>Pixels and Sky Coordinates - Celestial</title>
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="../favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="../favicon-8114d1fc.png">
+        <link rel="stylesheet" href="../css/variables-8adf115d.css">
+        <link rel="stylesheet" href="../css/general-2459343d.css">
+        <link rel="stylesheet" href="../css/chrome-ae938929.css">
+        <link rel="stylesheet" href="../css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="../fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="../highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="../tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+        <link rel="stylesheet" href="../version-menu-9fbd947c.css">
+
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "../";
+            const default_light_theme = "light";
+            const default_dark_theme = "navy";
+            window.path_to_searchindex_js = "../searchindex-cb6a6e4b.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="../toc-f5f6c45b.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="../toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">Celestial</h1>
+
+                    <div class="right-buttons">
+                        <a href="../print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="pixels-and-sky-coordinates"><a class="header" href="#pixels-and-sky-coordinates">Pixels and Sky Coordinates</a></h1>
+<p>You’ve plate-solved an image, and now you want to know where a star you measured
+sits on the sky, or where a catalog star should land on the sensor. The answer is
+already in the FITS header. A plate solver writes a World Coordinate System (WCS)
+there: a reference pixel, the sky position at that pixel, a matrix for scale and
+rotation, and a projection. <code>celestial-wcs</code> reads those keywords and runs the
+transformation in both directions.</p>
+<p>Here’s an image of M81 opened with <code>celestial-images</code> and converted both ways:</p>
+<pre><code class="language-rust ignore">use celestial_images::formats::image::Image;
+use celestial_wcs::builder::WcsBuilder;
+use celestial_wcs::coordinate::{CelestialCoord, PixelCoord};
+use celestial_wcs::header::KeywordProvider;
+
+struct Header&lt;'a&gt;(&amp;'a Image);
+
+impl KeywordProvider for Header&lt;'_&gt; {
+    fn get_string(&amp;self, key: &amp;str) -&gt; Option&lt;String&gt; {
+        self.0.get_last(key).as_str().map(str::to_string)
+    }
+
+    fn get_float(&amp;self, key: &amp;str) -&gt; Option&lt;f64&gt; {
+        self.0.get_last(key).as_f64()
+    }
+
+    fn get_int(&amp;self, key: &amp;str) -&gt; Option&lt;i64&gt; {
+        self.0.get_last(key).as_i64()
+    }
+}
+
+fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
+    let image = Image::open("m81.fits")?;
+    let wcs = WcsBuilder::from_header(&amp;Header(&amp;image))?.build()?;
+
+    // A star you measured at pixel (1203.4, 377.9)
+    let star = wcs.pixel_to_celestial(PixelCoord::new(1203.4, 377.9))?;
+    println!("star: RA {:.5}°, Dec {:.5}°", star.alpha_deg(), star.delta_deg());
+
+    // Where a catalog star should land on the sensor
+    let catalog_star = CelestialCoord::new(149.1520, 68.9874);
+    let pixel = wcs.celestial_to_pixel(catalog_star)?;
+    println!("catalog star: x {:.2}, y {:.2}", pixel.x(), pixel.y());
+
+    // M82 is 37' north of M81, past the top edge of this 1600 x 1200 frame
+    let m82 = wcs.celestial_to_pixel(CelestialCoord::new(148.9685, 69.6797))?;
+    println!("M82: x {:.2}, y {:.2}", m82.x(), m82.y());
+    Ok(())
+}</code></pre>
+<pre><code class="language-text">star: RA 148.47822°, Dec 69.02015°
+catalog star: x 474.46, y 431.50
+M82: x 1101.91, y 2420.99
+</code></pre>
+<p>The header in <code>m81.fits</code> holds a TAN projection centered on RA 148.8882°,
+Dec 69.0653°, at 1.2″ per pixel.</p>
+<p><code>celestial_to_pixel</code> returned a position for M82 even though it’s off the
+sensor. The WCS describes a plane that extends past the image, and it doesn’t
+read <code>NAXIS1</code> or <code>NAXIS2</code>. Compare the result with the image size yourself when
+you need to know whether a target is in the frame.</p>
+<h2 id="read-the-header-through-keywordprovider"><a class="header" href="#read-the-header-through-keywordprovider">Read the header through <code>KeywordProvider</code></a></h2>
+<p><code>WcsBuilder::from_header</code> doesn’t parse FITS files. It asks for keywords by name
+through the <code>KeywordProvider</code> trait, so it works with any FITS reader you already
+use. The trait has three methods, one per value type, and each returns <code>None</code>
+when the keyword is absent:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Method</th><th>Reads</th></tr>
+</thead>
+<tbody>
+<tr><td><code>get_string</code></td><td><code>CTYPEi</code>, <code>CUNITi</code></td></tr>
+<tr><td><code>get_float</code></td><td><code>CRPIXj</code>, <code>CRVALi</code>, <code>CDi_j</code>, <code>PCi_j</code>, <code>PVi_m</code> and the rest</td></tr>
+<tr><td><code>get_int</code></td><td>the SIP orders, <code>A_ORDER</code> and friends</td></tr>
+</tbody>
+</table>
+</div>
+<p>The <code>Header</code> wrapper above reads from a <code>celestial_images</code> <code>Image</code>. Its
+<code>as_f64</code> accepts integer cards as well as real ones, which matters because many
+writers store <code>CRPIX1 = 800</code> without a decimal point.</p>
+<p>For tests and examples, <code>celestial_wcs::header::KeywordMap</code> is a small in-memory
+header you fill with <code>set_string</code>, <code>set_float</code> and <code>set_int</code>:</p>
+<pre><code class="language-rust ignore">use celestial_wcs::builder::WcsBuilder;
+use celestial_wcs::coordinate::{CelestialCoord, PixelCoord};
+use celestial_wcs::header::KeywordMap;
+
+fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
+    let mut header = KeywordMap::new();
+    header
+        .set_string("CTYPE1", "RA---TAN")
+        .set_string("CTYPE2", "DEC--TAN")
+        .set_float("CRPIX1", 800.5)
+        .set_float("CRPIX2", 600.5)
+        .set_float("CRVAL1", 148.8882)
+        .set_float("CRVAL2", 69.0653)
+        .set_float("CDELT1", -3.3333e-4)
+        .set_float("CDELT2", 3.3333e-4);
+    let wcs = WcsBuilder::from_header(&amp;header)?.build()?;
+
+    // 100° from the field center, behind the tangent plane
+    let far = wcs.celestial_to_pixel(CelestialCoord::new(148.8882, -30.0));
+    println!("{far:?}");
+
+    let bad = wcs.pixel_to_celestial(PixelCoord::new(f64::NAN, 10.0));
+    println!("{bad:?}");
+    Ok(())
+}</code></pre>
+<pre><code class="language-text">Err(Singularity { message: "TAN projection undefined at theta &lt;= 0" })
+Err(InvalidParameter { message: "pixel coordinates must be finite" })
+</code></pre>
+<p>Both conversions return <code>WcsResult</code>. The first call fails because TAN can’t show
+a point 90° or more from the field center. The second fails because the pixel
+is NaN. The crate returns an error for input like this instead of a NaN
+coordinate, so bad values don’t travel silently into your photometry or
+astrometry.</p>
+<p><code>from_header</code> follows the FITS defaults for keywords the header leaves out:
+<code>CRPIXj</code> and <code>CRVALi</code> default to 0 and <code>CDELTi</code> to 1. A header with only
+<code>CTYPE1</code> and <code>CTYPE2</code> therefore builds, at one degree per pixel. A header with
+no <code>CTYPE1</code> or <code>CTYPE2</code> returns <code>WcsError::MissingKeyword</code>.
+<a href="./pipeline.html">How the transformation works</a> covers which other keywords the
+reader understands.</p>
+<h2 id="units-and-pixel-conventions"><a class="header" href="#units-and-pixel-conventions">Units and pixel conventions</a></h2>
+<p>Sky coordinates are <code>f64</code> degrees. <code>CelestialCoord::new(alpha_deg, delta_deg)</code>
+takes degrees, and <code>alpha_deg()</code> and <code>delta_deg()</code> return them. If your code
+works in <code>celestial_core::angle::Angle</code>, <code>alpha()</code> and <code>delta()</code> return one.
+The crate keeps degrees internally because the FITS WCS papers state their
+equations in degrees, and a value like 148.8882° doesn’t survive a trip through
+radians unchanged.</p>
+<p>Pixel coordinates follow FITS: the center of the first pixel is (1, 1), and a
+pixel spans ±0.5 around its center. Rust arrays start at 0, so convert when you
+index pixel data:</p>
+<pre><code class="language-rust ignore">use celestial_wcs::coordinate::PixelCoord;
+
+fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
+    let first = PixelCoord::from_array_index(0, 0);
+    println!("array [0][0] is FITS pixel ({}, {})", first.x(), first.y());
+
+    let (row, col) = PixelCoord::new(1203.4, 377.9).to_array_index()?;
+    println!("FITS pixel (1203.4, 377.9) is array [{row}][{col}]");
+
+    let off_frame = PixelCoord::new(0.2, 10.0).to_array_index();
+    println!("{off_frame:?}");
+    Ok(())
+}</code></pre>
+<pre><code class="language-text">array [0][0] is FITS pixel (1, 1)
+FITS pixel (1203.4, 377.9) is array [377][1202]
+Err(OutOfBounds { message: "pixel 0.2 has no array index" })
+</code></pre>
+<p><code>to_array_index</code> returns <code>(row, column)</code>, which is <code>(y, x)</code>. FITS pixel n
+covers [n − 0.5, n + 0.5), so 0.5 is the first edge of index 0 and 1.5 is the
+first edge of index 1. A coordinate below 0.5 on either axis has no index and
+returns <code>WcsError::OutOfBounds</code>. It doesn’t check the upper edge, since it doesn’t know
+the image size.</p>
+<h2 id="the-range-of-the-returned-ra"><a class="header" href="#the-range-of-the-returned-ra">The range of the returned RA</a></h2>
+<p><code>pixel_to_celestial</code> returns longitude in [0°, 360°] when CRVAL1 is zero or
+positive, and in [-360°, 0°] when CRVAL1 is negative. This matches wcslib, and
+it means the reference pixel always maps back to CRVAL1. A field that straddles
+the 0° meridian shows the rule at work:</p>
+<pre><code class="language-rust ignore">use celestial_wcs::builder::WcsBuilder;
+use celestial_wcs::coordinate::PixelCoord;
+use celestial_wcs::spherical::Projection;
+
+fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
+    for crval1 in [0.5, -0.5] {
+        let wcs = WcsBuilder::new()
+            .crpix(512.0, 512.0)
+            .crval(crval1, 20.0)
+            .cd_matrix([[-0.001, 0.0], [0.0, 0.001]])
+            .projection(Projection::tan())
+            .build()?;
+        let left = wcs.pixel_to_celestial(PixelCoord::new(1.0, 512.0))?;
+        let right = wcs.pixel_to_celestial(PixelCoord::new(1024.0, 512.0))?;
+        println!(
+            "CRVAL1 {crval1:&gt;4}: left edge RA {:.4}°, right edge RA {:.4}°",
+            left.alpha_deg(),
+            right.alpha_deg()
+        );
+    }
+    Ok(())
+}</code></pre>
+<pre><code class="language-text">CRVAL1  0.5: left edge RA 1.0438°, right edge RA 359.9552°
+CRVAL1 -0.5: left edge RA -359.9562°, right edge RA -1.0448°
+</code></pre>
+<p>The two fields are 1° apart on the sky, but their RA values land in different
+ranges. A point exactly on the 0° meridian can come back as either end of the
+range. If you need RA in [0°, 360°), reduce the value yourself.
+<code>celestial_to_pixel</code> accepts a longitude in any range, so you can pass a
+reduced value back in.</p>
+<h2 id="validation-against-wcslib"><a class="header" href="#validation-against-wcslib">Validation against wcslib</a></h2>
+<p>The crate is checked against wcslib 8.5 by a separate harness that links the C
+library and compares results on the same input. Each result must be bit-equal
+to wcslib’s, or at least as close as wcslib’s to the exact answer that the FITS
+WCS papers define.
+The harness is LGPL like wcslib, so it lives outside this workspace and isn’t
+part of <code>cargo test</code>.</p>
+<h2 id="where-next"><a class="header" href="#where-next">Where next</a></h2>
+<ul>
+<li><a href="./building.html">Building a WCS in code</a>: make a WCS from fitted parameters and
+write it back as header keywords.</li>
+<li><a href="./pipeline.html">How the transformation works</a>: the four stages between a pixel
+and the sky, and the header keywords that drive each one.</li>
+<li><a href="./projections.html">Projections</a>: the 26 projection codes and when you’d see
+each.</li>
+<li><a href="./distortion.html">Distortion: SIP and TPV</a>: the polynomial corrections plate
+solvers add for optical distortion.</li>
+</ul>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+                            <a rel="prev" href="../ephemeris/generators.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                            </a>
+
+                            <a rel="next prefetch" href="../wcs/building.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                            </a>
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+                    <a rel="prev" href="../ephemeris/generators.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                    </a>
+
+                    <a rel="next prefetch" href="../wcs/building.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                    </a>
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="../elasticlunr-ef4e11c1.min.js"></script>
+        <script src="../mark-09e88c2c.min.js"></script>
+        <script src="../searcher-c2a407aa.js"></script>
+
+        <script src="../clipboard-1626706a.min.js"></script>
+        <script src="../highlight-abc7f01d.js"></script>
+        <script src="../book-a0b12cfe.js"></script>
+
+        <!-- Custom JS scripts -->
+        <script src="../version-menu-5050f540.js"></script>
+
+
+
+    </div>
+    </body>
+</html>
