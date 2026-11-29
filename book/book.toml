@@ -3,6 +3,10 @@ title = "Celestial"
 authors = ["Greg Aker"]
 language = "en"
 
+[output.html]
+additional-js = ["version-menu.js"]
+additional-css = ["version-menu.css"]
+
 [output.html.playground]
 editable = false
 runnable = false
