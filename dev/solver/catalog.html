@@ -36,10 +36,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-cb6a6e4b.js";
+            window.path_to_searchindex_js = "../searchindex-36a00788.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-f5f6c45b.js"></script>
+        <script src="../toc-d7d96910.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -181,8 +181,10 @@ the biggest thing you’ll download. It comes in three sizes, from 276 MB to
 6.2 GB. Which one you need depends mostly on how much sky your images
 cover.</p>
 <h2 id="what-the-catalog-holds"><a class="header" href="#what-the-catalog-holds">What the catalog holds</a></h2>
-<p>Each catalog is built from Gaia DR3, with Hipparcos stars merged in
-and the stars that appear in both removed. Every
+<p>Each catalog is built from Gaia DR3, with Hipparcos stars merged in.
+Where Gaia’s cross-match table links a Hipparcos star to its Gaia record,
+the file keeps one copy. About 3,500 bright stars have no link and appear
+twice; <a href="../catalog/how-it-works.html#where-the-stars-come-from">Where the stars come from</a> has the details. Every
 file holds stars down to Gaia G magnitude 18.5, with positions and proper
 motions at epoch J2016.0. The solver moves each star to the date of your
 image before it matches.</p>
@@ -218,8 +220,8 @@ area to see how many catalog stars the solver has to work with. The M106
 frame on the <a href="./first-solve.html">first page</a> covers 22’ x 17’, or 0.10
 square degrees: about 400 stars from the full catalog, 100 from standard
 and 12 from small.</p>
-<p>Every cell of the small catalog is full, so its density is the same
-everywhere on the sky.</p>
+<p>Nearly every cell of the small catalog is full, so its density is close
+to the same everywhere on the sky.</p>
 <h2 id="how-each-size-did-on-the-test-images"><a class="header" href="#how-each-size-did-on-the-test-images">How each size did on the test images</a></h2>
 <p>These are the test images this crate is developed against, solved with
 <code>image-solver</code> and each catalog. Control points are the stars the final
