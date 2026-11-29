@@ -59,10 +59,14 @@ Each step takes the input its physics needs. Precession and nutation need a TT e
 
 ## What this book covers
 
-The book has guides for part of the workspace so far. For the other crates, each crate's README has an example and the details.
+Each section starts with the problem its crate solves. Each crate's README has a short example and the API details.
 
 - To use angles, vectors and rotation matrices, read [Angles](./core/angles.md) and [Vectors & Rotation Matrices](./core/vectors-and-matrices.md).
 - To understand why catalog coordinates need precession and nutation, and how the CIO-based and equinox-based chains relate, read [Precession, Nutation & Obliquity](./core/precession-nutation.md) and [The CIO and the Equinox](./core/cio-and-equinox.md). [Ecliptic Coordinates](./core/ecliptic.md) and [Observer Locations](./core/locations.md) cover the other frames and the observer.
+- To pick the right time scale, handle leap seconds or compute sidereal time, start with [Time Scales](./time/scales.md).
+- To turn a catalog position into where a star appears in your sky, read [From Catalog to Horizon](./coords/frame-chain.md), or go straight to [Find the Altitude and Azimuth of a Star](./coords/star-altaz.md).
 - To find where a planet, the Sun or the Moon is, start with [Planets, Sun and Moon](./ephemeris/theories.md). [Accuracy](./ephemeris/accuracy.md) says how close the built-in series come to the JPL ephemerides, and [JPL SPK Kernels](./ephemeris/spk.md) covers reading a kernel when you need more.
-- To read or write planetary video, see [SER Video Files](./images/ser.md).
-- To build a pointing model from a night of observations, see [The Command Shell](./pointing/shell.md).
+- To convert between pixels and sky coordinates with a FITS WCS, read [Pixels and Sky Coordinates](./wcs/pixels-and-sky.md).
+- To read or write FITS, XISF or SER files, start with [Open and Save Images](./images/open-and-save.md).
+- To find where an image points, follow [Solve Your First Image](./solver/first-solve.md).
+- To build a pointing model from a night of observations, start with [Pointing Models](./pointing/index.md). The pointing crate is still experimental.

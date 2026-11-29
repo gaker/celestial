@@ -89,6 +89,11 @@ no leap seconds. `SerTimestamp` converts between ticks and Unix time
 (`from_unix`, `to_unix`, `from_unix_seconds`, `to_unix_seconds`) and to and
 from the library's `UTC` type (`from_celestial_time`, `to_utc`).
 
+`to_utc` returns an error for a time before 1960, where `UTC` starts. A
+timestamp of zero ticks is 0001-01-01, so a capture program that writes zeros
+when it has no clock produces timestamps that `to_unix` converts and `to_utc`
+refuses.
+
 ## Files that change while open
 
 Because `SerReader` memory-maps the file, another program that changes the
@@ -108,3 +113,9 @@ file while the reader has it open affects the reader:
 Open a SER file only after the capture program has finished writing it. To
 work on a file that may be truncated or rewritten in place, copy it first and
 open the copy.
+
+## Where next
+
+- [Debayering](./debayer.md): turn the frames of a color capture into RGB.
+- [Stretching for Display](./stretch.md): make a stacked result visible on
+  screen.
