@@ -8,10 +8,11 @@ you query by position without loading it into memory.
 [![License: MIT OR Apache-2.0](https://img.shields.io/crates/l/celestial-catalog)](https://github.com/gaker/celestial)
 
 Plate solving and pointing runs both ask the same question:
-which stars are within this radius of this position? A full-sky catalog to
-magnitude 18.5 holds about 92 million stars and takes 5.1 GB, which is too
-much to parse at startup. This crate sorts the stars into HEALPix pixels and
-memory-maps the file, so a cone search reads only the pixels it touches.
+which stars are within this radius of this position? Gaia DR3 holds more than
+419 million stars brighter than magnitude 18.5, and even the largest pre-built
+catalog, 111 million of them, takes 6.2 GB, which is too much to parse at
+startup. This crate sorts the stars into HEALPix pixels and memory-maps the
+file, so a cone search reads only the pixels it touches.
 
 ```rust,ignore
 use celestial_catalog::query::catalog::Catalog;
@@ -65,10 +66,17 @@ As a library:
 celestial-catalog = "0.1"
 ```
 
-For the `forge` and `query-catalog` binaries:
+For the `forge` and `query-catalog` binaries, from a clone of the
+repository:
 
 ```sh
-cargo install celestial-catalog --features cli
+cargo install --path celestial-catalog --features cli
+```
+
+or straight from GitHub:
+
+```sh
+cargo install --git https://github.com/gaker/celestial celestial-catalog --features cli
 ```
 
 ## Modules
@@ -84,7 +92,18 @@ cargo install celestial-catalog --features cli
 ## Get a catalog
 
 You can [download pre-built catalogs](https://www.dropbox.com/scl/fo/qfixpij6puo3wxo9k1lvq/AKSFVW_Dpoq-5rv5mudNY90?rlkey=j86pm4vsjs1ys5p3iwj3du0s7&st=g857gf1n&dl=0)
-from Dropbox. Each one has a magnitude cutoff of 18.5.
+from Dropbox. Each one has a magnitude cutoff of 18.5 and positions at
+J2016.0. They differ in the HEALPix order and in how many of the brightest
+stars each pixel keeps:
+
+| File                   | HEALPix order | Stars per pixel | Stars       | Size   |
+|------------------------|---------------|-----------------|-------------|--------|
+| `catalog-full.bin`     | 8             | 200             | 111,056,812 | 6.2 GB |
+| `catalog-standard.bin` | 8             | 50              | 38,837,585  | 2.2 GB |
+| `catalog-small.bin`    | 6             | 100             | 4,914,821   | 276 MB |
+
+The [Star Catalog chapter](../book/src/catalog/get-a-catalog.md) of the
+book helps you choose one.
 
 This library reads catalog format version 2 only. Opening a version 1 file
 fails with a message to rebuild it with `forge build-index`, because version
@@ -96,22 +115,22 @@ fails with a message to rebuild it with `forge build-index`, because version
 header:
 
 ```text
-$ query-catalog --catalog catalog.bin info
+$ query-catalog --catalog catalog-standard.bin info
 HEALPix order: 8
 nside: 256
 npix: 786432
-Total stars: 91629510
+Total stars: 38837585
 Epoch: J2016.0
 Magnitude limit: 18.50
-Average stars per pixel: 116.5
-File size: 5143835536 bytes (4905.54 MB)
+Average stars per pixel: 49.4
+File size: 2187487736 bytes (2086.15 MB)
 ```
 
 `search` takes RA and Dec as decimal degrees or sexagesimal (`18h36m56s`,
 `18:36:56`, `+38d47m01s`, `-5:22:30`):
 
 ```text
-$ query-catalog --catalog catalog.bin search 83.633 22.014 --radius 0.5 --mag-max 12 --limit 3
+$ query-catalog --catalog catalog-standard.bin search 83.633 22.014 --radius 0.5 --mag-max 12 --limit 3
    1:  3403822609273809792 RA=5ʰ 34ᵐ 14.7672ˢ Dec=+22° 5' 21.5805" Mag=11.05 Dist=0.1003° Source=GAIA
    2:  3403769901435462784 RA=5ʰ 34ᵐ 54.5520ˢ Dec=+21° 56' 44.7532" Mag=10.17 Dist=0.1109° Source=GAIA
    3:  3403768935066145024 RA=5ʰ 34ᵐ 14.4051ˢ Dec=+21° 54' 11.4804" Mag=11.23 Dist=0.1298° Source=GAIA
@@ -137,7 +156,7 @@ to the argument parser, so put the options first and the position after
 `--`:
 
 ```sh
-query-catalog --catalog catalog.bin search --limit 3 -- 5h35m17s -5:23:28
+query-catalog --catalog catalog-standard.bin search --limit 3 -- 5h35m17s -5:23:28
 ```
 
 ## Data sources and attribution
@@ -151,10 +170,11 @@ If you use the pre-built catalog in published work, please cite Gaia DR3 per ESA
 
 ## Build the catalog from source
 
-Building your own catalog takes about 700 GB of disk for the raw Gaia CSV
-files. The `forge` binary runs the pipeline in
-five steps: download, ingest Gaia, ingest Hipparcos, merge and index. Every
-subcommand takes `--verbose` (`-v`) and `--help`.
+Start with a pre-built file if you can. Building your own means
+downloading 701 GB of Gaia CSV files, 3,386 of them, and needs about 800 GB
+of disk in all, with the working files. The `forge` binary runs the
+pipeline in five steps: download, ingest Gaia, ingest Hipparcos, merge and
+index. Every subcommand takes `--verbose` (`-v`) and `--help`.
 
 The ingest steps write to one working directory, and `merge` and
 `build-index` read from it. The examples use `/path/to/workdir`.
@@ -168,7 +188,12 @@ forge download-gaia --output /path/to/gaia/dir
 Optional flags: `--concurrency` (parallel downloads, default 4), `--retries`
 (default 3) and `--limit N` (download only the first N files). A rerun skips
 each file that `gaia_manifest.json` in `--output` records as downloaded with
-the same size and ETag, so you can stop and resume the download.
+the same size and ETag, so you can stop and resume the download. Files
+fetched some other way have no manifest entry and are downloaded again.
+
+Before the next step, check that the directory holds all 3,386 files.
+`ingest-gaia` reads whatever `.csv.gz` files it finds, so a missing file
+leaves a hole in the sky in the finished catalog.
 
 ### Step 2: Ingest Gaia
 
@@ -185,19 +210,22 @@ keeps the per-file `gaia_part_*.bin` files and skips writing
 `gaia_ingest.bin`.
 
 Ingest skips any input file whose `gaia_part_*.bin` file already exists in
-`--output`, so an interrupted run picks up where it stopped. Before a
-rebuild, for example with a different `--mag-limit`, delete the old
-`gaia_part_*.bin` files. If any input file fails, ingest lists it in
-`failed_files.log` and does not write `gaia_ingest.bin`.
+`--output`, so an interrupted run picks up where it stopped. A finished run
+deletes the part files. To change `--mag-limit` after an interrupted run,
+delete the leftover `gaia_part_*.bin` files first, because ingest refuses to
+join parts written with another limit. If any input file fails, ingest lists
+it in `failed_files.log` and does not write `gaia_ingest.bin`.
 
 Writes `gaia_ingest.bin`.
 
 #### Choose a magnitude limit
 
 Most applications don't need stars fainter than about 18.5, and the file
-grows quickly past that. Each star takes 56 bytes. The catalog built with
-`--mag-limit 18.5` and `--max-per-cell 150` holds 91.6 million stars in
-5.1 GB.
+grows quickly past that. Each star takes 56 bytes. At `--mag-limit 18.5`,
+ingest keeps more than 419 million Gaia stars and writes a file of about
+23.5 GB. The
+`--max-per-cell` cap in step 5 is what brings the final catalog down to the
+sizes in the table above.
 
 ### Step 3: Ingest Hipparcos
 
@@ -205,11 +233,12 @@ grows quickly past that. Each star takes 56 bytes. The catalog built with
 forge ingest-hipparcos \
     --workdir /path/to/hipparcos/dir \
     --output /path/to/workdir \
-    --mag-limit 7.0
+    --mag-limit 7.5
 ```
 
 The command moves Hipparcos positions to J2016.0, the Gaia DR3 epoch.
-`--mag-limit` defaults to 7.0. It reads `hip2.dat` (the Hipparcos new
+`--mag-limit` defaults to 7.0. The pre-built catalogs use 7.5, which keeps
+23,270 Hipparcos stars. It reads `hip2.dat` (the Hipparcos new
 reduction, van Leeuwen 2007) and `Hipparcos2BestNeighbour.csv` (the Gaia
 cross-match) from `--workdir`. When a file is missing, it decompresses
 `hip2.dat.gz` or `Hipparcos2BestNeighbour.csv.gz` from `--workdir`, and
@@ -223,23 +252,38 @@ Writes `hipparcos_ingest.bin` and `hipparcos_shared_matches.bin`.
 forge merge --workdir /path/to/workdir
 ```
 
-Merges the two ingested catalogs and removes stars that appear in both.
-Writes `merged.bin`.
+Merges the two ingested catalogs and removes the second copy of each star
+that the Gaia cross-match table links to a Hipparcos star. The table has no
+entry for some bright stars, so about 3,500 of them keep both a Hipparcos
+and a Gaia record. Writes `merged.bin`.
 
 ### Step 5: Build the HEALPix index
 
 ```sh
 forge build-index \
     --workdir /path/to/workdir \
-    --output ./catalog.bin \
+    --output ./catalog-standard.bin \
     --healpix-order 8 \
-    --max-per-cell 150
+    --max-per-cell 50
 ```
+
+The three pre-built catalogs come from the same `merged.bin` with these
+settings:
+
+| File                   | `--healpix-order` | `--max-per-cell` |
+|------------------------|-------------------|------------------|
+| `catalog-full.bin`     | 8                 | 200              |
+| `catalog-standard.bin` | 8                 | 50               |
+| `catalog-small.bin`    | 6                 | 100              |
+
+Each build took 72 to 97 seconds on a 16-core Mac, so trying another
+order or cap doesn't mean repeating the earlier steps.
 
 `--healpix-order` sets nside = 2^order. It defaults to 8 and is at most 10.
 `--max-per-cell` caps the stars in each HEALPix pixel and keeps the
 brightest. This trims dense regions along the galactic plane. Without it,
-every star is kept.
+every star is kept. The build writes a temporary file as large as
+`merged.bin` beside `--output`, so that disk needs the space.
 
 ## Features
 

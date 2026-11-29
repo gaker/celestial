@@ -54,6 +54,15 @@
 - [Stretching for Display](./images/stretch.md)
 - [SER Video Files](./images/ser.md)
 
+# Catalog
+
+- [Star Catalog](./catalog/index.md)
+- [Get a Catalog File](./catalog/get-a-catalog.md)
+- [The query-catalog Command](./catalog/query-catalog.md)
+- [Search the Catalog from Rust](./catalog/search.md)
+- [Build a Catalog with forge](./catalog/forge.md)
+- [How the Catalog File Works](./catalog/how-it-works.md)
+
 # Plate Solving
 
 - [Solve Your First Image](./solver/first-solve.md)

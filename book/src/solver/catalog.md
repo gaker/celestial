@@ -7,8 +7,10 @@ cover.
 
 ## What the catalog holds
 
-Each catalog is built from Gaia DR3, with Hipparcos stars merged in
-and the stars that appear in both removed. Every
+Each catalog is built from Gaia DR3, with Hipparcos stars merged in.
+Where Gaia's cross-match table links a Hipparcos star to its Gaia record,
+the file keeps one copy. About 3,500 bright stars have no link and appear
+twice; [Where the stars come from](../catalog/how-it-works.md#where-the-stars-come-from) has the details. Every
 file holds stars down to Gaia G magnitude 18.5, with positions and proper
 motions at epoch J2016.0. The solver moves each star to the date of your
 image before it matches.
@@ -44,8 +46,8 @@ frame on the [first page](./first-solve.md) covers 22' x 17', or 0.10
 square degrees: about 400 stars from the full catalog, 100 from standard
 and 12 from small.
 
-Every cell of the small catalog is full, so its density is the same
-everywhere on the sky.
+Nearly every cell of the small catalog is full, so its density is close
+to the same everywhere on the sky.
 
 ## How each size did on the test images
 

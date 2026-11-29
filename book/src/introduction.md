@@ -71,5 +71,6 @@ Each section starts with the problem its crate solves. Each crate's README has a
 - To find where a planet, the Sun or the Moon is, start with [Planets, Sun and Moon](./ephemeris/theories.md). [Accuracy](./ephemeris/accuracy.md) says how close the built-in series come to the JPL ephemerides, and [JPL SPK Kernels](./ephemeris/spk.md) covers reading a kernel when you need more.
 - To convert between pixels and sky coordinates with a FITS WCS, read [Pixels and Sky Coordinates](./wcs/pixels-and-sky.md).
 - To read or write FITS, XISF or SER files, start with [Open and Save Images](./images/open-and-save.md).
+- To find the stars around a sky position, or to choose and download a catalog file, start with [Star Catalog](./catalog/index.md).
 - To find where an image points, follow [Solve Your First Image](./solver/first-solve.md).
 - To build a pointing model from a night of observations, start with [Pointing Models](./pointing/index.md). The pointing crate is still experimental.
