@@ -49,7 +49,7 @@ The file has three parts, one after the other:
    first within each cell.
 
 You can check the arithmetic on the small file: 64 bytes, plus 49,152
-cells at 16 bytes, plus 4,914,821 stars at 56 bytes, is 276,016,472
+cells at 16 bytes, plus 4,915,200 stars at 56 bytes, is 276,037,696
 bytes, the size that `query-catalog info` prints.
 
 Everything is little-endian, and each record has the same layout as the

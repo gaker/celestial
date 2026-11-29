@@ -38,11 +38,11 @@ image-solver --image m106.fit --catalog catalog-standard.bin
 
 ```text
 ================================================================================
-Creation time ............ 2026-11-29 04:54:44 UTC
+Creation time ............ 2026-11-29 17:42:41 UTC
 Creation software ........ Celestial Image Solver v0.1.1-alpha.2
 Reference catalog ........ Gaia DR3 - Celestial Catalog v0.1.1-alpha.2
 Linear transformation matrix (sky = matrix * pixel):
- -1.17033238e-5  +1.59491498e-4  -1.26803744e-1
+ -1.17033237e-5  +1.59491498e-4  -1.26803744e-1
  -1.59558955e-4  -1.18413163e-5  +1.96232683e-1
 Projection ............... Gnomonic (TAN-SIP)
 Projection origin ........ [1164.500000 880.500000] px -> [RA: 12 18 54.266  Dec: +47 18 38.81]
@@ -62,19 +62,19 @@ Image bounds:
    bottom-right      RA: 12 19 38.740  Dec: +47 06 55.42  ex: +0.002875 px  ey: -0.030406 px
 SIP distortion order ..... A=3, B=3
   A_2_0  +7.960367e-7
-  A_1_1  -6.321853e-7
+  A_1_1  -6.321852e-7
   A_0_2  +1.379057e-7
   A_3_0  -1.541029e-9
-  A_2_1  -4.614311e-10
+  A_2_1  -4.614312e-10
   A_1_2  -2.109124e-9
-  A_0_3  -7.964576e-10
-  B_2_0  -1.469284e-7
+  A_0_3  -7.964577e-10
+  B_2_0  -1.469285e-7
   B_1_1  +4.951556e-7
   B_0_2  -5.844659e-7
-  B_3_0  -5.513421e-10
+  B_3_0  -5.513422e-10
   B_2_1  -1.434648e-9
   B_1_2  -5.377468e-10
-  B_0_3  -8.729532e-10
+  B_0_3  -8.729534e-10
 Control points ........... 24
 Linear RMS ............... 0.5607 px
 SIP RMS .................. 0.2055 px
@@ -82,10 +82,10 @@ Weighted SIP RMS ......... 0.2056 px
 Improvement .............. 63.3%
 ================================================================================
 --- timings ---
-  open file:   2.4ms
-  solve:       48.2ms
-  save files:  2.7us
-  total:       50.6ms
+  open file:   2.5ms
+  solve:       50.6ms
+  save files:  2.4us
+  total:       53.0ms
 ```
 
 The lines to read first:

@@ -64,7 +64,7 @@ catalog epoch, J2016.0, unless you ask for another date.
 - **Searches that read only what they need.** The file is memory-mapped,
   and `Catalog::stars_in_pixel` hands back a slice that points into the
   map. Nothing is parsed per star, so a 1° search around the Trapezium
-  returns 7,669 stars from the 6.2 GB file in under a millisecond once
+  returns 7,668 stars from the 6.2 GB file in under a millisecond once
   the pages are in memory.
 - **Proper motion to your date.** Give a search an epoch and it moves each
   star from J2016.0 to that date before it measures the distance. Barnard's

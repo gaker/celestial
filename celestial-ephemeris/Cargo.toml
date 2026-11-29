@@ -8,7 +8,7 @@ repository.workspace = true
 description = "Astronomical ephemeris calculations"
 keywords = ["astronomy", "ephemeris", "planets", "vsop", "celestial"]
 categories = ["science"]
-exclude = ["tests/data/de432s.bsp"]
+exclude = ["tests/data"]
 
 [features]
 serde = ["celestial-time/serde", "celestial-core/serde"]

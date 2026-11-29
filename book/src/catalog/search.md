@@ -223,8 +223,8 @@ from your site, pass it to `celestial-coords`, as [Find the Altitude and
 Azimuth of a Star](../coords/star-altaz.md) does.
 
 Moving a star costs more than reading it. A 1° search around the
-Trapezium returns 7,669 stars from the full file, and once the file's
-pages were in memory it took 0.6 ms without an epoch and 3.4 ms with
+Trapezium returns 7,668 stars from the full file, and once the file's
+pages were in memory it took 0.6 ms without an epoch and 3.6 ms with
 one.
 
 ## Read a cell directly
@@ -254,11 +254,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ```text
 pixel 463: 100 stars
-brightest mag 3.70, faintest mag 12.57
+brightest mag 3.70, faintest mag 12.65
 ```
 
 This is the small file's cap at work: the cell is 55′ across, and it keeps
-its 100 brightest stars, down to magnitude 12.57. Use the order from the
+its 100 brightest stars, down to magnitude 12.65. Use the order from the
 file's header, because the cell numbers depend on it. A pixel number past
 the end of the grid returns an empty slice.
 
@@ -286,9 +286,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ```text
 order 6, 49152 pixels
-4914821 stars to magnitude 18.5
+4915200 stars to magnitude 18.5
 positions at J2016.0
-276016472 bytes
+276037696 bytes
 ```
 
 `epoch` is a Julian year. `CatalogHeader` also implements `Display`, which

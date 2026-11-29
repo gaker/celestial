@@ -98,9 +98,9 @@ stars each pixel keeps:
 
 | File                   | HEALPix order | Stars per pixel | Stars       | Size   |
 |------------------------|---------------|-----------------|-------------|--------|
-| `catalog-full.bin`     | 8             | 200             | 111,056,812 | 6.2 GB |
-| `catalog-standard.bin` | 8             | 50              | 38,837,585  | 2.2 GB |
-| `catalog-small.bin`    | 6             | 100             | 4,914,821   | 276 MB |
+| `catalog-full.bin`     | 8             | 200             | 111,072,265 | 6.2 GB |
+| `catalog-standard.bin` | 8             | 50              | 38,841,656  | 2.2 GB |
+| `catalog-small.bin`    | 6             | 100             | 4,915,200   | 276 MB |
 
 The [Star Catalog chapter](../book/src/catalog/get-a-catalog.md) of the
 book helps you choose one.
@@ -119,11 +119,11 @@ $ query-catalog --catalog catalog-standard.bin info
 HEALPix order: 8
 nside: 256
 npix: 786432
-Total stars: 38837585
+Total stars: 38841656
 Epoch: J2016.0
 Magnitude limit: 18.50
 Average stars per pixel: 49.4
-File size: 2187487736 bytes (2086.15 MB)
+File size: 2187715712 bytes (2086.37 MB)
 ```
 
 `search` takes RA and Dec as decimal degrees or sexagesimal (`18h36m56s`,
@@ -294,7 +294,7 @@ settings:
 | `catalog-standard.bin` | 8                 | 50               |
 | `catalog-small.bin`    | 6                 | 100              |
 
-Each build took 72 to 97 seconds on a 16-core Mac, so trying another
+Each build took 74 to 89 seconds on a 16-core Mac, so trying another
 order or cap doesn't mean repeating the earlier steps.
 
 `--healpix-order` sets nside = 2^order. It defaults to 8 and is at most 10.

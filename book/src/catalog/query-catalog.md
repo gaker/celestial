@@ -25,11 +25,11 @@ query-catalog --catalog catalog-small.bin info
 HEALPix order: 6
 nside: 64
 npix: 49152
-Total stars: 4914821
+Total stars: 4915200
 Epoch: J2016.0
 Magnitude limit: 18.50
 Average stars per pixel: 100.0
-File size: 276016472 bytes (263.23 MB)
+File size: 276037696 bytes (263.25 MB)
 ```
 
 `npix` is the number of HEALPix cells, 12 × nside², and the epoch is the

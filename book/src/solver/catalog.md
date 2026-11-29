@@ -9,7 +9,8 @@ cover.
 
 Each catalog is built from Gaia DR3, with Hipparcos stars merged in.
 Where Gaia's cross-match table links a Hipparcos star to its Gaia record,
-the file keeps one copy. About 3,500 bright stars have no link and appear
+the file keeps one copy. `forge` pairs most stars without a link by
+position and magnitude, and about a dozen bright stars still appear
 twice; [Where the stars come from](../catalog/how-it-works.md#where-the-stars-come-from) has the details. Every
 file holds stars down to Gaia G magnitude 18.5, with positions and proper
 motions at epoch J2016.0. The solver moves each star to the date of your
@@ -35,9 +36,9 @@ folder](https://www.dropbox.com/scl/fo/qfixpij6puo3wxo9k1lvq/AKSFVW_Dpoq-5rv5mud
 
 | File | HEALPix order | Cell size | Stars per cell | Stars | Size | Most stars per square degree |
 |------|---------------|-----------|----------------|-------|------|------------------------------|
-| `catalog-full.bin` | 8 | 13.7' | 200 | 111,056,812 | 6.2 GB | 3,812 |
-| `catalog-standard.bin` | 8 | 13.7' | 50 | 38,837,585 | 2.2 GB | 953 |
-| `catalog-small.bin` | 6 | 55' | 100 | 4,914,821 | 276 MB | 119 |
+| `catalog-full.bin` | 8 | 13.7' | 200 | 111,072,265 | 6.2 GB | 3,812 |
+| `catalog-standard.bin` | 8 | 13.7' | 50 | 38,841,656 | 2.2 GB | 953 |
+| `catalog-small.bin` | 6 | 55' | 100 | 4,915,200 | 276 MB | 119 |
 
 The last column is the cap divided by the cell area, so it's the most
 stars any patch of sky can have in that file. Multiply it by your field's
@@ -46,8 +47,8 @@ frame on the [first page](./first-solve.md) covers 22' x 17', or 0.10
 square degrees: about 400 stars from the full catalog, 100 from standard
 and 12 from small.
 
-Nearly every cell of the small catalog is full, so its density is close
-to the same everywhere on the sky.
+Every cell of the small catalog is full, so its density is close to the
+same everywhere on the sky.
 
 ## How each size did on the test images
 
@@ -60,13 +61,13 @@ it was solved with `--focal-length 2900`.
 |-------|-------|------|----------|-------|
 | M106 | 22' x 17' | 24 | 24 | 10, no SIP |
 | Jellyfish nebula | 42' x 28' | 197 | 128 | 41 |
-| Cygnus Wall | 2.0° x 1.3° | 520 | 520 | 179 |
+| Cygnus Wall | 2.0° x 1.3° | 520 | 520 | 180 |
 | Elephant's Trunk | 2.0° x 1.3° | 560 | 560 | 171 |
 | Rosette nebula | 2.3° x 1.7° | 733 | 733 | 403 |
 | Bode's galaxies, L | 4.1° x 3.1° | 844 | 844 | 844 |
 | Bode's galaxies, Hα | 4.1° x 3.1° | 783 | 783 | 783 |
 
-Every image solved with every catalog. Solve times were 50 to 240 ms per
+Every image solved with every catalog. Solve times were 50 to 200 ms per
 image, and the catalog made no consistent difference: on the Rosette
 frame, star detection took 156 ms of a 190 ms solve. The first solve after
 opening a catalog can take longer, while the operating system reads its

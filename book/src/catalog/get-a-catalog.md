@@ -16,9 +16,9 @@ of sky keeps:
 
 | File | HEALPix order | Stars per cell | Stars | Size |
 |------|---------------|----------------|-------|------|
-| `catalog-small.bin` | 6 | 100 | 4,914,821 | 276 MB |
-| `catalog-standard.bin` | 8 | 50 | 38,837,585 | 2.2 GB |
-| `catalog-full.bin` | 8 | 200 | 111,056,812 | 6.2 GB |
+| `catalog-small.bin` | 6 | 100 | 4,915,200 | 276 MB |
+| `catalog-standard.bin` | 8 | 50 | 38,841,656 | 2.2 GB |
+| `catalog-full.bin` | 8 | 200 | 111,072,265 | 6.2 GB |
 
 Put the file anywhere and pass its path to `Catalog::open` or to
 `query-catalog --catalog`. Nothing else needs to be installed next to it.
@@ -58,11 +58,11 @@ query-catalog --catalog catalog-small.bin info
 HEALPix order: 6
 nside: 64
 npix: 49152
-Total stars: 4914821
+Total stars: 4915200
 Epoch: J2016.0
 Magnitude limit: 18.50
 Average stars per pixel: 100.0
-File size: 276016472 bytes (263.23 MB)
+File size: 276037696 bytes (263.25 MB)
 ```
 
 The star count and file size should match the table above. "Pixel" and

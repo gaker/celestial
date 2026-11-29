@@ -1,0 +1,163 @@
+name: Release
+
+# Publishes the workspace version in Cargo.toml: every crate to crates.io,
+# then the vX.Y.Z tag and GitHub release, then the book for a stable version.
+# A maintainer starts it by hand from main after the release PR merges and
+# Rust CI passes on the merge commit. The release skill in
+# .claude/skills/release/SKILL.md walks through the whole process.
+#
+# Access control:
+# - The check job refuses a run from any ref but main, or one started by a
+#   login missing from RELEASERS.
+# - The publish job uses the crates-io environment. That environment must
+#   require a reviewer from RELEASERS and allow deployments only from main.
+# - crates.io trusted publishing for each crate names this workflow file and
+#   the crates-io environment, so no other workflow or job can get a token.
+#   No crates.io token is stored in GitHub.
+
+on:
+  workflow_dispatch:
+    inputs:
+      resume:
+        description: Finish a release that stopped partway. Skips crates already on crates.io.
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  # Space-separated GitHub logins that may start a release. To add a
+  # maintainer, add their login here and make them a required reviewer on the
+  # crates-io environment.
+  RELEASERS: gaker
+
+jobs:
+  check:
+    name: Check the release
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Check who started the release and from where
+        env:
+          ACTOR: ${{ github.triggering_actor }}
+          REF: ${{ github.ref }}
+        run: |
+          if [[ "$REF" != refs/heads/main ]]; then
+            echo "::error::Releases run from main, not $REF."
+            exit 1
+          fi
+          case " $RELEASERS " in
+            *" $ACTOR "*) ;;
+            *)
+              echo "::error::$ACTOR is not in RELEASERS ($RELEASERS)."
+              exit 1
+              ;;
+          esac
+
+      # The release PR's CI ran on the PR head. Squash merging makes a new
+      # commit, so check the push run of Rust CI on that commit.
+      - name: Check that Rust CI passed on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          conclusion="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA&event=push" \
+            --jq '[.workflow_runs[] | select(.path == ".github/workflows/test.yml")]
+                  | sort_by(.created_at) | last | .conclusion // "missing"')"
+          if [[ "$conclusion" != success ]]; then
+            echo "::error::Rust CI on $GITHUB_SHA is '$conclusion'. Wait for it to pass, or fix main."
+            exit 1
+          fi
+
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+
+      - name: Read the version
+        id: version
+        run: echo "version=$(.github/scripts/release.sh version)" >> "$GITHUB_OUTPUT"
+
+      - name: Check and package every crate
+        env:
+          RESUME: ${{ inputs.resume }}
+        run: |
+          if [[ "$RESUME" == true ]]; then
+            .github/scripts/release.sh check --resume
+          else
+            .github/scripts/release.sh check
+          fi
+
+  publish:
+    name: Publish to crates.io
+    needs: check
+    runs-on: ubuntu-latest
+    # crates.io allows one new version per minute after a burst of 30, and one
+    # new crate per 10 minutes after a burst of 5. release.sh waits 60 seconds
+    # between crates and waits out a 429 before retrying.
+    timeout-minutes: 180
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+
+      - name: Publish the crates
+        run: .github/scripts/release.sh publish
+
+  github-release:
+    name: Tag and create the GitHub release
+    needs: [check, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # gh creates the tag through the API, so git never holds a credential.
+      - name: Create the tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          .github/scripts/release.sh notes "$VERSION" > "$RUNNER_TEMP/notes.md"
+          flags=()
+          if [[ "$VERSION" == *-* ]]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"
+
+      # A tag created with GITHUB_TOKEN doesn't start book.yml, so start it
+      # here. book.yml publishes stable versions only.
+      - name: Publish the book
+        if: ${{ !contains(needs.check.outputs.version, '-') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: gh workflow run book.yml --ref main -f ref="v$VERSION"

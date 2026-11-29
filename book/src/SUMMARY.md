@@ -82,3 +82,7 @@
 - [Polar Alignment](./pointing/polar-alignment.md)
 - [A Live Pointing Run](./pointing/pointing-run.md)
 - [The Command Shell](./pointing/shell.md)
+
+---
+
+[Changelog](./changelog.md)

@@ -5,7 +5,9 @@ name: Book
 #
 # - dev/: the book built from main.
 # - vX.Y/: the book built from the newest vX.Y.Z tag that was published.
-#   Pre-release tags such as v0.2.0-alpha.1 don't publish.
+#   Pre-release tags such as v0.2.0-alpha.1 don't publish. release.yml
+#   creates tags with GITHUB_TOKEN, which doesn't start other workflows, so
+#   it starts this one with workflow_dispatch.
 # - versions.json: the book directories, newest release first, then dev.
 # - index.html, 404.html and .nojekyll at the root, copied from book/site-root.
 #   index.html redirects to the first entry in versions.json.
@@ -19,10 +21,12 @@ on:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
     paths:
       - book/**
+      - CHANGELOG.md
       - .github/workflows/book.yml
   pull_request:
     paths:
       - book/**
+      - CHANGELOG.md
       - .github/workflows/book.yml
   workflow_dispatch:
     inputs:

@@ -19,7 +19,7 @@ The build is slow and needs a lot of disk, almost all of it for Gaia:
   parsing about 1.8 billion rows. It uses every core by default.
 
 Once the merged file exists, the last step is quick. Building each of the
-three pre-built files from it took 72 to 97 seconds on a 16-core Mac.
+three pre-built files from it took 74 to 89 seconds on a 16-core Mac.
 You can try several orders and caps without repeating the slow steps.
 
 ## The steps
@@ -195,14 +195,14 @@ nside: 64
 npix: 49152
 Epoch: J2016
 Magnitude limit: 18.50
-Total stars before cap: 419182417
-Total stars after cap: 4914821
-Stars removed by cap: 414267596
-Cells at cap: 49148 / 49152 non-empty (100.0%)
+Total stars before cap: 419445381
+Total stars after cap: 4915200
+Stars removed by cap: 414530181
+Cells at cap: 49152 / 49152 non-empty (100.0%)
 Empty pixels: 0
-Stars per pixel (non-empty): min=3, max=100, mean=100.0, median=100
-Output file size: 276016472 bytes (0.26 GB)
-Elapsed time: 86.19s
+Stars per pixel (non-empty): min=100, max=100, mean=100.0, median=100
+Output file size: 276037696 bytes (0.26 GB)
+Elapsed time: 88.64s
 
 Validating output...
   Pixel 0: 100 stars verified
@@ -213,7 +213,7 @@ Written "catalog-small.bin"
 ```
 
 "Cells at cap" is the share of cells where the cap cut stars. In those
-cells the catalog is shallower than the magnitude limit. Here almost every
+cells the catalog is shallower than the magnitude limit. Here every
 cell was cut. The full file's build reports 46.1%, so more than half of
 its cells keep every star to 18.5.
 
