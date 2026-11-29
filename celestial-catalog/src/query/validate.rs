@@ -89,9 +89,7 @@ fn readable(value: f64) -> String {
 // Where the sections of a checked catalog file start, and how many entries each holds.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Layout {
-    pub(super) pixels: usize,
     pub(super) records_start: usize,
-    pub(super) stars: usize,
 }
 
 impl Layout {
@@ -108,11 +106,9 @@ impl Layout {
                 header.npix, header.total_stars
             )));
         }
-        // Each value is at most file_len, so it fits in usize.
+        // records_start is at most file_len, so it fits in usize.
         Ok(Self {
-            pixels: header.npix as usize,
             records_start: HEADER_SIZE + table_len as usize,
-            stars: header.total_stars as usize,
         })
     }
 }

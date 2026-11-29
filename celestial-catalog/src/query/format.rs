@@ -19,7 +19,7 @@ pub(super) const STAR_RECORD_SIZE: usize = 56;
 // One entry of the pixel table: the byte offset of the pixel's first record from the start
 // of the star data, and the number of records.
 #[repr(C)]
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(super) struct PixelEntry {
     pub(super) offset: u64,
     pub(super) count: u32,

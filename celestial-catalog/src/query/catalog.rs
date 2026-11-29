@@ -93,7 +93,7 @@ impl fmt::Display for CatalogHeader {
 /// stored in catalog-epoch coordinates; use [`super::cone::cone_search`]
 /// with an observation epoch to get proper-motion-corrected positions.
 #[repr(C)]
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct StarRecord {
     /// Gaia DR3 source ID. A Hipparcos record with a Gaia DR3 cross-match carries that
     /// source ID; one without a cross-match carries its HIP number negated.
@@ -237,26 +237,14 @@ impl Catalog {
         self.mmap.len()
     }
 
+    // Layout::new checked that the file is exactly the header, the table and the records, and
+    // map_file checked that the map starts 8-byte aligned, so both casts below succeed.
     fn pixel_table(&self) -> &[PixelEntry] {
-        // SAFETY: Layout::new checked that the file holds the header and `pixels` entries, and
-        // map_file checked that the map starts 8-byte aligned, so the entries are in bounds and
-        // aligned.
-        // PixelEntry is repr(C) integers with no padding, so every bit pattern is a value.
-        unsafe {
-            let first = self.mmap.as_ptr().add(HEADER_SIZE).cast::<PixelEntry>();
-            std::slice::from_raw_parts(first, self.layout.pixels)
-        }
+        bytemuck::cast_slice(&self.mmap[HEADER_SIZE..self.layout.records_start])
     }
 
     fn records(&self) -> &[StarRecord] {
-        // SAFETY: Layout::new checked that the file ends with `stars` records starting at
-        // `records_start`, a multiple of 8 bytes into a map that starts 8-byte aligned.
-        // StarRecord is repr(C) integers and floats with no implicit padding, so every bit
-        // pattern is a value.
-        unsafe {
-            let first = self.mmap.as_ptr().add(self.layout.records_start);
-            std::slice::from_raw_parts(first.cast::<StarRecord>(), self.layout.stars)
-        }
+        bytemuck::cast_slice(&self.mmap[self.layout.records_start..])
     }
 }
 
@@ -783,10 +771,7 @@ pub(crate) mod tests {
     #[test]
     fn test_star_record_le_bytes_match_memory_layout() {
         let star = sample_star();
-        let memory = unsafe {
-            std::slice::from_raw_parts((&star as *const StarRecord).cast::<u8>(), STAR_RECORD_SIZE)
-        };
-        assert_eq!(star.to_le_bytes().as_slice(), memory);
+        assert_eq!(star.to_le_bytes().as_slice(), bytemuck::bytes_of(&star));
     }
 
     #[test]

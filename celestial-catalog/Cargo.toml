@@ -23,6 +23,7 @@ required-features = ["cli"]
 celestial-core.workspace = true
 celestial-time.workspace = true
 celestial-coords.workspace = true
+bytemuck.workspace = true
 libm.workspace = true
 memmap2.workspace = true
 thiserror.workspace = true
