@@ -1,5 +1,5 @@
 use super::fits_scaling::Form::{Offset, Physical, Plain};
-use super::fits_scaling::{keywords_for_save, loaded_keywords, Scaling};
+use super::fits_scaling::{keywords_for_save, loaded_keywords, u64_tiles_unsupported, Scaling};
 use super::Image;
 use crate::core::errors::{ImageError, Result};
 use crate::core::types::BitPix;
@@ -61,14 +61,8 @@ impl Image {
         algorithm: CompressionAlgorithm,
         tile_size: Option<(usize, usize)>,
     ) -> Result<()> {
-        // U64 tiles are stored as ZBITPIX 64 with BZERO 2^63, which other
-        // FITS readers do not decode to the same values.
         if matches!(self.pixels, PixelData::U64(_)) {
-            return Err(ImageError::Fits(FitsError::UnsupportedCompression(
-                "other FITS readers cannot decode tiles of 64-bit unsigned pixels; \
-                 save the image uncompressed"
-                    .to_string(),
-            )));
+            return Err(ImageError::Fits(u64_tiles_unsupported()));
         }
         self.write_fits(path.as_ref(), Layout::Tiled(algorithm, tile_size))
     }
@@ -110,7 +104,7 @@ struct Target<'a> {
 impl Target<'_> {
     fn encode<T: DataArray>(self, data: &[T]) -> crate::fits::errors::Result<Vec<u8>> {
         match self.layout {
-            Layout::Primary => primary_image_bytes(data, self.dims, self.keywords, false),
+            Layout::Primary => primary_image_bytes(data, self.dims, self.keywords, true),
             Layout::Tiled(algorithm, tile_size) => {
                 compressed_image_bytes(data, self.dims, tile_size, algorithm, self.keywords)
             }
@@ -309,6 +303,29 @@ mod tests {
             .unwrap()
             .get_header(0)
             .unwrap()
+    }
+
+    #[test]
+    fn save_writes_valid_checksum_cards() {
+        let tmp = tmp_fits();
+        let img = Image::new(PixelData::U16(vec![0, 1000, 32768, 65535]), [2, 2]);
+        img.save(tmp.path()).unwrap();
+        let mut fits = FitsFile::open(tmp.path()).unwrap();
+        let result = fits.validate_hdu_checksum(0).unwrap();
+        assert_eq!(result.datasum_valid, Some(true));
+        assert_eq!(result.checksum_valid, Some(true));
+
+        // A re-save replaces the cards instead of adding a second pair.
+        let resaved = tmp_fits();
+        Image::open(tmp.path())
+            .unwrap()
+            .save(resaved.path())
+            .unwrap();
+        let header = stored_header(resaved.path());
+        let count = |name: &str| header.keywords().iter().filter(|k| k.name == name).count();
+        assert_eq!((count("DATASUM"), count("CHECKSUM")), (1, 1));
+        let mut fits = FitsFile::open(resaved.path()).unwrap();
+        assert!(fits.validate_hdu_checksum(0).unwrap().all_valid());
     }
 
     #[test]

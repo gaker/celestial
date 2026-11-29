@@ -86,6 +86,7 @@ never set them. The WCS cards come from `wcs.to_keywords()`, which
 [Building a WCS in Code](../wcs/building.md) describes, and a keyword you set
 with the same name as a WCS card replaces it. `write_fits` and `write_to` add
 `DATASUM` and `CHECKSUM`, so a reader can check that the file arrived intact.
+A compressed file gets them on the HDU that holds the compressed image.
 
 The metadata setters write the keywords most capture and processing programs
 read:
@@ -114,20 +115,23 @@ astrometric solution properties. [XISF Files](./xisf.md) covers that mapping.
 
 ## Which sample types each method takes
 
-`AstroImage` writes the buffer in its own type, with no conversion. Each
-format has its own list of types it can store, so the method you call limits
-the element type of your `Vec`:
+`AstroImage` writes the buffer in its own type. Each format has its own list
+of types it can store, so the method you call limits the element type of your
+`Vec`:
 
-| Method       | Element types                           |
-|--------------|-----------------------------------------|
-| `write_fits` | `u8`, `i16`, `i32`, `i64`, `f32`, `f64` |
-| `write_xisf` | `u8`, `u16`, `u32`, `u64`, `f32`, `f64` |
-| `write_to`   | `u8`, `f32`, `f64`                      |
+| Method       | Element types                                                     |
+|--------------|-------------------------------------------------------------------|
+| `write_fits` | `u8`, `i8`, `i16`, `u16`, `i32`, `u32`, `i64`, `u64`, `f32`, `f64` |
+| `write_xisf` | `u8`, `u16`, `u32`, `u64`, `f32`, `f64`                           |
+| `write_to`   | `u8`, `u16`, `u32`, `u64`, `f32`, `f64`                           |
 
 `write_to` takes only the types both formats store, because it decides the
-format at run time. A `Vec<u16>` from a camera driver doesn't fit
-`write_fits` either, since a FITS file stores 16-bit samples as signed values.
-For unsigned frames, use `Image`, which adds the `BZERO` offset for you.
+format at run time. FITS stores `i8`, `u16`, `u32` and `u64` as the integer
+type of the same width with the other signedness, plus a `BZERO` offset, so
+`write_fits` shifts each sample and writes `BZERO` for you. A `Vec<u16>` from
+a camera driver comes back from `Image::open` as `U16`. Since `write_fits`
+sets `BZERO` itself, a `BZERO` or `BSCALE` keyword you pass with one of these
+types is an error. `u64` samples can't be tile-compressed.
 
 A multi-channel buffer must be planar: every red sample, then every green,
 then every blue, with `dimensions` of `[width, height, 3]`. That's the order
@@ -174,8 +178,8 @@ GAIN     = Some(Real(100.0))
 XBINNING = Some(Integer(1))
 ```
 
-`Image::save` doesn't write `CHECKSUM` and `DATASUM` cards. If
-your workflow checks them, write the file with `AstroImage::write_fits`.
+`Image::save` writes `DATASUM` and `CHECKSUM` cards, as `write_fits` does.
+A file saved again gets fresh cards in place of the old ones.
 
 To write a WCS into an `Image`, add the cards from `wcs.to_keywords()` with
 `set_keyword`. Each `WcsKeyword` converts into a `Keyword` with `From`.

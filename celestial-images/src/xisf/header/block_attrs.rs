@@ -68,9 +68,16 @@ impl BlockAttrs {
         info
     }
 
-    // True when the attributes give no compression and have no defect.
-    pub(crate) fn is_plain(&self) -> bool {
-        self.compression.is_none() && self.subblocks.is_empty() && self.defect.is_none()
+    pub(crate) fn compression(&self) -> Option<CompressionAttr> {
+        self.compression
+    }
+
+    pub(crate) fn subblocks(&self) -> &[(u64, u64)] {
+        &self.subblocks
+    }
+
+    pub(crate) fn has_defect(&self) -> bool {
+        self.defect.is_some()
     }
 
     // Sets the attributes given here and keeps the others. An embedded

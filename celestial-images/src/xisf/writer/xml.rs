@@ -185,6 +185,16 @@ pub(super) fn write_property<Wr: Write>(
             elem.push_attribute(("rows", rows.to_string().as_str()));
             elem.push_attribute(("columns", cols.to_string().as_str()));
         }
+        XisfPropertyValue::OtherArray { dimensions, .. } => match dimensions.as_slice() {
+            [rows, cols] => {
+                elem.push_attribute(("rows", rows.to_string().as_str()));
+                elem.push_attribute(("columns", cols.to_string().as_str()));
+            }
+            _ => {
+                let length = dimensions.first().copied().unwrap_or(0);
+                elem.push_attribute(("length", length.to_string().as_str()));
+            }
+        },
         scalar => elem.push_attribute(("value", scalar.format_value().as_str())),
     }
     if let Some(block) = block {

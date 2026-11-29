@@ -1,11 +1,14 @@
 use super::atomic_write::write_atomically;
+use super::fits_pixel::FitsPixel;
 use super::format::ImageFormat;
+use super::image::fits_scaling::{stored_keywords, u64_tiles_unsupported};
 use super::image::xisf::write_xisf_file;
 use super::kind::ImageKind;
 use crate::core::errors::{ImageError, Result};
 use crate::core::shape::plane_shape_with_axes;
 use crate::fits::compression::CompressionAlgorithm;
-use crate::fits::data::array::DataArray;
+use crate::fits::data::scaling::U64_OFFSET;
+use crate::fits::errors::FitsError;
 use crate::fits::header::keywords::{set_keyword, Keyword};
 use crate::fits::header::metadata;
 use crate::fits::io::writer::{compressed_image_bytes, primary_image_bytes};
@@ -108,22 +111,50 @@ impl<'a, T> AstroImage<'a, T> {
         ImageKind::from_dimensions(&self.dimensions)
     }
 
+    // i8, u16, u32 and u64 samples are stored with the FITS 4.0 Table 11
+    // BZERO, which the writer sets. The other types are stored as they are,
+    // with any BZERO and BSCALE the caller sets.
     pub fn write_fits<P: AsRef<Path>>(&self, path: P) -> crate::fits::errors::Result<()>
     where
-        T: DataArray + Clone,
+        T: FitsPixel,
     {
-        let all_keywords = self.build_keywords();
+        let keywords = self.fits_keywords()?;
+        let stored = T::stored(self.data);
         let bytes = match self.compression {
+            Some(_) if T::OFFSET == Some(U64_OFFSET) => Err(u64_tiles_unsupported()),
             Some(algorithm) => compressed_image_bytes(
-                self.data,
+                &stored,
                 &self.dimensions,
                 self.tile_size,
                 algorithm,
-                &all_keywords,
+                &keywords,
             ),
-            None => primary_image_bytes(self.data, &self.dimensions, &all_keywords, true),
+            None => primary_image_bytes(&stored, &self.dimensions, &keywords, true),
         }?;
         Ok(write_atomically(path.as_ref(), &bytes)?)
+    }
+
+    // A scaling card from the caller would describe the stored values a
+    // second time, so an offset type refuses one.
+    fn fits_keywords(&self) -> crate::fits::errors::Result<Vec<Keyword>>
+    where
+        T: FitsPixel,
+    {
+        let keywords = self.build_keywords();
+        let Some(offset) = T::OFFSET else {
+            return Ok(keywords);
+        };
+        let scaling = |k: &Keyword| {
+            k.name.eq_ignore_ascii_case("BZERO") || k.name.eq_ignore_ascii_case("BSCALE")
+        };
+        if keywords.iter().any(scaling) {
+            return Err(FitsError::InvalidFormat(format!(
+                "{} pixels are written with BZERO = {offset} and BSCALE = 1; \
+                 remove the BZERO and BSCALE keywords",
+                T::name()
+            )));
+        }
+        Ok(stored_keywords(&keywords, Some(offset), T::stored_bitpix()))
     }
 
     pub fn write_xisf<P: AsRef<Path>>(&self, path: P) -> crate::xisf::errors::Result<()>
@@ -139,7 +170,7 @@ impl<'a, T> AstroImage<'a, T> {
 
     pub fn write_to<P: AsRef<Path>>(&self, path: P) -> Result<()>
     where
-        T: DataArray + XisfDataType + Clone,
+        T: FitsPixel + XisfDataType,
     {
         let path_ref = path.as_ref();
         let ext = path_ref.extension().and_then(|e| e.to_str()).unwrap_or("");
@@ -172,9 +203,9 @@ impl<'a, T> AstroImage<'a, T> {
 mod tests {
     use super::*;
     use crate::core::shape::plane_shape;
-    use crate::fits::errors::FitsError;
     use crate::fits::header::keywords::KeywordValue;
     use crate::fits::io::reader::FitsFile;
+    use crate::formats::image::Image;
     use celestial_wcs::builder::WcsBuilder;
     use celestial_wcs::spherical::Projection;
 
@@ -220,6 +251,102 @@ mod tests {
             "{err}"
         );
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn unsigned_16_bit_pixels_are_written_with_the_bzero_offset() {
+        let frame = [0u16, 1000, 32768, 65535];
+        let tmp = tmp_fits();
+        AstroImage::new(&frame[..], [2, 2])
+            .object("M31")
+            .write_fits(tmp.path())
+            .unwrap();
+
+        let mut fits = FitsFile::open(tmp.path()).unwrap();
+        let header = fits.get_header(0).unwrap();
+        assert_eq!(header.get("BITPIX").as_i64(), Some(16));
+        assert_eq!(header.get("BZERO").as_i64(), Some(32768));
+        assert_eq!(header.get("BSCALE").as_i64(), Some(1));
+        assert!(fits.validate_hdu_checksum(0).unwrap().all_valid());
+        let (_, stored) = fits.read_hdu_with_data::<i16>(0).unwrap();
+        assert_eq!(stored, vec![-32768, -31768, 0, 32767]);
+        let img = Image::open(tmp.path()).unwrap();
+        assert_eq!(img.pixels.as_u16(), Some(&frame.to_vec()));
+        assert_eq!(img.get("OBJECT").as_str(), Some("M31"));
+    }
+
+    #[test]
+    fn every_offset_type_round_trips_through_write_fits() {
+        let tmp = tmp_fits();
+        AstroImage::new(&[-128i8, -1, 0, 127][..], [4])
+            .write_fits(tmp.path())
+            .unwrap();
+        let pixels = Image::open(tmp.path()).unwrap().pixels;
+        assert_eq!(pixels.as_i8(), Some(&vec![-128, -1, 0, 127]));
+
+        AstroImage::new(&[0u32, 1, 1 << 31, u32::MAX][..], [4])
+            .write_fits(tmp.path())
+            .unwrap();
+        let pixels = Image::open(tmp.path()).unwrap().pixels;
+        assert_eq!(pixels.as_u32(), Some(&vec![0, 1, 1 << 31, u32::MAX]));
+
+        AstroImage::new(&[0u64, 1, 1 << 63, u64::MAX][..], [4])
+            .write_fits(tmp.path())
+            .unwrap();
+        let pixels = Image::open(tmp.path()).unwrap().pixels;
+        assert_eq!(pixels.as_u64(), Some(&vec![0, 1, 1 << 63, u64::MAX]));
+    }
+
+    #[test]
+    fn write_to_takes_u16_for_both_formats() {
+        let frame = [0u16, 1000, 32768, 65535];
+        for tmp in [tmp_fits(), tmp_xisf()] {
+            AstroImage::new(&frame[..], [2, 2])
+                .write_to(tmp.path())
+                .unwrap();
+            let img = Image::open(tmp.path()).unwrap();
+            assert_eq!(img.pixels.as_u16(), Some(&frame.to_vec()));
+        }
+    }
+
+    #[test]
+    fn unsigned_16_bit_pixels_with_compression_keep_their_values() {
+        let frame: Vec<u16> = (0..64).map(|i| i * 1000).collect();
+        let tmp = tmp_fits();
+        AstroImage::new(&frame, [8, 8])
+            .compressed(CompressionAlgorithm::Rice)
+            .write_fits(tmp.path())
+            .unwrap();
+        assert_eq!(
+            Image::open(tmp.path()).unwrap().pixels.as_u16(),
+            Some(&frame)
+        );
+    }
+
+    // The offset type sets BZERO and BSCALE itself, so a caller's scaling
+    // card would describe the stored values twice.
+    #[test]
+    fn scaling_cards_with_an_offset_type_are_refused() {
+        let tmp = tmp_fits();
+        let err = AstroImage::new(&[1u16, 2][..], [2])
+            .keyword(Keyword::real("BZERO", 32768.0))
+            .write_fits(tmp.path())
+            .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "Invalid FITS format: u16 pixels are written with BZERO = 32768 and BSCALE = 1; \
+             remove the BZERO and BSCALE keywords"
+        );
+    }
+
+    #[test]
+    fn u64_pixels_are_not_written_compressed() {
+        let tmp = tmp_fits();
+        let err = AstroImage::new(&[1u64, 2][..], [2])
+            .compressed(CompressionAlgorithm::Gzip)
+            .write_fits(tmp.path())
+            .unwrap_err();
+        assert!(matches!(err, FitsError::UnsupportedCompression(_)), "{err}");
     }
 
     fn tmp_fits() -> tempfile::NamedTempFile {

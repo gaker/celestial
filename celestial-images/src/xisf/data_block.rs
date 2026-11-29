@@ -1,7 +1,7 @@
 use crate::core::sample_order::to_planar;
 use crate::core::types::ByteOrder;
 use crate::xisf::errors::{Result, XisfError};
-use crate::xisf::header::compression::XisfCompression;
+use crate::xisf::header::compression::{CompressionAttr, XisfCompression};
 use crate::xisf::header::image_info::ImageInfo;
 use crate::xisf::header::location::DataLocation;
 use crate::xisf::header::sample_format::SampleFormat;
@@ -83,6 +83,31 @@ fn decode(info: &ImageInfo, stored: Vec<u8>, expected: usize) -> Result<Vec<u8>>
         listed => listed,
     };
     decompress_subblocks(info.compression, &stored, subblocks, expected)
+}
+
+// Decompresses a stored property block and reverses its byte shuffle. A
+// block without a compression attribute is returned as stored.
+pub(super) fn decode_property_block(
+    stored: &[u8],
+    compression: Option<CompressionAttr>,
+    subblocks: &[(u64, u64)],
+) -> Result<Vec<u8>> {
+    let Some(attr) = compression else {
+        return Ok(stored.to_vec());
+    };
+    let expected = usize::try_from(attr.uncompressed_size).map_err(|_| {
+        XisfError::InvalidFormat("The declared uncompressed size does not fit in memory".into())
+    })?;
+    let whole_block = [(stored.len() as u64, attr.uncompressed_size)];
+    let subblocks = match subblocks {
+        [] => &whole_block[..],
+        listed => listed,
+    };
+    let data = decompress_subblocks(attr.codec, stored, subblocks, expected)?;
+    Ok(match attr.shuffle_item_size {
+        Some(item_size) => unshuffle(&data, item_size),
+        None => data,
+    })
 }
 
 fn check_length(actual: u64, expected: usize, what: &str) -> Result<()> {

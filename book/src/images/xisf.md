@@ -7,6 +7,10 @@ data in binary blocks. The XML can hold FITS keywords, so a header read from
 FITS carries over, and typed *properties*: named values such as strings,
 numbers, vectors and matrices, which FITS cards can't express.
 
+Pleiades Astrophoto created XISF for PixInsight, and publishes the [XISF 1.0
+specification](https://pixinsight.com/doc/docs/XISF-1.0-spec/XISF-1.0-spec.html)
+that the reader and writer follow.
+
 `Image::open` and `Image::save` read and write XISF the same way they do FITS,
 and [Open and Save Images](./open-and-save.md) covers that path. This page is
 about `XisfFile` and `XisfWriter`, which you need for properties, compression,
@@ -100,10 +104,27 @@ their data blocks. On the writing side, keywords and properties attach to the
 first image. `set_keyword` replaces a keyword of the same name, and
 `add_keyword` appends one.
 
-The reader understands six property types: `String`, `Boolean`, `Int32`,
-`Float64`, `F64Vector` and `F64Matrix`. Properties of other types, and
-properties whose data block can't be read or fails its checksum, are left out
-of the list without an error.
+The reader decodes six property types into values: `String`, `Boolean`,
+`Int32`, `Float64`, `F64Vector` and `F64Matrix`. The other types in the
+specification are kept without decoding:
+
+- A scalar, complex or `TimePoint` property, such as `UInt16`, `Float32` or
+  `Complex64`, is an `XisfPropertyValue::Other` that holds its type name and
+  the text of its `value` attribute.
+- A vector or matrix of another element type, such as `I32Vector` or
+  `F32Matrix`, is an `XisfPropertyValue::OtherArray` that holds its type
+  name, its dimensions and its elements as little-endian bytes.
+
+The writer writes both back as they were read, and refuses a type name the
+specification doesn't define or array data that doesn't match its dimensions.
+Data blocks of properties may be compressed with zlib or LZ4, as image blocks
+are.
+
+A data block that lies past the end of the file, fails its checksum or
+doesn't decompress makes `properties` return an error, because the header
+says the data exists. A property the reader can't interpret is left out of
+the list without an error: one with a type the specification doesn't define,
+malformed attributes, a block in another file or a `zstd` block.
 
 ## Data types and compression
 
@@ -290,9 +311,10 @@ keywords, and [Projections](../wcs/projections.md) the projection codes.
   your floats are already in [0, 1] and you want them shown that way, write
   with `XisfWriter::add_image_with_bounds(..., (0.0, 1.0))`. The reader ignores
   `bounds` and returns the stored values.
-- **Properties on a round trip.** `Image::open` keeps the properties of the
-  six types the reader understands. Others are lost when you save the image
-  again.
+- **Properties on a round trip.** `Image::open` keeps every property it
+  can interpret, and `Image::save` writes them back. A property left out of
+  the list, as described under [Keywords and
+  properties](#keywords-and-properties), is lost.
 
 ## Where next
 

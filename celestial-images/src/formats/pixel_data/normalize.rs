@@ -95,40 +95,52 @@ fn data_range_unit<T: Copy + Into<i128>>(values: &[T]) -> Vec<f64> {
         .collect()
 }
 
-// The finite min and range of float data, both halved so that max - min stays
+// The finite min and range of the data, both halved so that max - min stays
 // finite for values near f64::MAX.
 #[derive(Clone, Copy)]
-struct UnitRescale {
+pub(crate) struct UnitRescale {
     half_min: f64,
     half_range: f64,
 }
 
 impl UnitRescale {
-    fn apply(self, x: f64) -> f64 {
+    // Maps the finite min to 0 and the finite max to 1. NaN and infinities
+    // keep their value. A constant image gets the smallest positive range,
+    // so it maps to 0.
+    pub(crate) fn of_data<T: Sample>(values: &[T]) -> Self {
+        let (min, max) = finite_min_max(values);
+        let half_min = min / 2.0;
+        Self {
+            half_min,
+            half_range: libm::fmax(max / 2.0 - half_min, f64::MIN_POSITIVE),
+        }
+    }
+
+    pub(crate) fn apply(self, x: f64) -> f64 {
         (x / 2.0 - self.half_min) / self.half_range
     }
 }
 
-// Callers of the normalized conversions expect [0, 1]. Float data with finite
-// values outside that range, such as ADU or scaled-integer FITS data, returns
-// the finite min and range to rescale by. NaN and infinities do not set them.
-// A constant image gets the smallest positive range, so it maps to 0.
-fn unit_rescale<T: Sample>(values: &[T]) -> Option<UnitRescale> {
-    let (min, max) = values
+// NaN and infinities do not set the min and max.
+fn finite_min_max<T: Sample>(values: &[T]) -> (f64, f64) {
+    values
         .iter()
         .map(|v| v.to_f64())
         .filter(|v| v.is_finite())
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
             (libm::fmin(lo, v), libm::fmax(hi, v))
-        });
+        })
+}
+
+// Callers of the normalized conversions expect [0, 1]. Float data with finite
+// values outside that range, such as ADU or scaled-integer FITS data, is
+// rescaled by its finite min and range.
+fn unit_rescale<T: Sample>(values: &[T]) -> Option<UnitRescale> {
+    let (min, max) = finite_min_max(values);
     if min >= 0.0 && max <= 1.0 {
         return None;
     }
-    let half_min = min / 2.0;
-    Some(UnitRescale {
-        half_min,
-        half_range: libm::fmax(max / 2.0 - half_min, f64::MIN_POSITIVE),
-    })
+    Some(UnitRescale::of_data(values))
 }
 
 #[cfg(test)]

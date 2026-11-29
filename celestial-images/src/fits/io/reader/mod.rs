@@ -6,6 +6,7 @@ use crate::fits::hdu::image::ImageHdu;
 use crate::fits::hdu::primary::PrimaryHdu;
 use crate::fits::hdu::random_groups::RandomGroupsHdu;
 use crate::fits::hdu::Hdu;
+use crate::fits::header::keywords::KeywordValue;
 use crate::fits::header::parser::{Header, HeaderParser};
 use crate::fits::util::buffer_pool::BufferPool;
 use std::collections::HashMap;
@@ -146,9 +147,14 @@ impl<R: Read + Seek> FitsFile<R> {
         self.load_header(index)
     }
 
+    // A string value comes back as its text, without the FITS quotes. Other
+    // values come back in their FITS form.
     pub fn get_header_value(&mut self, index: usize, keyword: &str) -> Result<Option<String>> {
         let header = self.get_header(index)?;
-        Ok(header.get(keyword).value().map(|v| v.to_string()))
+        Ok(header.get(keyword).value().map(|v| match v {
+            KeywordValue::String(text) => text.clone(),
+            other => other.to_string(),
+        }))
     }
 
     pub fn clear_header_cache(&mut self) {
@@ -490,7 +496,7 @@ mod tests {
     }
 
     #[test]
-    fn get_header_value_returns_fits_value_text() {
+    fn get_header_value_returns_string_values_without_quotes() {
         let mut fits = open_bytes(hdu_bytes(
             &[
                 "SIMPLE  = T",
@@ -508,7 +514,7 @@ mod tests {
         );
         assert_eq!(
             fits.get_header_value(0, "OBSERVER").unwrap().as_deref(),
-            Some("'O''Brien'")
+            Some("O'Brien")
         );
     }
 
@@ -1624,7 +1630,7 @@ mod tests {
     }
 
     #[test]
-    fn pixinsight_large_header_fits_file() {
+    fn a_fits_file_with_a_large_header_opens() {
         let test_file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("test_data")
             .join("cygnus.fit");
@@ -1637,7 +1643,7 @@ mod tests {
         let result = FitsFile::open(&test_file);
         assert!(
             result.is_ok(),
-            "Failed to open PixInsight FITS file with large header: {:?}",
+            "Failed to open a FITS file with a large header: {:?}",
             result.err()
         );
 

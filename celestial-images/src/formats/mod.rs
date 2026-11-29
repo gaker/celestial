@@ -1,5 +1,6 @@
 pub mod astro_image;
 mod atomic_write;
+pub mod fits_pixel;
 pub mod format;
 pub mod image;
 pub mod kind;

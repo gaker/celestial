@@ -7,8 +7,9 @@ use crate::xisf::header::property::XisfProperty;
 use crate::xisf::header_text::HeaderScan;
 use crate::xisf::image_element::parse_image_element;
 use crate::xisf::keyword_reader::fits_keyword_element;
+use crate::xisf::property_reader::blocks::read_properties;
 use crate::xisf::property_reader::image_property_specs;
-use crate::xisf::property_reader::spec::{read_properties, PropertySpec};
+use crate::xisf::property_reader::spec::PropertySpec;
 use crate::xisf::writer::data_type::XisfDataType;
 use byteorder::{LittleEndian, ReadBytesExt};
 use quick_xml::events::attributes::Attribute;
@@ -100,7 +101,7 @@ impl<R: Read + Seek> XisfFile<R> {
             .properties
             .get(index)
             .ok_or_else(|| XisfError::InvalidFormat(format!("Image {} not found", index)))?;
-        Ok(read_properties(&mut self.reader, self.stream_len, specs))
+        read_properties(&mut self.reader, self.stream_len, specs)
     }
 
     fn read_xml(reader: &mut R, stream_len: u64) -> Result<String> {

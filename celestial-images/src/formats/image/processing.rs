@@ -1,8 +1,9 @@
 use super::Image;
-use crate::core::errors::Result;
+use crate::core::errors::{ImageError, Result};
 use crate::core::sample_order::{to_interleaved, to_planar};
-use crate::debayer::{debayer_bilinear_u16, debayer_bilinear_u8, BayerPattern};
-use crate::formats::pixel_data::{with_samples, PixelData, Sample};
+use crate::debayer::{debayer_bilinear, BayerPattern};
+use crate::formats::pixel_data::normalize::UnitRescale;
+use crate::formats::pixel_data::{map_samples, with_samples, PixelData, Sample};
 
 impl Image {
     // Only a three-axis image with three planes is RGB. Images with more axes
@@ -29,8 +30,8 @@ impl Image {
     // scaled values lie in [0, 1] and an integer type would round them to 0 or 1.
     pub fn normalize(&mut self) {
         self.blank_to_nan();
-        let (min, range) = self.min_and_range();
-        let scale = |v: f64| (v - min) / range;
+        let rescale = with_samples!(&self.pixels, data => UnitRescale::of_data(data));
+        let scale = |v: f64| rescale.apply(v);
         match &mut self.pixels {
             PixelData::F32(data) => {
                 for v in data.iter_mut() {
@@ -52,10 +53,10 @@ impl Image {
 
     pub fn normalize_to_f32(&mut self) {
         self.blank_to_nan();
-        let (min, range) = self.min_and_range();
+        let rescale = with_samples!(&self.pixels, data => UnitRescale::of_data(data));
         let normalized: Vec<f32> = with_samples!(&self.pixels, data => data
             .iter()
-            .map(|v| ((v.to_f64() - min) / range) as f32)
+            .map(|v| rescale.apply(v.to_f64()) as f32)
             .collect());
         self.pixels = PixelData::F32(normalized);
     }
@@ -82,37 +83,35 @@ impl Image {
         with_samples!(&self.pixels, data => equals_blank(data, blank))
     }
 
-    // NaN samples are skipped. A constant image gets the smallest positive
-    // range, so it scales to 0 instead of dividing by zero.
-    fn min_and_range(&self) -> (f64, f64) {
-        let (min, max) = with_samples!(&self.pixels, data => data.iter().fold(
-            (f64::INFINITY, f64::NEG_INFINITY),
-            |(lo, hi), v| (libm::fmin(lo, v.to_f64()), libm::fmax(hi, v.to_f64())),
-        ));
-        (min, libm::fmax(max - min, f64::MIN_POSITIVE))
-    }
-
-    // Images with more than one channel, and sample types other than U8 and
-    // U16, are left unchanged.
+    // Replaces a mono Bayer mosaic of any sample type with interleaved RGB of
+    // the same type. The Bayer keywords describe the mosaic, so they are
+    // removed. An image of more than one channel, or with axes other than
+    // [width, height] or [width, height, 1], is refused.
     pub fn debayer(&mut self, pattern: BayerPattern) -> Result<()> {
-        if self.channels() != 1 {
-            return Ok(());
-        }
-        let width = self.width();
-        let height = self.height();
-        self.pixels = match &self.pixels {
-            PixelData::U8(data) => {
-                PixelData::U8(debayer_bilinear_u8(data, width, height, pattern)?)
-            }
-            PixelData::U16(data) => {
-                PixelData::U16(debayer_bilinear_u16(data, width, height, pattern)?)
-            }
-            _ => return Ok(()),
+        let mono = match self.dimensions.as_slice() {
+            [_, _] => true,
+            [_, _, planes] => *planes == 1,
+            _ => false,
         };
+        if !mono {
+            return Err(ImageError::InvalidDimensions(format!(
+                "debayer needs a mono image of two axes, got dimensions {:?}",
+                self.dimensions
+            )));
+        }
+        let (width, height) = (self.width(), self.height());
+        self.pixels =
+            map_samples!(&self.pixels, data => debayer_bilinear(data, width, height, pattern)?);
         self.dimensions = vec![width, height, 3];
+        for name in BAYER_KEYWORDS {
+            self.remove_keyword(name);
+        }
         Ok(())
     }
 }
+
+// The cards capture programs write to describe a colour filter mosaic.
+const BAYER_KEYWORDS: [&str; 3] = ["BAYERPAT", "XBAYROFF", "YBAYROFF"];
 
 // The comparison runs in i128 so that 64-bit values above 2^53 match exactly.
 // Float types have no integer form, so they return None before any sample
@@ -125,6 +124,7 @@ fn equals_blank<T: Sample>(data: &[T], blank: i128) -> Option<Vec<bool>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fits::header::keywords::Keyword;
 
     fn rgb_interleaved_u8() -> Image {
         // Two pixels, RGB values (1,2,3) and (4,5,6) — 2x1 RGB.
@@ -317,6 +317,31 @@ mod tests {
         assert_eq!(img.pixels.as_f32().unwrap(), &expected);
     }
 
+    // Infinities do not set the range, as in `to_f64_normalized`, and stay
+    // infinite.
+    #[test]
+    fn normalize_ignores_infinities_for_its_range() {
+        let data = vec![1.0f32, 2.0, f32::INFINITY, 3.0, f32::NEG_INFINITY];
+        let expected = [0.0f32, 0.5, f32::INFINITY, 1.0, f32::NEG_INFINITY];
+        let mut img = Image::new(PixelData::F32(data.clone()), vec![5usize]);
+        img.normalize();
+        assert_eq!(img.pixels.as_f32().unwrap(), &expected);
+        let mut img = Image::new(
+            PixelData::F64(data.iter().map(|&v| v.into()).collect()),
+            vec![5usize],
+        );
+        img.normalize_to_f32();
+        assert_eq!(img.pixels.as_f32().unwrap(), &expected);
+    }
+
+    // max - min overflows for these values, so the range is taken in halves.
+    #[test]
+    fn normalize_spans_the_whole_f64_range() {
+        let mut img = Image::new(PixelData::F64(vec![-f64::MAX, 0.0, f64::MAX]), vec![3usize]);
+        img.normalize();
+        assert_eq!(img.pixels.as_f64().unwrap(), &vec![0.0, 0.5, 1.0]);
+    }
+
     #[test]
     fn normalize_handles_constant_image_without_division_by_zero() {
         let mut img = Image::new(PixelData::U8(vec![7; 4]), vec![2usize, 2]);
@@ -365,12 +390,26 @@ mod tests {
     }
 
     #[test]
-    fn debayer_skips_multi_channel_images() {
-        let mut img = rgb_interleaved_u8();
-        let before = img.pixels.as_u8().unwrap().clone();
+    fn debayer_refuses_an_image_that_is_not_a_mono_mosaic() {
+        for dimensions in [vec![2usize, 2, 3], vec![2, 2, 1, 2], vec![4]] {
+            let len = dimensions.iter().product();
+            let mut img = Image::new(PixelData::U8(vec![0; len]), dimensions.clone());
+            let result = img.debayer(BayerPattern::Rggb);
+            assert!(
+                matches!(&result, Err(ImageError::InvalidDimensions(m))
+                    if m.starts_with("debayer needs a mono image of two axes")),
+                "{dimensions:?}: {result:?}"
+            );
+            assert_eq!(img.dimensions, dimensions);
+        }
+    }
+
+    // A [width, height, 1] image is mono too.
+    #[test]
+    fn debayer_takes_a_single_plane_cube() {
+        let mut img = Image::new(PixelData::U8(vec![0; 16]), vec![4usize, 4, 1]);
         img.debayer(BayerPattern::Rggb).unwrap();
-        assert_eq!(img.pixels.as_u8().unwrap(), &before);
-        assert_eq!(img.dimensions, vec![2usize, 1, 3]);
+        assert_eq!(img.dimensions, vec![4usize, 4, 3]);
     }
 
     #[test]
@@ -401,11 +440,85 @@ mod tests {
         assert_eq!(img.dimensions, vec![4usize, 4]);
     }
 
+    // Flat-field mosaic samples: red sites 0.6, green 1.0, blue 0.4.
+    fn flat_rggb<T>(width: usize, height: usize, value: impl Fn(f64) -> T) -> Vec<T> {
+        (0..width * height)
+            .map(|i| match ((i % width) % 2, (i / width) % 2) {
+                (0, 0) => value(0.6),
+                (1, 1) => value(0.4),
+                _ => value(1.0),
+            })
+            .collect()
+    }
+
     #[test]
-    fn debayer_skips_unsupported_bit_depths() {
-        let mut img = Image::new(PixelData::F32(vec![0.0; 16]), vec![4usize, 4]);
+    fn debayer_interpolates_float_mosaics() {
+        let mut img = Image::new(PixelData::F32(flat_rggb(4, 3, |v| v as f32)), [4, 3]);
         img.debayer(BayerPattern::Rggb).unwrap();
-        // Because we return early, dimensions shouldn't have gotten the third axis.
-        assert_eq!(img.channels(), 1);
+        assert_eq!(img.dimensions, vec![4usize, 3, 3]);
+        assert_eq!(img.pixels.as_f32().unwrap(), &[0.6f32, 1.0, 0.4].repeat(12));
+
+        let mut img = Image::new(PixelData::F64(flat_rggb(3, 4, |v| v)), [3, 4]);
+        img.debayer(BayerPattern::Rggb).unwrap();
+        assert_eq!(img.pixels.as_f64().unwrap(), &[0.6, 1.0, 0.4].repeat(12));
+    }
+
+    #[test]
+    fn debayer_interpolates_every_integer_type() {
+        let scaled = |v: f64| (v * 1000.0) as i64;
+        let want: Vec<i64> = [600, 1000, 400].repeat(16);
+        let cases = [
+            PixelData::I8(flat_rggb(4, 4, |v| (v * 100.0) as i8)),
+            PixelData::I16(flat_rggb(4, 4, |v| scaled(v) as i16)),
+            PixelData::U32(flat_rggb(4, 4, |v| scaled(v) as u32)),
+            PixelData::I32(flat_rggb(4, 4, |v| scaled(v) as i32)),
+            PixelData::U64(flat_rggb(4, 4, |v| scaled(v) as u64)),
+            PixelData::I64(flat_rggb(4, 4, scaled)),
+        ];
+        for pixels in cases {
+            let mut img = Image::new(pixels, [4, 4]);
+            img.debayer(BayerPattern::Rggb).unwrap();
+            let values = with_samples!(&img.pixels, data => data
+                .iter()
+                .map(|v| v.to_i128().unwrap() as i64)
+                .collect::<Vec<i64>>());
+            let expected: Vec<i64> = match img.pixels {
+                PixelData::I8(_) => want.iter().map(|v| v / 10).collect(),
+                _ => want.clone(),
+            };
+            assert_eq!(values, expected);
+        }
+    }
+
+    // Signed means round down, toward negative infinity, as unsigned ones do.
+    #[test]
+    fn debayer_rounds_signed_means_down() {
+        let mut img = Image::new(PixelData::I16(vec![0, -3, -4, 0]), [2, 2]);
+        img.debayer(BayerPattern::Rggb).unwrap();
+        // The red site's green is the mean of -3, -4, -3 and -4.
+        assert_eq!(img.pixels.as_i16().unwrap()[1], -4);
+    }
+
+    #[test]
+    fn debayer_removes_the_bayer_keywords() {
+        let mut img = Image::new(PixelData::U16(vec![0; 16]), [4, 4]);
+        img.set_keyword(Keyword::string("BAYERPAT", "RGGB"));
+        img.set_keyword(Keyword::integer("XBAYROFF", 0));
+        img.set_keyword(Keyword::integer("YBAYROFF", 0));
+        img.set_keyword(Keyword::string("ROWORDER", "TOP-DOWN"));
+        img.debayer(BayerPattern::Rggb).unwrap();
+        let names: Vec<&str> = img.keywords.iter().map(|k| k.name.as_str()).collect();
+        assert_eq!(names, ["ROWORDER"]);
+    }
+
+    #[test]
+    fn a_stacked_float_mosaic_debayers() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/test_data/cygnus.fit");
+        let mut img = Image::open(path).unwrap();
+        assert_eq!(img.get("BAYERPAT").as_str(), Some("RGGB"));
+        img.debayer(BayerPattern::Rggb).unwrap();
+        assert_eq!(img.dimensions, vec![512usize, 512, 3]);
+        assert_eq!(img.pixels.as_f32().map(Vec::len), Some(512 * 512 * 3));
+        assert!(!img.get("BAYERPAT").exists());
     }
 }

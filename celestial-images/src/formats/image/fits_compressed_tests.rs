@@ -193,6 +193,47 @@ fn open_reads_first_image_of_compressed_mef() {
     assert_eq!(img.get("EXTNAME").as_str(), Some("SCI"));
 }
 
+// The FLT image in HDU 2 is quantized Rice with SUBTRACTIVE_DITHER_1. The
+// expected values are astropy 6.0.1's decode: five NaN pixels, and the sum of
+// the other 386 values taken in file order.
+#[test]
+fn every_compressed_hdu_is_read_through_read_hdu_with_data() {
+    use crate::core::types::BitPix;
+    use crate::fits::io::reader::FitsFile;
+
+    let mut fits = FitsFile::open(fixture("mef.fits.fz")).unwrap();
+    let reference = Image::open(fixture("mef.ref.fit")).unwrap();
+    let (_, sci) = fits.read_hdu_with_data::<i16>(1).unwrap();
+    assert_eq!(Some(&sci), reference.pixels.as_i16());
+
+    assert_eq!(fits.get_image_info(2).unwrap(), (vec![23, 17], BitPix::F32));
+    let (_, flt) = fits.read_hdu_with_data::<f32>(2).unwrap();
+    assert_eq!(flt.len(), 391);
+    let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    assert_eq!(
+        bits(&flt[..4]),
+        [0x7fc00000, 0x446a607c, 0x44801b93, 0x447622c9]
+    );
+    assert_eq!(bits(&flt[389..]), [0x447f0cc9, 0x447e9464]);
+    let nan: Vec<usize> = (0..flt.len()).filter(|&i| flt[i].is_nan()).collect();
+    assert_eq!(nan, [0, 94, 95, 96, 97]);
+    let sum = flt
+        .iter()
+        .filter(|v| !v.is_nan())
+        .fold(0.0, |s, &v| s + f64::from(v));
+    assert_eq!(sum, 379979.12681531906);
+
+    let err = fits.read_hdu_with_data::<i16>(2).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        FitsError::TypeMismatch {
+            expected: BitPix::I16,
+            actual: BitPix::F32
+        }
+        .to_string()
+    );
+}
+
 #[test]
 fn open_restores_the_image_header() {
     let img = Image::open(fixture("rice_i16_t7x5.fits.fz")).unwrap();

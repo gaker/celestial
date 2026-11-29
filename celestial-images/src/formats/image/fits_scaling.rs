@@ -3,6 +3,7 @@ use crate::core::types::BitPix;
 use crate::fits::data::scaling::{
     integer_value, Linear, I8_OFFSET, U16_OFFSET, U32_OFFSET, U64_OFFSET,
 };
+use crate::fits::errors::FitsError;
 use crate::fits::header::keywords::{Keyword, KeywordValue};
 use crate::fits::header::parser::Header;
 use crate::fits::io::card::has_unwritable_name;
@@ -79,6 +80,16 @@ fn in_stored_range(stored: i128, bitpix: BitPix) -> bool {
     (min..=max).contains(&stored)
 }
 
+// U64 tiles are stored as ZBITPIX 64 with BZERO 2^63, which other FITS
+// readers do not decode to the same values.
+pub(in crate::formats) fn u64_tiles_unsupported() -> FitsError {
+    FitsError::UnsupportedCompression(
+        "other FITS readers cannot decode tiles of 64-bit unsigned pixels; \
+         save the image uncompressed"
+            .to_string(),
+    )
+}
+
 pub(super) fn table11_bzero(pixels: &PixelData) -> Option<i128> {
     match pixels {
         PixelData::I8(_) => Some(I8_OFFSET),
@@ -139,10 +150,19 @@ pub(super) fn loaded_keywords(
 // I8, U16, U32 and U64 get their Table 11 BZERO. A BLANK that has no stored
 // value for these pixels is dropped, the same as on load.
 pub(super) fn keywords_for_save(keywords: &[Keyword], pixels: &PixelData) -> Vec<Keyword> {
-    let bzero = table11_bzero(pixels);
+    stored_keywords(keywords, table11_bzero(pixels), pixels.bitpix())
+}
+
+// `keywords_for_save` for pixels stored as `bitpix` with the Table 11 offset
+// `bzero`, if any.
+pub(in crate::formats) fn stored_keywords(
+    keywords: &[Keyword],
+    bzero: Option<i128>,
+    bitpix: BitPix,
+) -> Vec<Keyword> {
     let stored_blank = |k: &Keyword| {
         let stored = k.value.as_ref().and_then(integer_value)? as i128 - bzero.unwrap_or(0);
-        in_stored_range(stored, pixels.bitpix()).then_some(stored as i64)
+        in_stored_range(stored, bitpix).then_some(stored as i64)
     };
     // A keyword read from another format may have a name no FITS card holds.
     let mut out: Vec<Keyword> = keywords

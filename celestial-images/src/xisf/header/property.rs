@@ -1,3 +1,5 @@
+use crate::xisf::errors::{Result, XisfError};
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum XisfPropertyValue {
     String(String),
@@ -10,10 +12,25 @@ pub enum XisfPropertyValue {
         cols: usize,
         data: Vec<f64>,
     },
+    // A scalar, complex or TimePoint property of a type this crate does not
+    // decode, such as Float32 or UInt16. `value` is the text of its value
+    // attribute, unchanged.
+    Other {
+        type_name: String,
+        value: String,
+    },
+    // A vector or matrix property of a type this crate does not decode, such
+    // as I32Vector or F32Matrix. `dimensions` is [length] for a vector and
+    // [rows, columns] for a matrix. `data` holds the elements little-endian.
+    OtherArray {
+        type_name: String,
+        dimensions: Vec<usize>,
+        data: Vec<u8>,
+    },
 }
 
 impl XisfPropertyValue {
-    pub(crate) fn type_name(&self) -> &'static str {
+    pub(crate) fn type_name(&self) -> &str {
         match self {
             Self::String(_) => "String",
             Self::Boolean(_) => "Boolean",
@@ -21,6 +38,7 @@ impl XisfPropertyValue {
             Self::Int32(_) => "Int32",
             Self::F64Vector(_) => "F64Vector",
             Self::F64Matrix { .. } => "F64Matrix",
+            Self::Other { type_name, .. } | Self::OtherArray { type_name, .. } => type_name,
         }
     }
 
@@ -36,11 +54,56 @@ impl XisfPropertyValue {
                 .map(|x| float_text(*x))
                 .collect::<Vec<_>>()
                 .join(" "),
+            Self::Other { value, .. } => value.clone(),
+            Self::OtherArray { data, .. } => data.iter().map(|b| format!("{b:02x}")).collect(),
         }
     }
 
+    // The writer refuses a value XISF 1.0 cannot express: a type name the
+    // spec does not define, or array data that does not match its
+    // dimensions.
+    pub(crate) fn check_writable(&self) -> Result<()> {
+        let problem = match self {
+            Self::Other { type_name, .. } if !TEXT_TYPES.contains(&type_name.as_str()) => {
+                format!("{type_name} is not an XISF 1.0 scalar, complex or TimePoint type")
+            }
+            Self::OtherArray {
+                type_name,
+                dimensions,
+                data,
+            } => match ElementLayout::of(type_name) {
+                None => format!("{type_name} is not an XISF 1.0 vector or matrix type"),
+                Some(layout) => {
+                    let axes = if layout.matrix { 2 } else { 1 };
+                    if dimensions.len() != axes {
+                        format!("{type_name} takes {axes} dimensions, got {dimensions:?}")
+                    } else if layout.byte_len(dimensions) != Some(data.len()) {
+                        format!(
+                            "{type_name} of dimensions {dimensions:?} takes {} bytes per element, got {} bytes",
+                            layout.size,
+                            data.len()
+                        )
+                    } else {
+                        return Ok(());
+                    }
+                }
+            },
+            Self::F64Matrix { rows, cols, data } if rows.checked_mul(*cols) != Some(data.len()) => {
+                format!(
+                    "an F64Matrix of {rows} x {cols} holds {} values",
+                    data.len()
+                )
+            }
+            _ => return Ok(()),
+        };
+        Err(XisfError::InvalidFormat(problem))
+    }
+
     pub(crate) fn needs_data_block(&self) -> bool {
-        matches!(self, Self::F64Vector(_) | Self::F64Matrix { .. })
+        matches!(
+            self,
+            Self::F64Vector(_) | Self::F64Matrix { .. } | Self::OtherArray { .. }
+        )
     }
 
     pub(crate) fn to_le_bytes(&self) -> Option<Vec<u8>> {
@@ -59,8 +122,68 @@ impl XisfPropertyValue {
                 }
                 Some(bytes)
             }
+            Self::OtherArray { data, .. } => Some(data.clone()),
             _ => None,
         }
+    }
+}
+
+// Scalar, complex and time types that `Other` holds as the text of their
+// value attribute (XISF 1.0 tables 3, 4 and 5). Boolean, Int32 and Float64
+// have their own variants.
+pub(crate) const TEXT_TYPES: [&str; 15] = [
+    "Int8",
+    "UInt8",
+    "Int16",
+    "UInt16",
+    "UInt32",
+    "Int64",
+    "UInt64",
+    "Int128",
+    "UInt128",
+    "Float32",
+    "Float128",
+    "Complex32",
+    "Complex64",
+    "Complex128",
+    "TimePoint",
+];
+
+// The elements of a vector or matrix type (XISF 1.0 tables 7 and 8).
+// `size` is the bytes per element and `word` the bytes each byte-order swap
+// covers: a complex element swaps its two parts separately.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ElementLayout {
+    pub(crate) size: usize,
+    pub(crate) word: usize,
+    pub(crate) matrix: bool,
+}
+
+impl ElementLayout {
+    pub(crate) fn of(type_name: &str) -> Option<Self> {
+        let (element, matrix) = match type_name.strip_suffix("Vector") {
+            Some(element) => (element, false),
+            None => (type_name.strip_suffix("Matrix")?, true),
+        };
+        let (size, word) = match element {
+            "I8" | "UI8" => (1, 1),
+            "I16" | "UI16" => (2, 2),
+            "I32" | "UI32" | "F32" => (4, 4),
+            "I64" | "UI64" | "F64" => (8, 8),
+            "I128" | "UI128" | "F128" => (16, 16),
+            "C32" => (8, 4),
+            "C64" => (16, 8),
+            "C128" => (32, 16),
+            _ => return None,
+        };
+        Some(Self { size, word, matrix })
+    }
+
+    // None when the product overflows.
+    pub(crate) fn byte_len(&self, dimensions: &[usize]) -> Option<usize> {
+        dimensions
+            .iter()
+            .try_fold(self.size, |acc, &n| acc.checked_mul(n))
     }
 }
 

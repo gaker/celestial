@@ -1,6 +1,6 @@
 use crate::core::types::BitPix;
 
-mod normalize;
+pub(crate) mod normalize;
 
 #[derive(Debug, Clone)]
 pub enum PixelData {
@@ -74,6 +74,8 @@ macro_rules! map_samples {
         }
     };
 }
+
+pub(crate) use map_samples;
 
 pub(crate) trait Sample: Copy + Default {
     fn to_f64(self) -> f64;

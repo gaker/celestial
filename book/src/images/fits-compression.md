@@ -162,7 +162,8 @@ uncompressed.
 
 `Image::open` decompresses only the first image in a file. A file with several
 compressed images, such as `mef.fits.fz` in [FITS Files](./fits.md), gives you
-the first one through `Image` and the headers of the rest through `FitsFile`.
+the first one through `Image`, and the rest through
+`FitsFile::read_hdu_with_data`.
 
 `Image::save` picks the format from the extension, and `.fz` isn't one it
 knows. Save compressed files with `save_fits_compressed`, which takes any path.

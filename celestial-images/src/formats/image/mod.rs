@@ -3,7 +3,7 @@ mod fits;
 mod fits_compressed_tests;
 #[cfg(test)]
 mod fits_compressed_write_tests;
-mod fits_scaling;
+pub(super) mod fits_scaling;
 mod metadata;
 pub(crate) mod processing;
 

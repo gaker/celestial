@@ -551,7 +551,7 @@ mod tests {
         let expected: Vec<Keyword> = from_fits
             .keywords
             .iter()
-            .filter(|k| !k.is_mandatory())
+            .filter(|k| !k.is_mandatory() && !is_checksum_keyword(&k.name))
             .cloned()
             .collect();
         assert!(expected.iter().any(|k| k.name == "HIERARCH ESO DET DIT"));
@@ -610,12 +610,45 @@ mod tests {
             XisfProperty::string("Test:Text", "  a < b & 'c' \"d\"  "),
             XisfProperty::f64_vector("Test:Vector", vec![1.5, -2.5, 3.25]),
             XisfProperty::f64_matrix("Test:Matrix", 2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]),
+            XisfProperty::new(
+                "Test:Exposure",
+                XisfPropertyValue::Other {
+                    type_name: "Float32".to_string(),
+                    value: "300".to_string(),
+                },
+            ),
+            XisfProperty::new(
+                "Test:Counts",
+                XisfPropertyValue::OtherArray {
+                    type_name: "UI16Vector".to_string(),
+                    dimensions: vec![2],
+                    data: vec![1, 0, 255, 255],
+                },
+            ),
         ];
         let mut img = Image::new(PixelData::U8(vec![0; 4]), vec![2usize, 2]);
         img.xisf_properties = properties.clone();
         img.save(tmp.path()).unwrap();
 
         assert_eq!(Image::open(tmp.path()).unwrap().xisf_properties, properties);
+    }
+
+    // The XISF 1.0 spec says a decoder should not load a unit whose
+    // checksum verification fails.
+    #[test]
+    fn a_property_block_that_fails_its_checksum_fails_open() {
+        let mut writer = XisfWriter::new(Cursor::new(Vec::new())).sha1_checksums(true);
+        writer.add_image::<u8>(&[0u8; 4], 2, 2, 1).unwrap();
+        writer.add_property(XisfProperty::f64_vector("V", vec![1.0, 2.0]));
+        let mut bytes = writer.write_to_vec().unwrap();
+        let header_end = 16 + u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]);
+        bytes[header_end as usize] ^= 1;
+        let tmp = tmp_xisf();
+        std::fs::write(tmp.path(), bytes).unwrap();
+        assert!(matches!(
+            Image::open(tmp.path()),
+            Err(ImageError::Xisf(XisfError::ChecksumMismatch { .. }))
+        ));
     }
 
     // D7: ReferenceImageCoordinates is CRPIX - 0.5, so the reader adds 0.5.
@@ -833,10 +866,12 @@ mod tests {
     }
 
     // The names a save writes for the image's keywords, without the cards
-    // the FITS writer adds for the data unit and the FITS standard reference.
+    // the FITS writer adds for the data unit, its checksums and the FITS standard
+    // reference.
     fn saved_names(img: &Image, path: &Path) -> Vec<String> {
         let added = [
-            "SIMPLE", "BITPIX", "NAXIS", "NAXIS1", "NAXIS2", "EXTEND", "COMMENT",
+            "SIMPLE", "BITPIX", "NAXIS", "NAXIS1", "NAXIS2", "EXTEND", "COMMENT", "DATASUM",
+            "CHECKSUM",
         ];
         img.save(path).unwrap();
         Image::open(path)

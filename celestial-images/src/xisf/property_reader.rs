@@ -1,3 +1,4 @@
+pub(super) mod blocks;
 mod scalar;
 pub(super) mod spec;
 
@@ -130,8 +131,7 @@ impl Scan {
 // Reads the children of a Property element with an embedded block, with
 // its closing tag, and returns the decoded text of its one Data child (XISF
 // 1.0 section 10.3). A missing, repeated or undecodable Data element gives
-// None. A compressed block marks the property compressed, which makes it
-// unavailable.
+// None.
 fn embedded_data(reader: &mut Reader<&[u8]>, attrs: &mut PropertyAttrs) -> Result<Option<Vec<u8>>> {
     let mut data = None;
     let mut data_elements = 0usize;
@@ -157,16 +157,15 @@ fn embedded_data(reader: &mut Reader<&[u8]>, attrs: &mut PropertyAttrs) -> Resul
 }
 
 // The Data element is read as for an image block, so a property ignores its
-// checksum and byteOrder attributes too.
+// checksum and byteOrder attributes too. Its compression and subblocks
+// attributes describe the block.
 fn decode_data(
     data: &BytesStart,
     text: Option<String>,
     attrs: &mut PropertyAttrs,
 ) -> Option<Vec<u8>> {
     let element = DataElement::parse(data).ok()?;
-    if !element.block.is_plain() {
-        attrs.mark_compressed();
-    }
+    attrs.set_data_block(&element.block);
     element.decode(text).ok()
 }
 
@@ -214,7 +213,7 @@ fn xml_error(error: impl std::fmt::Display) -> XisfError {
 
 #[cfg(test)]
 mod tests {
-    use super::spec::read_properties;
+    use super::blocks::read_properties;
     use super::*;
     use crate::xisf::header::property::{XisfProperty, XisfPropertyValue};
     use std::io::Cursor;
@@ -222,10 +221,10 @@ mod tests {
     fn read(xml: &str, file: &[u8]) -> Result<Vec<Vec<XisfProperty>>> {
         let mut cursor = Cursor::new(file.to_vec());
         let specs = image_property_specs(xml)?;
-        Ok(specs
+        specs
             .iter()
             .map(|specs| read_properties(&mut cursor, file.len() as u64, specs))
-            .collect())
+            .collect()
     }
 
     fn image(children: &str) -> String {
@@ -319,22 +318,96 @@ mod tests {
         );
     }
 
+    // Types this crate does not decode keep their text or their block bytes,
+    // so a save writes them back unchanged. Block bytes are held
+    // little-endian. Encodings from Python's struct and base64 modules.
     #[test]
-    fn unsupported_types_and_blocks_are_skipped() {
+    fn properties_of_other_types_are_kept() {
         let xml = image(concat!(
             r#"<Property id="a" type="UInt16" value="3"/>"#,
-            r#"<Property id="b" type="F64Vector" length="1" location="inline:base64">AAAAAAAA8D8=</Property>"#,
-            r#"<Property id="c" type="F64Vector" length="1" compression="zlib:8" location="attachment:0:1"/>"#,
+            r#"<Property id="t" type="TimePoint" value="2026-03-20T03:15:00Z"/>"#,
+            r#"<Property id="c" type="Complex64" value="(1.5,-2)"/>"#,
+            r#"<Property id="f" type="Float32" value=" 0.25 "/>"#,
+            r#"<Property id="i" type="I32Vector" length="3" location="inline:base64">AQAAAP7///9wEQEA</Property>"#,
+            r#"<Property id="ibe" type="I32Vector" length="3" byteOrder="big" location="inline:base64">AAAAAf////4AARFw</Property>"#,
+            r#"<Property id="m" type="F32Matrix" rows="2" columns="2" location="inline:base64">AAAAPwAAgD8AAMC/AAAAQA==</Property>"#,
+            r#"<Property id="cv" type="C64Vector" length="1" byteOrder="big" location="inline:base64">P/AAAAAAAADAAAAAAAAAAA==</Property>"#,
+            r#"<Property id="unknown" type="Quaternion" value="1"/>"#,
+            r#"<Property id="novalue" type="UInt16"/>"#,
             r#"<Property id="d" type="Int32" value="7"/>"#,
         ));
-        let props = read(&xml, &[0]).unwrap();
+        let hex = |h: &str| -> Vec<u8> {
+            (0..h.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&h[i..i + 2], 16).unwrap())
+                .collect()
+        };
+        let text = |t: &str, v: &str| XisfPropertyValue::Other {
+            type_name: t.to_string(),
+            value: v.to_string(),
+        };
+        let array = |t: &str, dimensions: Vec<usize>, h: &str| XisfPropertyValue::OtherArray {
+            type_name: t.to_string(),
+            dimensions,
+            data: hex(h),
+        };
+        let i32s = "01000000feffffff70110100";
+        let expected = vec![
+            ("a", text("UInt16", "3")),
+            ("t", text("TimePoint", "2026-03-20T03:15:00Z")),
+            ("c", text("Complex64", "(1.5,-2)")),
+            ("f", text("Float32", " 0.25 ")),
+            ("i", array("I32Vector", vec![3], i32s)),
+            ("ibe", array("I32Vector", vec![3], i32s)),
+            (
+                "m",
+                array("F32Matrix", vec![2, 2], "0000003f0000803f0000c0bf00000040"),
+            ),
+            (
+                "cv",
+                array("C64Vector", vec![1], "000000000000f03f00000000000000c0"),
+            ),
+            ("d", XisfPropertyValue::Int32(7)),
+        ];
+        let expected: Vec<(String, XisfPropertyValue)> = expected
+            .into_iter()
+            .map(|(id, v)| (id.to_string(), v))
+            .collect();
+        assert_eq!(values(&xml, &[0]), expected);
+    }
+
+    // Python's zlib.compress of the f64 values 1.5 and -2.0, without and
+    // with the byte shuffle of XISF 1.0 section 10.6.3. A compressed block
+    // takes its decoded size from a budget of the file length, so the file
+    // here holds 64 bytes.
+    #[test]
+    fn compressed_property_blocks_are_decompressed() {
+        let xml = image(concat!(
+            r#"<Property id="z" type="F64Vector" length="2" compression="zlib:16" location="inline:base64">eJxjYACBH/YMEHAAAAy3Afg=</Property>"#,
+            r#"<Property id="sh" type="F64Vector" length="2" compression="zlib+sh:16:8" location="inline:base64">eJxjYECAHwz2BwAFLgH4</Property>"#,
+            r#"<Property id="emb" type="F64Vector" length="2" location="embedded"><Data encoding="base64" compression="zlib:16">eJxjYACBH/YMEHAAAAy3Afg=</Data></Property>"#,
+            r#"<Property id="zstd" type="F64Vector" length="2" compression="zstd:16" location="inline:base64">AAAA</Property>"#,
+        ));
+        let v = XisfPropertyValue::F64Vector(vec![1.5, -2.0]);
         assert_eq!(
-            props[0],
+            values(&xml, &[0; 64]),
             vec![
-                XisfProperty::new("b", XisfPropertyValue::F64Vector(vec![1.0])),
-                XisfProperty::int32("d", 7)
+                ("z".to_string(), v.clone()),
+                ("sh".to_string(), v.clone()),
+                ("emb".to_string(), v)
             ]
         );
+    }
+
+    #[test]
+    fn a_compressed_property_block_that_does_not_decompress_is_an_error() {
+        let xml = image(
+            r#"<Property id="z" type="F64Vector" length="2" compression="zlib:16" location="inline:base64">AAAAAAAA8D8=</Property>"#,
+        );
+        assert!(matches!(
+            read(&xml, &[0; 64]),
+            Err(XisfError::InvalidFormat(_))
+        ));
     }
 
     fn values(xml: &str, file: &[u8]) -> Vec<(String, XisfPropertyValue)> {
@@ -418,7 +491,9 @@ mod tests {
             r#"<Property id="a" type="F64Vector" length="1" location="embedded"/>"#,
             r#"<Property id="a" type="F64Vector" length="1" location="embedded"></Property>"#,
             r#"<Property id="a" type="F64Vector" length="1" location="embedded"><Data>AAAAAAAA8D8=</Data></Property>"#,
-            r#"<Property id="a" type="F64Vector" length="1" location="embedded"><Data encoding="base64" compression="zlib:8">AAAAAAAA8D8=</Data></Property>"#,
+            r#"<Property id="a" type="F64Vector" length="1" location="embedded"><Data encoding="base64" compression="zlib">AAAAAAAA8D8=</Data></Property>"#,
+            r#"<Property id="a" type="F64Vector" length="1" compression="lz5:8" location="inline:base64">AAAAAAAA8D8=</Property>"#,
+            r#"<Property id="a" type="F64Vector" length="1" subblocks="8,8" location="inline:base64">AAAAAAAA8D8=</Property>"#,
             r#"<Property id="a" type="F64Vector" length="1" location="inline:base64" checksum="sha1:00">AAAAAAAA8D8=</Property>"#,
             r#"<Property id="a" type="String" location="inline:base64">//4=</Property>"#,
             r#"<Property id="a" type="String" location="inline:base64">YQBi</Property>"#,
@@ -446,8 +521,6 @@ mod tests {
             r#"<Data encoding="base64" checksum="sha1:0000000000000000000000000000000000000000">AAAAAAAA8D8=</Data></Property>"#,
             r#"<Property id="bo" type="F64Vector" length="1" location="embedded">"#,
             r#"<Data encoding="base64" byteOrder="big">AAAAAAAA8D8=</Data></Property>"#,
-            r#"<Property id="parent" type="F64Vector" length="1" location="embedded" checksum="sha1:0000000000000000000000000000000000000000">"#,
-            r#"<Data encoding="base64">AAAAAAAA8D8=</Data></Property>"#,
         ));
         let one = XisfPropertyValue::F64Vector(vec![1.0]);
         assert_eq!(
@@ -546,8 +619,10 @@ mod tests {
         }
     }
 
+    // The header says the data exists, so a block outside the file is a
+    // damaged file, not a property this reader may skip.
     #[test]
-    fn blocks_past_the_end_of_the_file_are_skipped() {
+    fn a_block_past_the_end_of_the_file_is_an_error() {
         for location in [
             "attachment:1:8",
             "attachment:18446744073709551615:8",
@@ -561,9 +636,9 @@ mod tests {
             let xml = image(&format!(
                 r#"<Property id="v" type="F64Vector" length="{length}" location="{location}"/><Property id="n" type="Int32" value="3"/>"#
             ));
-            assert_eq!(
-                read(&xml, &[0; 4]).unwrap(),
-                vec![vec![XisfProperty::int32("n", 3)]]
+            assert!(
+                matches!(read(&xml, &[0; 4]), Err(XisfError::Io(_))),
+                "{location}"
             );
         }
     }
@@ -583,22 +658,6 @@ mod tests {
             .map(|p| p.id.clone())
             .collect();
         assert_eq!(ids, vec!["v", "v", "s"]);
-    }
-
-    // A block past the end of the file is not read, so it uses none of the
-    // budget.
-    #[test]
-    fn unreadable_blocks_use_none_of_the_budget() {
-        let mut file = vec![0u8];
-        file.extend_from_slice(&1.5f64.to_le_bytes());
-        let past = r#"<Property id="p" type="F64Vector" length="1" location="attachment:9:8"/>"#;
-        let one = r#"<Property id="v" type="F64Vector" length="1" location="attachment:1:8"/>"#;
-        let xml = image(&format!("{past}{one}"));
-        let ids: Vec<String> = read(&xml, &file).unwrap()[0]
-            .iter()
-            .map(|p| p.id.clone())
-            .collect();
-        assert_eq!(ids, vec!["v"]);
     }
 
     struct CountingReader {
@@ -636,7 +695,7 @@ mod tests {
             bytes_read: bytes_read.clone(),
         };
         let specs = image_property_specs(&xml).unwrap();
-        let props = read_properties(&mut reader, 64, &specs[0]);
+        let props = read_properties(&mut reader, 64, &specs[0]).unwrap();
         assert_eq!(bytes_read.get(), 16);
         let values: Vec<XisfPropertyValue> = props.into_iter().map(|p| p.value).collect();
         assert_eq!(
@@ -653,8 +712,8 @@ mod tests {
         );
     }
 
-    // XISF 1.0 section 10.5. A property whose block fails its checksum, or
-    // whose checksum cannot be checked, is unavailable.
+    // XISF 1.0 section 10.5. A property whose checksum cannot be checked is
+    // unavailable.
     #[test]
     fn property_block_checksums_are_verified() {
         let mut file = vec![0u8];
@@ -672,7 +731,6 @@ mod tests {
             &[
                 vector("sha1", &format!("sha1:{sha1}")),
                 vector("sha256", &format!("sha-256:{sha256}")),
-                vector("mismatch", &format!("sha-256:{}", &sha1.repeat(2)[..64])),
                 vector("short", "sha1:dd58"),
                 vector("sha3", &format!("sha3-256:{sha256}")),
                 vector("other", &format!("md5:{sha1}")),
@@ -684,6 +742,38 @@ mod tests {
             .map(|p| p.id.clone())
             .collect();
         assert_eq!(ids, vec!["sha1", "sha256"]);
+    }
+
+    // XISF 1.0 section 10.5: a decoder should not load a unit whose checksum
+    // verification fails. Attached, inline and embedded blocks are checked.
+    #[test]
+    fn a_property_block_that_fails_its_checksum_is_an_error() {
+        let wrong = "sha1:0000000000000000000000000000000000000000";
+        let mut file = vec![0u8];
+        file.extend_from_slice(&1.0f64.to_le_bytes());
+        for property in [
+            format!(
+                r#"<Property id="a" type="F64Vector" length="1" location="attachment:1:8" checksum="{wrong}"/>"#
+            ),
+            format!(
+                r#"<Property id="i" type="F64Vector" length="1" location="inline:base64" checksum="{wrong}">AAAAAAAA8D8=</Property>"#
+            ),
+            format!(
+                r#"<Property id="e" type="F64Vector" length="1" location="embedded" checksum="{wrong}"><Data encoding="base64">AAAAAAAA8D8=</Data></Property>"#
+            ),
+        ] {
+            let result = read(&image(&property), &file);
+            assert!(
+                matches!(
+                    &result,
+                    Err(XisfError::ChecksumMismatch {
+                        algorithm: "sha-1",
+                        ..
+                    })
+                ),
+                "{property}: {result:?}"
+            );
+        }
     }
 
     // Markup that is not well formed makes the whole header unreadable.

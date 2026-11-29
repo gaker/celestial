@@ -54,6 +54,12 @@ impl Spec {
     }
 }
 
+// The axes and BITPIX of the image a compressed-image table holds, read from
+// ZNAXISn and ZBITPIX without checking how the tiles are stored.
+pub(crate) fn image_shape(header: &Header) -> Result<(Vec<usize>, BitPix)> {
+    Ok((axes(header)?, bitpix(header)?))
+}
+
 // True unless ZNAXIS or one of the ZNAXISn is 0, the compressed form of an
 // HDU without pixels. Other bad values are left for `Spec` to report.
 pub(crate) fn has_pixels(header: &Header) -> bool {

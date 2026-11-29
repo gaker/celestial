@@ -1,3 +1,6 @@
+// XISF, the Extensible Image Serialization Format, was created by Pleiades
+// Astrophoto for PixInsight. The reader and writer follow the XISF 1.0
+// specification: https://pixinsight.com/doc/docs/XISF-1.0-spec/XISF-1.0-spec.html
 #[cfg(test)]
 mod block_tests;
 mod data_block;

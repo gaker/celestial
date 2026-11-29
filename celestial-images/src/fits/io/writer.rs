@@ -59,9 +59,8 @@ pub(crate) fn compressed_image_bytes<T: DataArray>(
         keywords,
     )?;
     let mut header = image.header;
-    header.add_keyword(Keyword::new("END".to_string()));
     let mut bytes = header_bytes(&minimal_primary_header())?;
-    bytes.extend(header_bytes(&header)?);
+    bytes.extend(checksummed_header_bytes(&mut header, &image.data)?);
     bytes.extend(image.data);
     Ok(bytes)
 }
@@ -707,6 +706,24 @@ mod tests {
         );
     }
 
+    // The empty primary HDU has nothing worth a checksum. The compressed
+    // HDU gets one over its table, as fpack writes.
+    #[test]
+    fn compressed_image_hdus_carry_valid_checksums() {
+        let data: Vec<i16> = (0..100).collect();
+        for algorithm in [CompressionAlgorithm::Rice, CompressionAlgorithm::Gzip] {
+            let bytes = compressed_image_bytes(&data, &[10, 10], None, algorithm, &[]).unwrap();
+            let mut fits =
+                crate::fits::io::reader::FitsFile::new(std::io::Cursor::new(bytes)).unwrap();
+            let result = fits.validate_hdu_checksum(1).unwrap();
+            assert_eq!(
+                (result.datasum_valid, result.checksum_valid),
+                (Some(true), Some(true)),
+                "{algorithm:?}"
+            );
+        }
+    }
+
     #[test]
     fn compressed_file_primary_header_has_the_image_header_comments() {
         let bytes =
@@ -841,10 +858,19 @@ mod tests {
                 &stale,
             )
             .unwrap();
+        // The compressed HDU gets fresh sums of its own, and none of the
+        // stale ones.
         let bytes = std::fs::read(compressed.path()).unwrap();
-        for name in ["CHECKSUM", "DATASUM", "ZHECKSUM", "ZDATASUM"] {
-            assert_eq!(count_names(&bytes, name), 0, "{}", name);
+        for (name, count) in [
+            ("CHECKSUM", 1),
+            ("DATASUM", 1),
+            ("ZHECKSUM", 0),
+            ("ZDATASUM", 0),
+        ] {
+            assert_eq!(count_names(&bytes, name), count, "{}", name);
         }
+        let mut fits = crate::fits::io::reader::FitsFile::new(std::io::Cursor::new(bytes)).unwrap();
+        assert!(fits.validate_hdu_checksum(1).unwrap().all_valid());
     }
 
     #[test]

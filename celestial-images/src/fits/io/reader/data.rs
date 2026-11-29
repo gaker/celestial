@@ -1,9 +1,12 @@
 use super::{data_size, FitsFile};
-use crate::core::types::BitPix;
+use crate::core::types::{BitPix, ByteOrder};
+use crate::fits::compression::decode::decode_image;
+use crate::fits::compression::spec::{has_pixels, image_shape};
 use crate::fits::data::array::DataArray;
 use crate::fits::errors::{FitsError, Result};
 use crate::fits::hdu::primary::PrimaryHdu;
 use crate::fits::hdu::{read_array, Hdu, HduTrait};
+use crate::fits::header::parser::Header;
 use std::io::{Read, Seek, SeekFrom};
 
 impl<R: Read + Seek> FitsFile<R> {
@@ -12,6 +15,9 @@ impl<R: Read + Seek> FitsFile<R> {
         let (dimensions, bitpix) = match hdu {
             Hdu::Primary(primary) => (primary.data_dimensions()?, primary.bitpix()),
             Hdu::Image(image) => (image.data_dimensions()?, image.bitpix()),
+            Hdu::BinaryTable(table) if table.is_compressed_image() => {
+                return image_shape(table.header());
+            }
             _ => {
                 return Err(FitsError::InvalidFormat(
                     "HDU type does not support image data".to_string(),
@@ -72,6 +78,31 @@ impl<R: Read + Seek> FitsFile<R> {
         }
     }
 
+    // The decompressed pixels of a compressed-image table, as an
+    // uncompressed IMAGE HDU would store them. Quantized floats come back as
+    // the decoder restores them.
+    fn read_compressed_image<T: DataArray>(
+        &mut self,
+        index: usize,
+        header: &Header,
+    ) -> Result<Vec<T>> {
+        let (_, bitpix) = image_shape(header)?;
+        if bitpix != T::BITPIX {
+            return Err(FitsError::TypeMismatch {
+                expected: T::BITPIX,
+                actual: bitpix,
+            });
+        }
+        if !has_pixels(header) {
+            return Ok(Vec::new());
+        }
+        let image = decode_image(header, &self.read_data_unit(index)?)?;
+        T::from_bytes(&image.data, ByteOrder::BigEndian)
+    }
+
+    // Returns the values as stored, with no BZERO or BSCALE applied. A
+    // tile-compressed image (a BINTABLE with ZIMAGE = T) is decompressed.
+    // `T` must match BITPIX, or ZBITPIX for a compressed image.
     pub fn read_hdu_with_data<T>(&mut self, index: usize) -> Result<(Hdu, Vec<T>)>
     where
         T: DataArray,
@@ -80,6 +111,9 @@ impl<R: Read + Seek> FitsFile<R> {
         let data = match &hdu {
             Hdu::Primary(primary) => primary.read_data(&mut self.reader)?,
             Hdu::Image(image) => image.read_data(&mut self.reader)?,
+            Hdu::BinaryTable(table) if table.is_compressed_image() => {
+                self.read_compressed_image(index, table.header())?
+            }
             _ => {
                 return Err(FitsError::InvalidFormat(
                     "HDU type does not support image data reading".to_string(),

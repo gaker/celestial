@@ -82,22 +82,54 @@ pub fn debayer_bilinear_u16(
     debayer_bilinear(raw, width, height, pattern)
 }
 
-// Mosaic samples are summed in u32: four u16 values cannot overflow it.
-trait MosaicSample: Copy + Default + Send + Sync + Into<u32> {
-    fn from_mean(mean: u32) -> Self;
+// The mean of two or four mosaic samples, rounded down for integer types.
+// Integers are summed in a wider type, so the sums cannot overflow, and the
+// mean of samples of one type always fits that type.
+pub(crate) trait MosaicSample: Copy + Default + Send + Sync {
+    fn mean2(a: Self, b: Self) -> Self;
+    fn mean4(a: Self, b: Self, c: Self, d: Self) -> Self;
 }
 
-// A mean of samples of one type never exceeds that type's maximum, so the
-// casts below do not truncate.
-impl MosaicSample for u8 {
-    fn from_mean(mean: u32) -> Self {
-        mean as u8
+macro_rules! integer_mosaic_sample {
+    ($($t:ty => $wide:ty),*) => {$(
+        impl MosaicSample for $t {
+            fn mean2(a: Self, b: Self) -> Self {
+                (<$wide>::from(a) + <$wide>::from(b)).div_euclid(2) as $t
+            }
+
+            fn mean4(a: Self, b: Self, c: Self, d: Self) -> Self {
+                let sum = <$wide>::from(a) + <$wide>::from(b) + <$wide>::from(c) + <$wide>::from(d);
+                sum.div_euclid(4) as $t
+            }
+        }
+    )*};
+}
+
+integer_mosaic_sample!(
+    u8 => u32, i8 => i32, u16 => u32, i16 => i32,
+    u32 => u64, i32 => i64, u64 => u128, i64 => i128
+);
+
+// f32 means are taken in f64, where the sum cannot overflow, and rounded once.
+impl MosaicSample for f32 {
+    fn mean2(a: Self, b: Self) -> Self {
+        ((f64::from(a) + f64::from(b)) * 0.5) as f32
+    }
+
+    fn mean4(a: Self, b: Self, c: Self, d: Self) -> Self {
+        ((f64::from(a) + f64::from(b) + f64::from(c) + f64::from(d)) * 0.25) as f32
     }
 }
 
-impl MosaicSample for u16 {
-    fn from_mean(mean: u32) -> Self {
-        mean as u16
+// Each term is scaled before the sum, which keeps means of values near
+// f64::MAX finite.
+impl MosaicSample for f64 {
+    fn mean2(a: Self, b: Self) -> Self {
+        a * 0.5 + b * 0.5
+    }
+
+    fn mean4(a: Self, b: Self, c: Self, d: Self) -> Self {
+        a * 0.25 + b * 0.25 + c * 0.25 + d * 0.25
     }
 }
 
@@ -108,7 +140,7 @@ struct Mosaic<'a, T> {
     pattern: BayerPattern,
 }
 
-fn debayer_bilinear<T: MosaicSample>(
+pub(crate) fn debayer_bilinear<T: MosaicSample>(
     raw: &[T],
     width: usize,
     height: usize,
@@ -131,13 +163,13 @@ fn debayer_bilinear<T: MosaicSample>(
 }
 
 // Returns the length of one RGB output row after checking that the mosaic
-// holds exactly width x height samples.
+// holds exactly width x height samples. Every colour needs a 2 x 2 tile.
 fn checked_rgb_row_len(len: usize, width: usize, height: usize) -> Result<usize> {
     let invalid = |reason: &str| {
         ImageError::InvalidDimensions(format!("Bayer mosaic {width}x{height}: {reason}"))
     };
-    if width == 0 || height == 0 {
-        return Err(invalid("width and height must be nonzero"));
+    if width < 2 || height < 2 {
+        return Err(invalid("a Bayer mosaic needs at least 2 x 2 samples"));
     }
     let samples = width
         .checked_mul(height)
@@ -151,45 +183,53 @@ fn checked_rgb_row_len(len: usize, width: usize, height: usize) -> Result<usize>
         .ok_or_else(|| invalid("RGB sample count overflows usize"))
 }
 
+// The neighbour before and after `i` on an axis of length `len` (at least 2).
+// Outside the mosaic the neighbour is mirrored about the edge sample, so it
+// lies two samples from the mirror image of itself and has the same filter
+// colour as the sample it stands for.
+fn neighbours(i: usize, len: usize) -> [usize; 3] {
+    let before = if i == 0 { 1 } else { i - 1 };
+    let after = if i + 1 == len { len - 2 } else { i + 1 };
+    [before, i, after]
+}
+
 // The 3x3 neighbourhood of one sample: rows above, at and below it, and
-// columns left of, at and right of it. Neighbours outside the mosaic take the
-// nearest edge sample.
+// columns left of, at and right of it.
 struct Neighbours<'a, T> {
     rows: [&'a [T]; 3],
     cols: [usize; 3],
 }
 
 impl<T: MosaicSample> Neighbours<'_, T> {
-    fn at(&self, row: usize, col: usize) -> u32 {
-        self.rows[row][self.cols[col]].into()
+    fn at(&self, row: usize, col: usize) -> T {
+        self.rows[row][self.cols[col]]
     }
 
-    fn horizontal(&self) -> u32 {
-        (self.at(1, 0) + self.at(1, 2)) / 2
+    fn horizontal(&self) -> T {
+        T::mean2(self.at(1, 0), self.at(1, 2))
     }
 
-    fn vertical(&self) -> u32 {
-        (self.at(0, 1) + self.at(2, 1)) / 2
+    fn vertical(&self) -> T {
+        T::mean2(self.at(0, 1), self.at(2, 1))
     }
 
-    fn cross(&self) -> u32 {
-        (self.at(1, 0) + self.at(1, 2) + self.at(0, 1) + self.at(2, 1)) / 4
+    fn cross(&self) -> T {
+        T::mean4(self.at(1, 0), self.at(1, 2), self.at(0, 1), self.at(2, 1))
     }
 
-    fn diagonal(&self) -> u32 {
-        (self.at(0, 0) + self.at(0, 2) + self.at(2, 0) + self.at(2, 2)) / 4
+    fn diagonal(&self) -> T {
+        T::mean4(self.at(0, 0), self.at(0, 2), self.at(2, 0), self.at(2, 2))
     }
 
     // Each site computes only the means its missing colours need.
     fn interpolate(&self, site: Site) -> [T; 3] {
         let centre = self.at(1, 1);
-        let [r, g, b] = match site {
+        match site {
             Site::Red => [centre, self.cross(), self.diagonal()],
             Site::Blue => [self.diagonal(), self.cross(), centre],
             Site::GreenInRedRow => [self.horizontal(), centre, self.vertical()],
             Site::GreenInBlueRow => [self.vertical(), centre, self.horizontal()],
-        };
-        [T::from_mean(r), T::from_mean(g), T::from_mean(b)]
+        }
     }
 }
 
@@ -199,14 +239,10 @@ impl<T: MosaicSample> Mosaic<'_, T> {
     }
 
     fn fill_row(&self, y: usize, out: &mut [T]) {
-        let rows = [
-            self.row(y.saturating_sub(1)),
-            self.row(y),
-            self.row((y + 1).min(self.height - 1)),
-        ];
+        let rows = neighbours(y, self.height).map(|r| self.row(r));
         let sites = self.pattern.row_sites(y);
         for (x, pixel) in out.as_chunks_mut::<3>().0.iter_mut().enumerate() {
-            let cols = [x.saturating_sub(1), x, (x + 1).min(self.width - 1)];
+            let cols = neighbours(x, self.width);
             *pixel = Neighbours { rows, cols }.interpolate(sites[x % 2]);
         }
     }
@@ -285,27 +321,31 @@ mod tests {
     #[test]
     fn debayer_2x2_rggb_exact_output() {
         let rgb = debayer_bilinear_u8(&[0, 100, 100, 0], 2, 2, BayerPattern::Rggb).unwrap();
-        assert_eq!(rgb, [0, 50, 50, 50, 100, 50, 50, 100, 50, 50, 50, 0]);
+        assert_eq!(rgb, [0, 100, 0, 0, 100, 0, 0, 100, 0, 0, 100, 0]);
     }
 
+    // Expected values come from convolving each masked colour plane with the
+    // bilinear kernels, with mirrored borders (scipy.ndimage.convolve,
+    // mode='mirror'), and rounding down. The one blue site of the RGGB tile
+    // holds 159, so every pixel's blue is 159.
     #[test]
     fn debayer_3x3_every_pattern_exact_output() {
         let expected: [[u8; 27]; 4] = [
             [
-                11, 48, 85, 48, 48, 103, 85, 103, 122, 122, 122, 140, 96, 96, 159, 70, 196, 177,
-                233, 151, 133, 144, 19, 89, 56, 81, 107,
+                11, 85, 159, 48, 48, 159, 85, 122, 159, 122, 122, 159, 96, 96, 159, 70, 196, 159,
+                233, 70, 159, 144, 19, 159, 56, 107, 159,
             ],
             [
-                85, 48, 11, 103, 48, 48, 122, 103, 85, 140, 122, 122, 159, 96, 96, 177, 196, 70,
-                133, 151, 233, 89, 19, 144, 107, 81, 56,
+                159, 85, 11, 159, 48, 48, 159, 122, 85, 159, 122, 122, 159, 96, 96, 159, 196, 70,
+                159, 70, 233, 159, 19, 144, 159, 107, 56,
             ],
             [
-                29, 11, 66, 48, 75, 103, 66, 85, 140, 77, 131, 122, 33, 159, 159, 52, 124, 196,
-                126, 233, 177, 19, 116, 151, 37, 56, 126,
+                48, 11, 122, 48, 103, 159, 48, 85, 196, 33, 140, 122, 33, 159, 159, 33, 114, 196,
+                19, 233, 122, 19, 151, 159, 19, 56, 196,
             ],
             [
-                66, 11, 29, 103, 75, 48, 140, 85, 66, 122, 131, 77, 159, 159, 33, 196, 124, 52,
-                177, 233, 126, 151, 116, 19, 126, 56, 37,
+                122, 11, 48, 159, 103, 48, 196, 85, 48, 122, 140, 33, 159, 159, 33, 196, 114, 33,
+                122, 233, 19, 159, 151, 19, 196, 56, 19,
             ],
         ];
         for (pattern, want) in PATTERNS.into_iter().zip(expected) {
@@ -314,14 +354,41 @@ mod tests {
         }
     }
 
+    // A pixel at the edge takes a missing neighbour from the mirrored
+    // position inside the frame, which holds the same filter colour. An evenly
+    // lit target then gives the same colour at every pixel, edges included.
     #[test]
-    fn debayer_one_pixel_wide_and_tall() {
-        let column = debayer_bilinear_u8(&mosaic_u8(3), 1, 3, BayerPattern::Rggb).unwrap();
-        assert_eq!(column, [11, 20, 29, 48, 48, 48, 85, 75, 66]);
-        let row = debayer_bilinear_u8(&mosaic_u8(3), 3, 1, BayerPattern::Gbrg).unwrap();
-        assert_eq!(row, [11, 11, 29, 48, 48, 48, 85, 85, 66]);
-        let single = debayer_bilinear_u16(&[0], 1, 1, BayerPattern::Bggr).unwrap();
-        assert_eq!(single, [0, 0, 0]);
+    fn flat_field_debayers_to_one_colour_at_every_pixel() {
+        for (width, height) in [(4, 4), (5, 3), (2, 2), (7, 6)] {
+            for pattern in PATTERNS {
+                let raw: Vec<u16> = (0..width * height)
+                    .map(|i| match pattern.colour_at(i % width, i / width) {
+                        Cfa::Red => 600,
+                        Cfa::Green => 1000,
+                        Cfa::Blue => 400,
+                    })
+                    .collect();
+                let rgb = debayer_bilinear_u16(&raw, width, height, pattern).unwrap();
+                let pixels: Vec<&[u16; 3]> = rgb.as_chunks::<3>().0.iter().collect();
+                assert_eq!(
+                    pixels,
+                    vec![&[600, 1000, 400]; width * height],
+                    "{pattern:?} {width}x{height}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_mosaic_narrower_than_one_tile_is_rejected() {
+        for (width, height) in [(1, 3), (3, 1), (1, 1)] {
+            let result = debayer_bilinear_u8(&mosaic_u8(3), width, height, BayerPattern::Rggb);
+            assert!(
+                matches!(&result, Err(ImageError::InvalidDimensions(m))
+                    if m.ends_with("a Bayer mosaic needs at least 2 x 2 samples")),
+                "{width}x{height}: {result:?}"
+            );
+        }
     }
 
     #[test]
@@ -343,11 +410,11 @@ mod tests {
         let rgb = debayer_bilinear_u16(&raw, 20, 4, BayerPattern::Rggb).unwrap();
         assert_eq!(
             &rgb[0..12],
-            &[0, 8814, 17628, 7919, 7919, 21588, 15838, 22672, 29507, 23757, 23757, 37426]
+            &[0, 17628, 35257, 7919, 7919, 35257, 15838, 29507, 43176, 23757, 23757, 51095]
         );
         assert_eq!(
             &rgb[180..192],
-            &[35584, 16493, 20452, 27123, 33957, 24412, 18662, 32331, 32331, 26581, 33415, 40250]
+            &[54676, 16493, 24412, 29834, 43503, 24412, 4993, 32331, 32331, 12912, 26581, 40250]
         );
     }
 

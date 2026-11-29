@@ -9,8 +9,8 @@ RGB image.
 
 Most capture programs save the raw mosaic and leave debayering to the
 processing software, because calibration with darks and flats has to happen
-on the mosaic first. The crate debayers 8 and 16-bit mosaics with bilinear
-interpolation.
+on the mosaic first. The crate debayers mosaics of every sample type, integer
+or float, with bilinear interpolation.
 
 ## Debayer an image
 
@@ -105,9 +105,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut img = Image::open("osc_light.fits")?;
     let pattern = bayer_pattern(&img).ok_or("no BAYERPAT, or one this code doesn't handle")?;
     img.debayer(pattern)?;
-    // The pixels are RGB now, so the mosaic layout no longer describes them
-    img.remove_keyword("BAYERPAT");
     println!("{pattern:?}: {} channels, {:?}", img.channels(), img.kind());
+    println!("BAYERPAT after debayer: {:?}", img.get("BAYERPAT").as_str());
     img.save("osc_light_rgb.fits")?;
     Ok(())
 }
@@ -115,17 +114,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ```text
 Rggb: 3 channels, Rgb
+BAYERPAT after debayer: None
 ```
 
-`debayer` leaves the header alone, so remove `BAYERPAT` yourself before you
-save. A program that opens the RGB file and still finds the keyword may try
-to debayer it a second time.
+`debayer` removes `BAYERPAT`, `XBAYROFF` and `YBAYROFF`, because they describe
+the mosaic and the pixels are RGB now. A program that opened the RGB file and
+still found them might try to debayer it a second time.
 
 Some capture programs also write `ROWORDER = 'BOTTOM-UP'`, which means the
 rows are stored bottom row first, or `XBAYROFF` and `YBAYROFF`, which shift
 the pattern by a pixel. Either one changes which pattern describes the data
-as stored. `debayer` reads none of them, so adjust the pattern before you pass
-it in: with the rows flipped, `RGGB` becomes `GBRG`.
+as stored. `debayer` doesn't apply any of them, so adjust the pattern before
+you pass it in: with the rows flipped, `RGGB` becomes `GBRG`.
 
 ## Debayer SER frames
 
@@ -182,7 +182,8 @@ frame 2: 307200 mosaic samples -> 921600 RGB samples
 
 `debayer_bilinear_u8` does the same for 8-bit frames, which `frame.data` from
 `iter_frames` gives you directly. Both functions return the RGB samples
-interleaved and check that the slice holds exactly `width × height` samples.
+interleaved, and return an error unless the slice holds exactly `width ×
+height` samples and the mosaic is at least 2 x 2.
 `from_color_id` returns `None` for the CMY patterns SER also defines, since
 the crate debayers RGB filters only. [SER Video Files](./ser.md) covers
 reading captures.
@@ -193,9 +194,12 @@ At each pixel, the color the filter recorded is kept, and each missing color
 is the mean of the nearest pixels that recorded it. A red site takes green
 from its four horizontal and vertical neighbors and blue from its four
 diagonal ones. A green site takes red and blue from its two neighbors on the
-row or column where those colors sit. At the edges of the frame, a missing
-neighbor uses the nearest pixel inside the frame. Means are rounded down to
-the sample type.
+row or column where those colors sit. At the edges of the frame, the mosaic
+is mirrored about its edge pixels: the missing neighbor at x = -1 is the pixel
+at x = 1, which recorded the same color as the one at x = -1 would have.
+Integer means are rounded down, toward negative infinity for signed types.
+Float means are rounded to the sample type, and `f32` means are taken in
+`f64` first.
 
 Bilinear interpolation is fast, and with the `parallel` feature, on by
 default, it debayers rows on all cores. Its weakness is fine detail: it
@@ -206,14 +210,14 @@ frames, where the fringes average out, bilinear is the usual choice.
 
 ## Limits
 
-- `Image::debayer` works on `U8` and `U16` mono images. It returns `Ok` and
-  leaves other images unchanged, including float images and images that
-  already have more than one channel. Check `img.channels()` afterwards if
-  your input can be either.
+- `Image::debayer` works on mono images of every `PixelData` variant, with
+  dimensions `[width, height]` or `[width, height, 1]`. An image with more
+  than one channel, other axes, or fewer than 2 pixels on a side is an
+  `ImageError::InvalidDimensions` error, and the image is left unchanged.
 - The four RGB patterns are supported. CMY sensors and X-Trans sensors, which
   use a 6 x 6 tile, aren't.
 - `Image::debayer` doesn't read `BAYERPAT`, `ROWORDER`, `XBAYROFF` or
-  `YBAYROFF`, and doesn't remove `BAYERPAT` from the header.
+  `YBAYROFF`. It removes `BAYERPAT`, `XBAYROFF` and `YBAYROFF`.
 
 ## Where next
 

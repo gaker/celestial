@@ -56,6 +56,28 @@ compressed image reports `CompressedImage`. `Image::open` returned the first
 HDU with pixels, the `SCI` image. The empty primary HDU has no pixels, so it
 was skipped.
 
+`get_image_info` and `read_hdu_with_data` reach the images after the first.
+For a compressed HDU they read `ZNAXISn` and `ZBITPIX`, and
+`read_hdu_with_data` decompresses the tiles:
+
+```rust,ignore
+use celestial_images::fits::io::reader::FitsFile;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut fits = FitsFile::open("mef.fits.fz")?;
+    let (dimensions, bitpix) = fits.get_image_info(2)?;
+    println!("FLT: {dimensions:?} {bitpix:?}");
+    let (_, flat) = fits.read_hdu_with_data::<f32>(2)?;
+    println!("{} samples, first {:?}", flat.len(), &flat[..3]);
+    Ok(())
+}
+```
+
+```text
+FLT: [23, 17] F32
+391 samples, first [NaN, 937.50757, 1024.8617]
+```
+
 `validate_hdu_checksum` recomputes the `DATASUM` and `CHECKSUM` cards of one
 HDU. Each field of the result is `None` when the header has no such card,
 `Some(true)` when it matches and `Some(false)` when it doesn't. A changed data
@@ -122,8 +144,9 @@ Image has: U16([0, 1000, 32768, 65535])
 ```
 
 `read_hdu_with_data::<T>` returns the values as stored, with no scaling. The
-type parameter must match `BITPIX`: `u8` for 8, `i16` for 16, `i32` for 32,
-`i64` for 64, `f32` for -32 and `f64` for -64. It's the right tool when you
+type parameter must match `BITPIX`, or `ZBITPIX` for a compressed image: `u8`
+for 8, `i16` for 16, `i32` for 32, `i64` for 64, `f32` for -32 and `f64` for
+-64. A type that doesn't match is an error. It's the right tool when you
 want to see exactly what's in the file. `Image::open` applies the scaling and
 picks the `PixelData` variant from `BITPIX`, `BZERO` and `BSCALE`:
 
@@ -217,17 +240,16 @@ its groups.
 | Several image HDUs in one file       | yes  | no                       |
 | ASCII and binary tables              | yes  | no                       |
 | Random groups                        | yes  | no                       |
-| `CHECKSUM` and `DATASUM`             | yes  | `AstroImage::write_fits` |
+| `CHECKSUM` and `DATASUM`             | yes  | yes                      |
 | `CONTINUE` long strings, `HIERARCH`  | yes  | yes                      |
 | Tile compression: Rice, GZIP 1 and 2 | yes  | yes                      |
 | Tile compression: HCOMPRESS, PLIO    | no   | no                       |
 
 The writers produce one image per file: a primary HDU, or an empty primary HDU
 followed by one compressed image. `Image::open` returns only the first image
-HDU, and the crate has no public call that decompresses a later compressed HDU.
-In a file such as `mef.fits.fz`, you can read the `FLT` image's header but not
-its pixels. [Tile Compression](./fits-compression.md) covers what each codec
-supports.
+HDU. `FitsFile::read_hdu_with_data` reads any image HDU, compressed or not, as
+stored values without `BZERO` or `BSCALE` applied. [Tile
+Compression](./fits-compression.md) covers what each codec supports.
 
 ## Where next
 

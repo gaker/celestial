@@ -217,6 +217,8 @@ F64([0.0, 0.01, 0.04, 1.0])
 - `normalize` scales by the image's own minimum and maximum, so the faintest
   pixel becomes 0 and the brightest 1. That's useful for a quick look, but one
   hot pixel sets the maximum, and two frames scaled this way can't be compared.
+  NaN and infinite samples don't count toward the minimum and maximum, and
+  keep their value.
 
 `normalize` replaces the pixels: integer images become `F64`, and float images
 keep their type. For a display stretch that ignores hot pixels, see

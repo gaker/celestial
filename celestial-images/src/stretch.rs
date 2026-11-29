@@ -72,11 +72,13 @@ impl StfParams {
     }
 }
 
-// The result's samples are no longer the stored values, so a BLANK card
-// would mark the wrong pixels.
+// The result keeps the source's keywords and XISF properties. Its samples
+// are no longer the stored values, so a BLANK card would mark the wrong
+// pixels.
 fn with_pixels(source: &Image, pixels: PixelData) -> Image {
     let mut img = Image::new(pixels, source.dimensions.clone());
     img.keywords = source.keywords.clone();
+    img.xisf_properties = source.xisf_properties.clone();
     img.remove_keyword("BLANK");
     img
 }
@@ -101,7 +103,9 @@ fn for_each_channel<T: Copy>(
     mut f: impl FnMut(&mut [T]) -> Result<()>,
 ) -> Result<()> {
     if data.is_empty() {
-        return Err(ImageError::UnsupportedFormat);
+        return Err(ImageError::InvalidDimensions(
+            "the image has no samples to stretch".to_string(),
+        ));
     }
     if channels == 0 || !data.len().is_multiple_of(channels) {
         return Err(ImageError::InvalidDimensions(format!(
@@ -279,6 +283,7 @@ fn mad_normalize(channel: &mut [f32]) -> Result<()> {
 mod tests {
     use super::*;
     use crate::fits::header::keywords::Keyword;
+    use crate::xisf::header::property::XisfProperty;
 
     #[test]
     fn background_centered_near_zero() {
@@ -705,6 +710,21 @@ mod tests {
     }
 
     #[test]
+    fn stretched_images_keep_the_xisf_properties() {
+        let data: Vec<f64> = (0..100).map(|i| f64::from(i) / 100.0).collect();
+        let mut img = Image::new(PixelData::F64(data), vec![10, 10]);
+        let properties = vec![
+            XisfProperty::string("Observation:Object:Name", "M31"),
+            XisfProperty::f64_vector("Instrument:Filter:Bands", vec![400.0, 500.0]),
+        ];
+        img.xisf_properties = properties.clone();
+        let stretched = img.stf(&StfParams::default()).unwrap();
+        assert_eq!(stretched.xisf_properties, properties);
+        assert_eq!(img.mad_normalized().unwrap().xisf_properties, properties);
+        assert_eq!(img.to_u8().unwrap().xisf_properties, properties);
+    }
+
+    #[test]
     fn trait_mad_normalized_mono() {
         let data: Vec<u16> = (0..100).map(|i| i * 100).collect();
         let img = Image::new(PixelData::U16(data), vec![10, 10]);
@@ -744,7 +764,16 @@ mod tests {
     #[test]
     fn trait_stf_empty_returns_error() {
         let img = Image::new(PixelData::F64(vec![]), vec![0, 0]);
-        assert!(img.stf(&StfParams::default()).is_err());
+        let result = img.stf(&StfParams::default());
+        assert!(
+            matches!(result, Err(ImageError::InvalidDimensions(_))),
+            "{result:?}"
+        );
+        let result = img.mad_normalized();
+        assert!(
+            matches!(result, Err(ImageError::InvalidDimensions(_))),
+            "{result:?}"
+        );
     }
 
     fn doubled(channel: &mut [f64]) -> Result<()> {

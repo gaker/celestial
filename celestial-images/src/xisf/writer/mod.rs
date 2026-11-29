@@ -152,6 +152,9 @@ impl<W: Write + Seek> XisfWriter<W> {
                     .to_string(),
             ));
         }
+        for property in &self.properties {
+            property.value.check_writable()?;
+        }
         let created = self.creation_time.unwrap_or_else(SystemTime::now);
         let created = metadata::time_point(created)?;
         self.property_blocks = layout::build_property_blocks(&self.properties);
@@ -240,7 +243,7 @@ mod tests {
     use super::*;
     use crate::fits::header::keywords::{Keyword, KeywordValue};
     use crate::xisf::errors::XisfError;
-    use crate::xisf::header::property::XisfProperty;
+    use crate::xisf::header::property::{XisfProperty, XisfPropertyValue};
     use crate::xisf::header::sample_format::SampleFormat;
     use crate::xisf::reader::XisfFile;
     use celestial_time::scales::utc::UTC;
@@ -549,7 +552,10 @@ mod tests {
         // The property block is written first, right after the header.
         bytes[header_end as usize] ^= 1;
         let mut reader = XisfFile::new(Cursor::new(bytes)).unwrap();
-        assert_eq!(reader.properties(0).unwrap(), []);
+        assert!(matches!(
+            reader.properties(0),
+            Err(XisfError::ChecksumMismatch { .. })
+        ));
     }
 
     #[test]
@@ -679,6 +685,77 @@ mod tests {
             XisfWriter::new(Cursor::new(Vec::new())).sha1_checksums(true),
             "    <Property id=\"XISF:ChecksumAlgorithms\" type=\"String\">sha-1</Property>\n",
         );
+    }
+
+    fn written(properties: Vec<XisfProperty>) -> Result<Vec<XisfProperty>> {
+        let mut w = XisfWriter::new(Cursor::new(Vec::new()));
+        w.add_image::<u8>(&[0u8; 4], 2, 2, 1)?;
+        w.add_properties(properties);
+        let bytes = w.write_to_vec()?;
+        XisfFile::new(Cursor::new(bytes))?.properties(0)
+    }
+
+    #[test]
+    fn properties_of_other_types_are_written_back() {
+        let other = |type_name: &str, value: &str| XisfPropertyValue::Other {
+            type_name: type_name.to_string(),
+            value: value.to_string(),
+        };
+        let array = |type_name: &str, dimensions: Vec<usize>, data: Vec<u8>| {
+            XisfPropertyValue::OtherArray {
+                type_name: type_name.to_string(),
+                dimensions,
+                data,
+            }
+        };
+        let properties = vec![
+            XisfProperty::new("a", other("UInt16", "3")),
+            XisfProperty::new("t", other("TimePoint", "2026-03-20T03:15:00Z")),
+            XisfProperty::new("c", other("Complex64", "(1.5,-2)")),
+            XisfProperty::new(
+                "i",
+                array("I32Vector", vec![2], vec![1, 0, 0, 0, 254, 255, 255, 255]),
+            ),
+            XisfProperty::new("m", array("UI8Matrix", vec![2, 3], vec![1, 2, 3, 4, 5, 6])),
+        ];
+        assert_eq!(written(properties.clone()).unwrap(), properties);
+    }
+
+    #[test]
+    fn property_values_xisf_cannot_express_are_refused() {
+        let refused = [
+            XisfPropertyValue::Other {
+                type_name: "Quaternion".to_string(),
+                value: "1".to_string(),
+            },
+            XisfPropertyValue::OtherArray {
+                type_name: "Q8Vector".to_string(),
+                dimensions: vec![1],
+                data: vec![0],
+            },
+            XisfPropertyValue::OtherArray {
+                type_name: "I16Vector".to_string(),
+                dimensions: vec![1, 1],
+                data: vec![0, 0],
+            },
+            XisfPropertyValue::OtherArray {
+                type_name: "I16Matrix".to_string(),
+                dimensions: vec![1, 2],
+                data: vec![0, 0],
+            },
+            XisfPropertyValue::F64Matrix {
+                rows: 2,
+                cols: 2,
+                data: vec![1.0],
+            },
+        ];
+        for value in refused {
+            let result = written(vec![XisfProperty::new("p", value.clone())]);
+            assert!(
+                matches!(result, Err(XisfError::InvalidFormat(_))),
+                "{value:?}: {result:?}"
+            );
+        }
     }
 
     #[test]
