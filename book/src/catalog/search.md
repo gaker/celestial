@@ -123,13 +123,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ```text
 Hipparcos, Gaia DR3 66714384142368256: mag 2.85, pm +19.3, -43.7 mas/yr, parallax 8.09 mas
-HIP 17608: mag 4.15, pm +21.1, -43.7 mas/yr, parallax 8.58 mas
 Gaia DR3 65205373152172032: mag 4.17, pm +13.1, -48.4 mas/yr, parallax 7.07 mas, RUWE > 1.4
 Gaia DR3 65283232316451328: mag 3.86, pm +19.5, -45.5 mas/yr, parallax 7.67 mas, RUWE > 1.4
 Gaia DR3 65271996684817280: mag 3.70, pm +20.5, -46.1 mas/yr, parallax 8.35 mas, RUWE > 1.4
 Gaia DR3 66526127137440128: mag 3.62, pm +19.1, -46.2 mas/yr, parallax 8.12 mas, RUWE > 1.4
 Gaia DR3 65296907494549120: mag 4.26, pm +16.3, -47.2 mas/yr, parallax 9.54 mas, RUWE > 1.4
-HIP 17531: mag 4.27, pm +21.2, -40.6 mas/yr, parallax 7.97 mas
 ```
 
 Raising the limit to 4.5 brings in Merope and Taygeta, and shows three
@@ -139,13 +137,12 @@ things about the records:
   record has the Gaia ID of its cross-match when there is one, and its HIP
   number negated when there isn't. Alcyone, the first line, is a Hipparcos
   record because Gaia has no proper motion or parallax for it.
-- **Bright stars can appear twice.** `HIP 17608` and `Gaia DR3
-  65205373152172032` are both Merope, 0.07″ apart, and `HIP 17531` and the
-  record above it are both Taygeta. Gaia's Hipparcos cross-match table has
-  no entry for either star, so nothing tied the two records together when
-  the file was built. If you need one record per star, drop a
-  negative-ID record that has a Gaia record within a couple of arcseconds
-  and about the same magnitude.
+- **Stars without a cross-match.** Gaia's Hipparcos cross-match table has
+  no entry for Merope, `Gaia DR3 65205373152172032`, or Taygeta, `Gaia DR3
+  65296907494549120`. `forge merge` paired each Hipparcos record with the
+  Gaia record 0.07″ or 0.13″ from it, and kept the Gaia record because
+  each has a 5- or 6-parameter solution. A negative-ID record is a Hipparcos star
+  that nothing paired, or one whose Gaia record has no proper motion.
 - **Gaia's bright stars are often flagged.** All five Gaia records here
   have RUWE above 1.4, which says Gaia's astrometric solution for them
   fits poorly. Check the flag before you use a bright Gaia star as a

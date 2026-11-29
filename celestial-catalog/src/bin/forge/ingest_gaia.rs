@@ -2,6 +2,7 @@
 
 use crate::cli::{Cli, IngestGaiaArgs};
 use crate::gaia::{GaiaParser, RowCounts};
+use crate::gaia_coverage::{self, SOURCE_FILES};
 use crate::gaia_parts::{concatenate, part_exists, part_path, write_part};
 use anyhow::Context;
 use flate2::read::GzDecoder;
@@ -19,6 +20,7 @@ pub(crate) fn run(args: &IngestGaiaArgs, cli: &Cli) -> anyhow::Result<()> {
     if files.is_empty() {
         anyhow::bail!("No .csv.gz files found in {:?}", args.path);
     }
+    check_sky_coverage(&files, args)?;
     print_plan(args, files.len());
     let pending: Vec<PathBuf> = files
         .iter()
@@ -52,7 +54,29 @@ fn finish(args: &IngestGaiaArgs, failed: usize) -> anyhow::Result<()> {
              a part file are skipped"
         );
     }
-    concatenate(&args.output, args.mag_limit)
+    concatenate(&args.output, args.mag_limit, args.allow_partial_sky)
+}
+
+// Runs before any file is read, so a missing file stops the run at once. With --no-concat
+// the run writes only part files, and the run that joins them checks the part files.
+fn check_sky_coverage(files: &[PathBuf], args: &IngestGaiaArgs) -> anyhow::Result<()> {
+    let problems = gaia_coverage::find_path_problems(files, SOURCE_FILES);
+    if problems.is_empty() {
+        return Ok(());
+    }
+    let what = format!("The .csv.gz files in {:?}", args.path);
+    let text = gaia_coverage::describe(&problems, &what);
+    if args.allow_partial_sky {
+        eprintln!("Warning: {text}\nContinuing because of --allow-partial-sky.");
+    } else if args.no_concat {
+        eprintln!("Warning: {text}\nContinuing because of --no-concat.");
+    } else {
+        anyhow::bail!(
+            "{text}\nAdd or remove files until they cover the sky once, then rerun. To build \
+             a catalog of part of the sky, pass --allow-partial-sky."
+        );
+    }
+    Ok(())
 }
 
 // A failed_files.log left by an earlier run lists files that have since succeeded.
@@ -235,12 +259,23 @@ pub(crate) mod tests {
         encoder.finish().unwrap();
     }
 
+    // The inputs of most tests cover a patch of the sky, so this passes --allow-partial-sky.
     pub(crate) fn ingest(input: &Path, output: &Path, no_concat: bool) -> anyhow::Result<()> {
+        ingest_with(input, output, no_concat, true)
+    }
+
+    fn ingest_with(
+        input: &Path,
+        output: &Path,
+        no_concat: bool,
+        allow_partial_sky: bool,
+    ) -> anyhow::Result<()> {
         let args = || IngestGaiaArgs {
             path: input.to_path_buf(),
             mag_limit: 18.5,
             output: output.to_path_buf(),
             no_concat,
+            allow_partial_sky,
             threads: 2,
         };
         let cli = Cli {
@@ -293,6 +328,91 @@ pub(crate) mod tests {
         ingest(&input, &output, true).unwrap();
         assert!(!output.join("gaia_ingest.bin").exists());
         assert!(output.join("gaia_part_000000-000001.bin").exists());
+    }
+
+    // The four DR3 files that were missing from a real download: 467168-467184,
+    // 467185-467207, 467355-467377 and 467378-467400. The rest of the sky is in three files.
+    fn write_sky_without_the_four_files(input: &Path) {
+        fs::create_dir(input).unwrap();
+        let rows = csv(&[row("1", "10.0", "20.0", "12.0", 31)]);
+        for range in ["000000-467167", "467208-467354", "467401-786431"] {
+            write_gz(&input.join(format!("GaiaSource_{range}.csv.gz")), &rows);
+        }
+    }
+
+    #[test]
+    fn test_missing_files_fail_the_run_before_any_file_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let (input, output) = (dir.path().join("in"), dir.path().join("out"));
+        write_sky_without_the_four_files(&input);
+        let err = format!(
+            "{:#}",
+            ingest_with(&input, &output, false, false).unwrap_err()
+        );
+        assert!(err.contains("pixels 467168-467207 have no file"), "{err}");
+        assert!(err.contains("pixels 467355-467400 have no file"), "{err}");
+        assert!(err.contains("--allow-partial-sky"), "{err}");
+        let written: Vec<_> = fs::read_dir(&output).unwrap().collect();
+        assert!(written.is_empty(), "{written:?}");
+    }
+
+    #[test]
+    fn test_overlapping_files_fail_the_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let (input, output) = (dir.path().join("in"), dir.path().join("out"));
+        fs::create_dir(&input).unwrap();
+        let rows = csv(&[row("1", "10.0", "20.0", "12.0", 31)]);
+        for range in ["000000-500000", "400000-786431"] {
+            write_gz(&input.join(format!("GaiaSource_{range}.csv.gz")), &rows);
+        }
+        let err = format!(
+            "{:#}",
+            ingest_with(&input, &output, false, false).unwrap_err()
+        );
+        let expected = "GaiaSource_400000-786431.csv.gz overlaps \
+                        GaiaSource_000000-500000.csv.gz in pixels 400000-500000";
+        assert!(err.contains(expected), "{err}");
+        assert!(!output.join("gaia_ingest.bin").exists());
+    }
+
+    #[test]
+    fn test_files_that_tile_the_sky_are_ingested() {
+        let dir = tempfile::tempdir().unwrap();
+        let (input, output) = (dir.path().join("in"), dir.path().join("out"));
+        fs::create_dir(&input).unwrap();
+        let rows = csv(&[row("1", "10.0", "20.0", "12.0", 31)]);
+        for range in ["000000-467167", "467168-786431"] {
+            write_gz(&input.join(format!("GaiaSource_{range}.csv.gz")), &rows);
+        }
+        ingest_with(&input, &output, false, false).unwrap();
+        let (header, _) = intermediate::open(&output, Kind::Gaia).unwrap();
+        assert_eq!(header.records, 2);
+    }
+
+    #[test]
+    fn test_allow_partial_sky_builds_from_files_with_gaps() {
+        let dir = tempfile::tempdir().unwrap();
+        let (input, output) = (dir.path().join("in"), dir.path().join("out"));
+        write_sky_without_the_four_files(&input);
+        ingest_with(&input, &output, false, true).unwrap();
+        let (header, _) = intermediate::open(&output, Kind::Gaia).unwrap();
+        assert_eq!(header.records, 3);
+    }
+
+    // With --no-concat the run writes part files only. The run that joins them checks the
+    // part files, and with the four files still missing it fails.
+    #[test]
+    fn test_no_concat_writes_parts_and_the_joining_run_checks_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let (input, output) = (dir.path().join("in"), dir.path().join("out"));
+        write_sky_without_the_four_files(&input);
+        ingest_with(&input, &output, true, false).unwrap();
+        assert!(output.join("gaia_part_467401-786431.bin").exists());
+        let err = concatenate(&output, 18.5, false).unwrap_err();
+        let err = format!("{err:#}");
+        assert!(err.contains("The part files in"), "{err}");
+        assert!(err.contains("pixels 467168-467207 have no file"), "{err}");
+        assert!(!output.join("gaia_ingest.bin").exists());
     }
 
     #[test]

@@ -186,14 +186,20 @@ forge download-gaia --output /path/to/gaia/dir
 ```
 
 Optional flags: `--concurrency` (parallel downloads, default 4), `--retries`
-(default 3) and `--limit N` (download only the first N files). A rerun skips
+(default 3), `--limit N` (download only the first N files) and
+`--allow-partial-sky` (download even when ESA's listing leaves part of the
+sky uncovered). A rerun skips
 each file that `gaia_manifest.json` in `--output` records as downloaded with
-the same size and ETag, so you can stop and resume the download. Files
-fetched some other way have no manifest entry and are downloaded again.
+the same size and ETag, so you can stop and resume the download. A local
+file of the right size with no manifest entry, such as one fetched some other
+way, is hashed and skipped if its MD5 matches ESA's `_MD5SUM.txt`. A file
+that doesn't match is downloaded again.
 
-Before the next step, check that the directory holds all 3,386 files.
-`ingest-gaia` reads whatever `.csv.gz` files it finds, so a missing file
-leaves a hole in the sky in the finished catalog.
+Each file name gives the range of HEALPix level-8 pixels that the file
+holds: `GaiaSource_AAAAAA-BBBBBB.csv.gz` holds pixels AAAAAA to BBBBBB, and
+the 3,386 files cover pixels 0 to 786431 once each. Unless `--limit` is
+given, `download-gaia` checks that the listed files cover the sky, and
+stops if ESA's listing leaves a gap.
 
 ### Step 2: Ingest Gaia
 
@@ -208,6 +214,14 @@ forge ingest-gaia \
 flags: `--threads` (`-t`, default 0 for all cores) and `--no-concat`, which
 keeps the per-file `gaia_part_*.bin` files and skips writing
 `gaia_ingest.bin`.
+
+Before it reads any file, ingest checks that the file names cover the sky
+once, as in step 1. If a file is missing, it names the pixels that no file
+covers and stops, so a missing file can't leave a hole in the finished
+catalog. The join of the part files checks the part file names the same
+way. To build from part of the sky, such as a `--limit` download, pass
+`--allow-partial-sky`. With `--no-concat`, a gap is only a warning, and the
+run that joins the parts checks them.
 
 Ingest skips any input file whose `gaia_part_*.bin` file already exists in
 `--output`, so an interrupted run picks up where it stopped. A finished run
@@ -253,9 +267,13 @@ forge merge --workdir /path/to/workdir
 ```
 
 Merges the two ingested catalogs and removes the second copy of each star
-that the Gaia cross-match table links to a Hipparcos star. The table has no
-entry for some bright stars, so about 3,500 of them keep both a Hipparcos
-and a Gaia record. Writes `merged.bin`.
+in both. The Gaia cross-match table links most Hipparcos stars to their
+Gaia record. It has no entry for about 4,200 of the 23,270 stars at
+`--mag-limit 7.5`, and merge pairs each of those with the nearest Gaia
+record within 2″ whose G is at most 2.0 mag brighter or 1.0 mag fainter
+than the star's Hp. That pairs about 4,100 of them. Of each pair, merge
+keeps the Gaia record when it has a 5- or 6-parameter solution, and the
+Hipparcos record otherwise. Writes `merged.bin`.
 
 ### Step 5: Build the HEALPix index
 

@@ -7,6 +7,7 @@
 //! Proper motion can be propagated from the catalog epoch in the header to an
 //! arbitrary observation epoch before matching.
 
+use celestial_coords::errors::CoordResult;
 use celestial_coords::proper_motion::CatalogStar;
 use celestial_core::angle::Angle;
 use celestial_time::julian::JulianDate;
@@ -186,7 +187,7 @@ fn is_valid_place(ra_deg: f64, dec_deg: f64) -> bool {
 }
 
 /// Propagate a star's position from the catalog epoch `from` to `to`.
-fn apply_proper_motion(star: &StarRecord, from: &TT, to: &TT) -> CatalogResult<(f64, f64)> {
+fn apply_proper_motion(star: &StarRecord, from: &TT, to: &TT) -> CoordResult<(f64, f64)> {
     // The catalog carries no radial velocities.
     let catalog_star = CatalogStar {
         ra: Angle::from_degrees(star.ra),

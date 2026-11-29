@@ -6,40 +6,41 @@
 //!
 //! A Gaia source that more than one Hipparcos star cross-matches loses its Gaia record, and
 //! every one of those Hipparcos stars stays, under its negated HIP number.
+//!
+//! A Hipparcos star without a cross-match pairs with the nearest Gaia record within 2" whose
+//! magnitude fits; `position_match` gives the limits. The pair keeps one record by the same
+//! rule as a cross-matched pair.
 
 use crate::cli::{Cli, MergeArgs};
 use crate::intermediate::{self, Header, Kind, HEADER_SIZE};
-use celestial_catalog::query::catalog::{StarRecord, FLAG_5_OR_6_PARAM, FLAG_SOURCE_HIPPARCOS};
+use crate::merge_report::{print_samples, print_stats, MergeStats};
+use crate::position_match::{PositionMatcher, PositionMatches};
+use celestial_catalog::query::catalog::{StarRecord, FLAG_5_OR_6_PARAM};
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::Path;
 
-#[derive(Debug, Default, PartialEq, Eq)]
-struct MergeStats {
-    hipparcos_count: u64,
-    hipparcos_replaced: u64,
-    gaia_scanned: u64,
-    gaia_skipped: u64,
-    gaia_kept: u64,
-}
-
-// Source IDs of the Hipparcos records, the subset whose Gaia record replaces them, and the
-// Gaia sources that more than one Hipparcos star matches.
+// Source IDs of the Hipparcos records, the subset whose Gaia record replaces them, the Gaia
+// sources that more than one Hipparcos star matches, and the pairs found by position.
 struct CrossMatch {
     hipparcos_ids: HashSet<i64>,
     gaia_wins: HashSet<i64>,
     shared: HashSet<i64>,
+    position_replaced: HashSet<i64>,
+    position_dropped: HashSet<i64>,
 }
 
 impl CrossMatch {
     fn keeps_hipparcos(&self, star: &StarRecord) -> bool {
-        !self.gaia_wins.contains(&star.source_id)
+        let id = &star.source_id;
+        !self.gaia_wins.contains(id) && !self.position_replaced.contains(id)
     }
 
     fn keeps_gaia(&self, star: &StarRecord) -> bool {
         let id = &star.source_id;
         !self.shared.contains(id)
+            && !self.position_dropped.contains(id)
             && (!self.hipparcos_ids.contains(id) || self.gaia_wins.contains(id))
     }
 }
@@ -47,15 +48,11 @@ impl CrossMatch {
 pub(crate) fn run(args: &MergeArgs, cli: &Cli) -> anyhow::Result<()> {
     validate_paths(args)?;
     print_plan(args, cli);
-    let (hip_header, hipparcos_ids) = load_hipparcos_source_ids(&args.workdir)?;
+    let (hip_header, hipparcos_ids, matcher) = load_hipparcos(&args.workdir)?;
     let shared = load_shared_matches(&args.workdir, &hip_header, &hipparcos_ids)?;
-    let gaia_wins = find_gaia_wins(&args.workdir, &hipparcos_ids)?;
-    let crossmatch = CrossMatch {
-        hipparcos_ids,
-        gaia_wins,
-        shared,
-    };
-    let stats = merge_catalogs(&args.workdir, &crossmatch)?;
+    let (crossmatch, position) = find_matches(&args.workdir, hipparcos_ids, shared, matcher)?;
+    let mut stats = merge_catalogs(&args.workdir, &crossmatch)?;
+    stats.position = position;
     print_stats(&stats, crossmatch.shared.len());
     print_samples(&args.workdir)?;
     Ok(())
@@ -87,16 +84,24 @@ fn print_plan(args: &MergeArgs, cli: &Cli) {
     println!();
 }
 
-fn load_hipparcos_source_ids(dir: &Path) -> anyhow::Result<(Header, HashSet<i64>)> {
+// Returns the header, the source IDs of every Hipparcos record, and a matcher holding the
+// records without a cross-match.
+fn load_hipparcos(dir: &Path) -> anyhow::Result<(Header, HashSet<i64>, PositionMatcher)> {
     let (header, mut reader) = intermediate::open(dir, Kind::Hipparcos)?;
-    println!("Loading {} Hipparcos source IDs...", header.records);
+    println!("Loading {} Hipparcos records...", header.records);
     // open checked the count against the file length, so the capacity is bounded by the file.
-    let mut ids = HashSet::with_capacity(usize::try_from(header.records)?);
+    let mut records = Vec::with_capacity(usize::try_from(header.records)?);
     for _ in 0..header.records {
-        ids.insert(intermediate::read_record(&mut reader)?.source_id);
+        records.push(intermediate::read_record(&mut reader)?);
     }
-    println!("Loaded {} Hipparcos source IDs", ids.len());
-    Ok((header, ids))
+    let ids: HashSet<i64> = records.iter().map(|r| r.source_id).collect();
+    let matcher = PositionMatcher::new(records);
+    println!(
+        "Loaded {} Hipparcos source IDs, {} without a cross-match",
+        ids.len(),
+        matcher.unlinked_count()
+    );
+    Ok((header, ids, matcher))
 }
 
 // The shared-matches file must come from the same ingest-hipparcos run as the Hipparcos
@@ -132,21 +137,39 @@ fn load_shared_matches(
 }
 
 // The Hipparcos records come first in merged.bin, so the Gaia file is read once here to find
-// which of them a Gaia record replaces.
-fn find_gaia_wins(dir: &Path, hipparcos_ids: &HashSet<i64>) -> anyhow::Result<HashSet<i64>> {
+// which of them a Gaia record replaces. A Gaia record that a Hipparcos star cross-matches, or
+// that more than one shares, is not offered to the position match.
+fn find_matches(
+    dir: &Path,
+    hipparcos_ids: HashSet<i64>,
+    shared: HashSet<i64>,
+    mut matcher: PositionMatcher,
+) -> anyhow::Result<(CrossMatch, PositionMatches)> {
     let (header, mut reader) = intermediate::open(dir, Kind::Gaia)?;
     println!(
-        "Scanning {} Gaia records for cross-matches...",
+        "Scanning {} Gaia records for cross-matches and position matches...",
         header.records
     );
-    let mut wins = HashSet::new();
+    let mut gaia_wins = HashSet::new();
     for _ in 0..header.records {
         let star = intermediate::read_record(&mut reader)?;
-        if star.flags & FLAG_5_OR_6_PARAM != 0 && hipparcos_ids.contains(&star.source_id) {
-            wins.insert(star.source_id);
+        if hipparcos_ids.contains(&star.source_id) {
+            if star.flags & FLAG_5_OR_6_PARAM != 0 {
+                gaia_wins.insert(star.source_id);
+            }
+        } else if matcher.may_match(&star) && !shared.contains(&star.source_id) {
+            matcher.offer(&star);
         }
     }
-    Ok(wins)
+    let position = matcher.finish();
+    let crossmatch = CrossMatch {
+        hipparcos_ids,
+        gaia_wins,
+        shared,
+        position_replaced: position.hipparcos_replaced.iter().copied().collect(),
+        position_dropped: position.gaia_dropped.iter().copied().collect(),
+    };
+    Ok((crossmatch, position))
 }
 
 // The merged file holds stars down to the fainter of the two limits, so its mag_limit is the
@@ -212,6 +235,7 @@ fn write_merged(
         gaia_scanned: gaia_header.records,
         gaia_skipped: gaia_header.records - gaia_kept,
         gaia_kept,
+        position: PositionMatches::default(),
     })
 }
 
@@ -233,72 +257,12 @@ fn copy_kept<R: Read, W: Write>(
     Ok(kept)
 }
 
-fn print_stats(stats: &MergeStats, shared_sources: usize) {
-    let hipparcos_kept = stats.hipparcos_count - stats.hipparcos_replaced;
-    println!();
-    println!("=== Merge Statistics ===");
-    println!("Hipparcos stars loaded: {}", stats.hipparcos_count);
-    println!(
-        "Hipparcos stars replaced by a 5- or 6-parameter Gaia record: {}",
-        stats.hipparcos_replaced
-    );
-    println!(
-        "Gaia sources matched by more than one Hipparcos star (Gaia record dropped): {}",
-        shared_sources
-    );
-    println!("Gaia stars scanned: {}", stats.gaia_scanned);
-    println!("Gaia stars skipped (duplicates): {}", stats.gaia_skipped);
-    println!("Gaia stars kept: {}", stats.gaia_kept);
-    println!("Total merged: {}", hipparcos_kept + stats.gaia_kept);
-}
-
-fn print_samples(dir: &Path) -> anyhow::Result<()> {
-    let (header, mut reader) = intermediate::open(dir, Kind::Merged)?;
-    println!();
-    println!("=== Validation (sample records) ===");
-    println!("Total stars in merged catalog: {}", header.records);
-    println!(
-        "Epoch: J{}, magnitude limit: {:.2}",
-        header.epoch, header.mag_limit
-    );
-    println!();
-    println!("Hipparcos-flagged records:");
-    print_matching(&mut reader, header.records.min(10_000), true)?;
-    let (_, mut reader) = intermediate::open(dir, Kind::Merged)?;
-    println!();
-    println!("Gaia records (no Hipparcos flag):");
-    print_matching(&mut reader, header.records.min(100_000), false)
-}
-
-// Prints the first three of `limit` records whose Hipparcos flag equals `hipparcos`.
-fn print_matching(reader: &mut BufReader<File>, limit: u64, hipparcos: bool) -> anyhow::Result<()> {
-    let mut found = 0;
-    for index in 0..limit {
-        let record = intermediate::read_record(reader)?;
-        if (record.flags & FLAG_SOURCE_HIPPARCOS != 0) == hipparcos {
-            print_record(index, &record);
-            found += 1;
-            if found >= 3 {
-                break;
-            }
-        }
-    }
-    Ok(())
-}
-
-fn print_record(index: u64, record: &StarRecord) {
-    println!(
-        "  [{}] source_id={}, RA={:.6}, Dec={:.6}, mag={:.2}, flags=0x{:04x}",
-        index, record.source_id, record.ra, record.dec, record.mag, record.flags
-    );
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
     use crate::cli::Commands;
     use crate::intermediate::tests::{header, star, write_file, write_hipparcos};
-    use celestial_catalog::query::catalog::FLAG_NO_5PARAM;
+    use celestial_catalog::query::catalog::{FLAG_NO_5PARAM, FLAG_SOURCE_HIPPARCOS};
 
     fn cli() -> Cli {
         Cli {
@@ -459,6 +423,127 @@ pub(crate) mod tests {
         fs::create_dir_all(dir.path().join("merged.bin").join("x")).unwrap();
         assert!(merge(dir.path()).is_err());
         assert!(!dir.path().join("merged.bin.tmp").exists());
+    }
+
+    fn merged_records(dir: &Path) -> Vec<(i64, f32, u16)> {
+        let (header, mut reader) = intermediate::open(dir, Kind::Merged).unwrap();
+        (0..header.records)
+            .map(|_| intermediate::read_record(&mut reader).unwrap())
+            .map(|s| (s.source_id, s.mag, s.flags))
+            .collect()
+    }
+
+    const ARCSEC: f64 = 1.0 / 3600.0;
+
+    // Merope (HIP 17608) and Taygeta (HIP 17531) have no entry in the cross-match table. Each
+    // has a Gaia DR3 record within 0.2" and 0.05 mag of its Hipparcos place: Merope's with a
+    // 5-parameter solution and, here, Taygeta's with a 2-parameter one.
+    #[test]
+    fn test_unlinked_hipparcos_star_pairs_with_the_gaia_record_at_its_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let hip_flag = FLAG_SOURCE_HIPPARCOS;
+        let hip = [
+            star(-17608, 56.58, 23.95, 4.15, hip_flag),
+            star(-17531, 56.30, 24.47, 4.27, hip_flag),
+        ];
+        let gaia = [
+            star(
+                65205373152172032,
+                56.58,
+                23.95 + 0.07 * ARCSEC,
+                4.17,
+                FLAG_5_OR_6_PARAM,
+            ),
+            star(
+                65296907494549120,
+                56.30,
+                24.47 - 0.13 * ARCSEC,
+                4.26,
+                FLAG_NO_5PARAM,
+            ),
+            star(300, 56.30, 24.47 + 60.0 * ARCSEC, 4.3, FLAG_5_OR_6_PARAM),
+        ];
+        write_inputs(dir.path(), &hip, &gaia);
+        merge(dir.path()).unwrap();
+        let expected = [
+            (-17531, 4.27, hip_flag),
+            (65205373152172032, 4.17, FLAG_5_OR_6_PARAM),
+            (300, 4.3, FLAG_5_OR_6_PARAM),
+        ];
+        assert_eq!(merged_records(dir.path()), expected);
+    }
+
+    // Each Hipparcos star has one Gaia record nearby: -1 at 1.99" and -2 at 2.01"; -3 and -4
+    // with Hp - G just inside the window of -1.0 to +2.0, and -5 and -6 just outside it.
+    #[test]
+    fn test_position_match_needs_2_arcsec_and_hp_minus_g_from_minus_1_to_plus_2() {
+        let dir = tempfile::tempdir().unwrap();
+        let hip_flag = FLAG_SOURCE_HIPPARCOS;
+        let full = FLAG_5_OR_6_PARAM;
+        let hip: Vec<StarRecord> = (1..=6)
+            .map(|n| star(-n, 10.0 * n as f64, 30.0, 6.0, hip_flag))
+            .collect();
+        let gaia = [
+            star(1, 10.0, 30.0 + 1.99 * ARCSEC, 6.0, full),
+            star(2, 20.0, 30.0 + 2.01 * ARCSEC, 6.0, full),
+            star(3, 30.0, 30.0, 6.99, full),
+            star(4, 40.0, 30.0, 4.01, full),
+            star(5, 50.0, 30.0, 7.01, full),
+            star(6, 60.0, 30.0, 3.99, full),
+        ];
+        write_inputs(dir.path(), &hip, &gaia);
+        merge(dir.path()).unwrap();
+        let ids: Vec<i64> = merged_records(dir.path()).iter().map(|r| r.0).collect();
+        assert_eq!(ids, [-2, -5, -6, 1, 2, 3, 4, 5, 6]);
+    }
+
+    // Gaia resolves the pair that Hipparcos measured as one star. The nearer component
+    // replaces the Hipparcos record, as the cross-match table's best neighbour would.
+    #[test]
+    fn test_nearest_of_two_qualifying_gaia_records_is_the_match() {
+        let dir = tempfile::tempdir().unwrap();
+        let hip = [star(-1, 10.0, 30.0, 6.0, FLAG_SOURCE_HIPPARCOS)];
+        let gaia = [
+            star(11, 10.0, 30.0 + 1.2 * ARCSEC, 6.5, FLAG_5_OR_6_PARAM),
+            star(12, 10.0, 30.0 - 0.3 * ARCSEC, 6.6, FLAG_5_OR_6_PARAM),
+        ];
+        write_inputs(dir.path(), &hip, &gaia);
+        merge(dir.path()).unwrap();
+        let ids: Vec<i64> = merged_records(dir.path()).iter().map(|r| r.0).collect();
+        assert_eq!(ids, [11, 12]);
+    }
+
+    // Gaia 100 is HIP 100's cross-match, so the unlinked star 0.5" away cannot take it.
+    #[test]
+    fn test_gaia_record_with_a_cross_match_is_not_a_position_match() {
+        let dir = tempfile::tempdir().unwrap();
+        let hip_flag = FLAG_SOURCE_HIPPARCOS;
+        let hip = [
+            star(100, 10.0, 30.0, 6.0, hip_flag),
+            star(-7, 10.0, 30.0 + 0.5 * ARCSEC, 6.0, hip_flag),
+        ];
+        let gaia = [star(100, 10.0, 30.0, 6.0, FLAG_5_OR_6_PARAM)];
+        write_inputs(dir.path(), &hip, &gaia);
+        merge(dir.path()).unwrap();
+        let ids: Vec<i64> = merged_records(dir.path()).iter().map(|r| r.0).collect();
+        assert_eq!(ids, [-7, 100]);
+    }
+
+    // Two unlinked Hipparcos stars pick the same Gaia record. As for a Gaia source that two
+    // cross-matches share, both Hipparcos records stay and the Gaia record is dropped.
+    #[test]
+    fn test_gaia_record_that_two_hipparcos_stars_pick_is_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let hip_flag = FLAG_SOURCE_HIPPARCOS;
+        let hip = [
+            star(-8, 10.0, 30.0 + 0.4 * ARCSEC, 6.0, hip_flag),
+            star(-9, 10.0, 30.0 - 0.4 * ARCSEC, 6.1, hip_flag),
+        ];
+        let gaia = [star(800, 10.0, 30.0, 6.0, FLAG_5_OR_6_PARAM)];
+        write_inputs(dir.path(), &hip, &gaia);
+        merge(dir.path()).unwrap();
+        let ids: Vec<i64> = merged_records(dir.path()).iter().map(|r| r.0).collect();
+        assert_eq!(ids, [-8, -9]);
     }
 
     // Cross-matches with a 5-parameter, a 6-parameter and a 2-parameter Gaia solution, a

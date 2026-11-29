@@ -1,7 +1,8 @@
 //! HEALPix utilities for cone search queries.
 //!
-//! Provides conversion between sky coordinates and HEALPix pixel indices,
-//! as well as disc/cone query support for efficient spatial searches.
+//! Provides conversion from sky coordinates to NEST pixel indices, the pixel
+//! count of each order, and RA reduction. The disc query that cone search uses
+//! to pick pixels is in the private `disc` module.
 
 use celestial_core::angle::Angle;
 use celestial_core::constants::RAD_TO_DEG;

@@ -51,6 +51,10 @@ pub(crate) struct DownloadGaiaArgs {
     /// Retry failed downloads up to N times
     #[arg(long, default_value = "3")]
     pub(crate) retries: u32,
+
+    /// Download even when the listing's files leave part of the sky uncovered
+    #[arg(long)]
+    pub(crate) allow_partial_sky: bool,
 }
 
 #[derive(Parser)]
@@ -70,6 +74,10 @@ pub(crate) struct IngestGaiaArgs {
     /// Skip final concatenation (for incremental ingestion)
     #[arg(long)]
     pub(crate) no_concat: bool,
+
+    /// Build gaia_ingest.bin even when the files leave part of the sky uncovered
+    #[arg(long)]
+    pub(crate) allow_partial_sky: bool,
 
     /// Number of threads for parallel processing (0 = all cores)
     #[arg(short, long, default_value = "0")]

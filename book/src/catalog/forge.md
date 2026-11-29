@@ -53,23 +53,25 @@ forge download-gaia --output /data/gaia
 `download-gaia` lists the files on ESA's server and downloads four at a
 time. Change that with `--concurrency`. Each failed file is retried up to
 three times (`--retries`), and `--limit 10` downloads only the first ten
-files, which is enough to try the later steps on a patch of sky.
+files, which is enough to try the later steps on a patch of sky. Pass
+`--allow-partial-sky` to `ingest-gaia` for such a patch.
 
 The command records each verified file in `gaia_manifest.json` in the
 output directory, so you can stop it and run it again: the rerun skips
 every file that the manifest lists with the same size and ETag. If you got
-the files some other way, there's no manifest, and the command downloads
-every file again.
+the files some other way, there's no manifest. The command then hashes each
+local file of the right size, skips the ones whose MD5 matches ESA's
+`_MD5SUM.txt`, and adds them to the manifest. Hashing all 3,386 files reads
+all of the roughly 750 GB once, which is limited by disk speed but takes far less
+time than downloading it again. A file that doesn't match is downloaded
+again.
 
-Check the count before you go on:
-
-```sh
-ls /data/gaia | grep -c '\.csv\.gz$'
-```
-
-It should print `3386`. `ingest-gaia` reads whatever `.csv.gz` files are
-in the directory and can't tell that one is missing, so a missing file
-leaves a hole in the sky in the finished catalog.
+Each file name gives the range of HEALPix level-8 pixels that the file
+holds: `GaiaSource_000000-003111.csv.gz` holds pixels 0 to 3111, and the
+3,386 files cover pixels 0 to 786431 once each. Unless you pass `--limit`,
+the command checks that ESA's listing covers the sky that way and stops
+if it doesn't, because a listing cut short would leave files out.
+`--allow-partial-sky` downloads such a listing anyway.
 
 ## Ingest Gaia
 
@@ -90,6 +92,23 @@ every input file that already has a part file. If a file fails to
 decompress or parse, the command lists it in `failed_files.log` and
 doesn't write `gaia_ingest.bin`, so a damaged download can't produce an
 incomplete catalog.
+
+Before it reads any file, the command checks the file names. If a file
+is missing, it lists the pixels that no file covers and stops:
+
+```text
+Error: The .csv.gz files in "/data/gaia" do not cover the sky once. GaiaSource_AAAAAA-BBBBBB.csv.gz holds HEALPix level-8 pixels AAAAAA to BBBBBB, and the 3,386 Gaia DR3 files cover pixels 000000-786431 once each:
+  pixels 467168-467207 have no file
+  pixels 467355-467400 have no file
+Add or remove files until they cover the sky once, then rerun. To build a catalog of part of the sky, pass --allow-partial-sky.
+```
+
+Those two gaps are four files in Ophiuchus, about 4.5 deg² of sky. The
+join at the end checks the part file names the same way, so part files
+left over from another set of input files can't add a second copy of a
+patch of sky. To build from part of the sky on purpose, pass
+`--allow-partial-sky`. With `--no-concat`, a gap is only a warning,
+because the run that joins the parts checks them.
 
 To change the magnitude limit after an interrupted run, delete the
 `gaia_part_*.bin` files first. They hold the old limit's stars, and the
@@ -123,11 +142,29 @@ forge merge --workdir /data/work
 star in both, it keeps the Gaia record when Gaia has a 5- or 6-parameter
 astrometric solution for it, and the Hipparcos record otherwise.
 
-It finds the stars in both through the cross-match table, and the table
-has no entry for about 4,200 of the 23,270 Hipparcos stars. Those keep
-their Hipparcos record and their Gaia record, so about 3,500 bright stars
-appear twice in the finished file. [Search the Catalog from
-Rust](./search.md#read-a-stars-fields) shows how to spot them.
+It finds most stars in both through the cross-match table. The table has
+no entry for about 4,200 of the 23,270 Hipparcos stars, so `merge` pairs
+each of those by position. It takes the nearest Gaia record within 2″
+whose G is at most 2.0 mag brighter or 1.0 mag fainter than the star's
+Hp. Both places are at J2016.0. The limits come from these sources of
+difference:
+
+- **Position.** The Hipparcos place has moved 24.75 years from J1991.25.
+  The catalog errors give 18 mas of uncertainty for the median star, but
+  a binary's orbit curves its path, and an acceleration of 6.5 mas/yr²
+  moves it 2″ off the straight line in that time.
+- **Magnitude.** Hp and G are different bands. G reaches further into the
+  red, so a red giant's G is up to about 2 mag brighter than its Hp. G is
+  fainter than Hp when Gaia splits a pair that Hipparcos measured as one
+  star: each star of an equal pair is 0.75 mag fainter than both.
+
+At the pre-built files' magnitude limits this pairs about 4,100 stars.
+For about 40 of them a second Gaia record also qualifies, usually the
+other star of a pair, and that record stays. A Gaia record that two Hipparcos stars
+pick is dropped, and both Hipparcos records stay, as for a Gaia source
+that the cross-match table gives to two stars. About a dozen stars keep
+both records, because the two magnitudes differ by more than the limits
+allow.
 
 ## Build the index
 

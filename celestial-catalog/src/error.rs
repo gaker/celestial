@@ -1,4 +1,3 @@
-use celestial_coords::errors::CoordError;
 use thiserror::Error;
 
 pub type CatalogResult<T> = Result<T, CatalogError>;
@@ -21,9 +20,6 @@ pub enum CatalogError {
 
     #[error("Invalid input: {message}")]
     InvalidInput { message: String },
-
-    #[error("Coordinate calculation failed: {0}")]
-    Coord(#[from] CoordError),
 }
 
 impl CatalogError {

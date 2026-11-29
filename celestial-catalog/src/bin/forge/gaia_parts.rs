@@ -3,6 +3,7 @@
 // carries the magic, the record count, the epoch and the magnitude limit, then the records.
 
 use crate::gaia::{GaiaParser, RowCounts, GAIA_DR3_EPOCH};
+use crate::gaia_coverage::{self, PART_FILES};
 use crate::intermediate::{self, Header, Kind, HEADER_SIZE, RECORD_SIZE};
 use anyhow::Context;
 use std::fs::{self, File};
@@ -71,12 +72,19 @@ fn gaia_header(records: u64, mag_limit: f32) -> Header {
 }
 
 // Writes gaia_ingest.bin from every part file in `output_dir`, then deletes the part files.
-// Any failure leaves the part files in place and removes the partial output.
-pub(crate) fn concatenate(output_dir: &Path, mag_limit: f32) -> anyhow::Result<()> {
+// Any failure leaves the part files in place and removes the partial output. Part files that
+// leave part of the sky uncovered, or cover some of it twice, are an error unless
+// `allow_partial_sky` is set.
+pub(crate) fn concatenate(
+    output_dir: &Path,
+    mag_limit: f32,
+    allow_partial_sky: bool,
+) -> anyhow::Result<()> {
     let parts = collect_part_files(output_dir)?;
     if parts.is_empty() {
         anyhow::bail!("No part files found in {:?}", output_dir);
     }
+    check_part_coverage(output_dir, &parts, allow_partial_sky)?;
     println!("\n=== Concatenating {} part files ===", parts.len());
     let final_path = output_dir.join(Kind::Gaia.file_name());
     let temp_path = final_path.with_extension("bin.tmp");
@@ -89,6 +97,38 @@ pub(crate) fn concatenate(output_dir: &Path, mag_limit: f32) -> anyhow::Result<(
     }
     println!("Written {} stars to {:?}", written?, final_path);
     delete_part_files(&parts)
+}
+
+// Part files left by an earlier run on other input files can overlap this run's, and a run
+// with --no-concat on some of the files leaves the rest of the sky without part files.
+fn check_part_coverage(
+    output_dir: &Path,
+    parts: &[PathBuf],
+    allow_partial_sky: bool,
+) -> anyhow::Result<()> {
+    let names: Vec<String> = parts
+        .iter()
+        .map(|p| {
+            p.file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    let problems = gaia_coverage::find_problems(names.iter().map(String::as_str), PART_FILES);
+    if problems.is_empty() {
+        return Ok(());
+    }
+    let text = gaia_coverage::describe(&problems, &format!("The part files in {output_dir:?}"));
+    if allow_partial_sky {
+        eprintln!("Warning: {text}\nContinuing because of --allow-partial-sky.");
+        return Ok(());
+    }
+    anyhow::bail!(
+        "{text}\nDelete part files that don't belong to this set of Gaia files, ingest the \
+         missing ones, then rerun. To build a catalog of part of the sky, pass \
+         --allow-partial-sky."
+    )
 }
 
 fn collect_part_files(output_dir: &Path) -> anyhow::Result<Vec<PathBuf>> {
@@ -214,7 +254,7 @@ mod tests {
         for name in ["gaia_part_000.bin", "gaia_part_001.bin"] {
             write_csv_part(&dir.path().join(name), &three_rows());
         }
-        concatenate(dir.path(), 18.5).unwrap();
+        concatenate(dir.path(), 18.5, true).unwrap();
         let (header, mut reader) = intermediate::open(dir.path(), Kind::Gaia).unwrap();
         assert_eq!(header, gaia_header(4, 18.5));
         let star = intermediate::read_record(&mut reader).unwrap();
@@ -226,7 +266,7 @@ mod tests {
     }
 
     fn assert_concatenate_fails_and_keeps_parts(dir: &Path, names: &[&str], expected: &str) {
-        let err = format!("{:#}", concatenate(dir, 18.5).unwrap_err());
+        let err = format!("{:#}", concatenate(dir, 18.5, true).unwrap_err());
         assert!(err.contains(expected), "{err}");
         assert!(!dir.join("gaia_ingest.bin").exists());
         assert!(!dir.join("gaia_ingest.bin.tmp").exists());

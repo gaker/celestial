@@ -130,9 +130,9 @@ A star in both catalogs keeps its Gaia record when Gaia has a 5- or
 6-parameter solution for it, and its Hipparcos record otherwise. `forge`
 finds the stars in both through Gaia's Hipparcos cross-match table. The
 table has no entry for about 4,200 of the 23,270 Hipparcos stars, and
-about 3,500 of those also have a Gaia record, so they appear twice,
-within 2″ of each other. [Read a star's
-fields](./search.md#read-a-stars-fields) shows one.
+`forge` pairs about 4,100 of those with the nearest Gaia record within 2″
+of the right magnitude. [Build a Catalog with forge](./forge.md#merge)
+gives the limits.
 
 ## Edge cases
 
@@ -148,8 +148,9 @@ fields](./search.md#read-a-stars-fields) shows one.
   this needs a fast star within about 2′ of the circle's edge.
 - **One magnitude system per record.** Gaia records have G and Hipparcos
   records have Hp. The two agree to a few tenths of a magnitude for most
-  stars, but a `max_mag` cut can still keep a Hipparcos star and drop
-  its Gaia twin, or the reverse.
+  stars, but a red star's G can be up to 2 mag brighter than its Hp. A
+  `max_mag` cut near a star's magnitude can keep or drop it depending on
+  which catalog its record came from.
 
 ## Next steps
 

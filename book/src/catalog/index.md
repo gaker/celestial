@@ -88,11 +88,11 @@ catalog epoch, J2016.0, unless you ask for another date.
 - **One magnitude, no colors.** Each record has one magnitude: Gaia G, or
   Hipparcos Hp for stars brighter than about 7.5 that came from Hipparcos.
   There are no BP/RP colors and no radial velocities.
-- **Some bright stars appear twice.** Gaia's Hipparcos cross-match table
-  has no entry for some bright stars, so `forge merge` can't tie their
-  Hipparcos and Gaia records together. About 3,500 stars appear twice,
-  with the two records within 2″ of each other. [Search the Catalog from
-  Rust](./search.md#read-a-stars-fields) shows one.
+- **A few bright stars appear twice.** Gaia's Hipparcos cross-match table
+  has no entry for some bright stars, and `forge merge` pairs those by
+  position and magnitude. About a dozen keep both records, within 2″ of
+  each other, because their Hp and G differ by more than the pairing
+  allows. [Build a Catalog with forge](./forge.md#merge) gives the limits.
 - **Catalog places only.** A search returns ICRS positions. Aberration,
   precession and refraction, the steps that turn a catalog place into
   where the star appears, are [celestial-coords'](../coords/frame-chain.md)

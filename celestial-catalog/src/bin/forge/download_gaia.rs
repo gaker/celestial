@@ -4,32 +4,21 @@
 //! and downloads files with resume support and parallel fetching.
 
 use crate::cli::{Cli, DownloadGaiaArgs};
+use crate::gaia_checksums::{self, Check};
+use crate::gaia_coverage::{self, SOURCE_FILES};
 use crate::gaia_listing::{list_remote_files, RemoteFile};
+use crate::gaia_manifest::{
+    has_size, load_manifest, plan_downloads, ManifestStore, MANIFEST_FILENAME,
+};
 use crate::http::Downloader;
 use anyhow::Context;
-use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use std::fs;
-use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 const CDN_BASE: &str = "https://cdn.gea.esac.esa.int/";
-const MANIFEST_FILENAME: &str = "gaia_manifest.json";
 const BYTES_PER_GB: f64 = 1_073_741_824.0;
-
-#[derive(Debug, Default, Serialize, Deserialize)]
-struct Manifest {
-    files: HashMap<String, FileEntry>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-struct FileEntry {
-    etag: String,
-    size: u64,
-    downloaded: bool,
-}
 
 struct DownloadJob<'a> {
     http: &'a Downloader,
@@ -50,22 +39,25 @@ pub(crate) fn run(args: &DownloadGaiaArgs, cli: &Cli) -> anyhow::Result<()> {
     print_plan(args);
     let http = Downloader::new(args.retries)?;
     let remote_files = list_files(&http, args.limit, cli.verbose)?;
-    let manifest_path = args.output.join(MANIFEST_FILENAME);
-    let manifest = load_manifest(&manifest_path)?;
-    let to_download = plan_downloads(&remote_files, &manifest, &args.output);
-    if to_download.is_empty() {
-        println!("All files already downloaded and verified.");
-        return Ok(());
-    }
-    let skipped = remote_files.len() - to_download.len();
-    print_download_plan(skipped, &to_download);
+    check_listing(&remote_files, args)?;
+    let path = args.output.join(MANIFEST_FILENAME);
+    let manifest = load_manifest(&path)?;
+    let planned = plan_downloads(&remote_files, &manifest, &args.output);
+    let store = ManifestStore::new(manifest, path);
     let job = DownloadJob {
         http: &http,
         base_url: CDN_BASE,
         output: &args.output,
         concurrency: args.concurrency,
     };
-    let progress = download_and_record(&job, &to_download, manifest, &manifest_path)?;
+    let to_download = skip_verified_local_files(&job, planned, &store)?;
+    if to_download.is_empty() {
+        println!("All files already downloaded and verified.");
+        return Ok(());
+    }
+    let skipped = remote_files.len() - to_download.len();
+    print_download_plan(skipped, &to_download);
+    let progress = download_and_record(&job, &to_download, &store)?;
     print_summary(&progress, skipped)
 }
 
@@ -99,6 +91,28 @@ fn list_files(
     Ok(remote_files)
 }
 
+// A listing cut short by the server would otherwise download part of the sky without a
+// word. A run with --limit downloads part of the sky on purpose.
+fn check_listing(files: &[RemoteFile], args: &DownloadGaiaArgs) -> anyhow::Result<()> {
+    if args.limit.is_some() {
+        return Ok(());
+    }
+    let names = files.iter().map(|f| f.filename.as_str());
+    let problems = gaia_coverage::find_problems(names, SOURCE_FILES);
+    if problems.is_empty() {
+        return Ok(());
+    }
+    let text = gaia_coverage::describe(&problems, "The files in the ESA listing");
+    if args.allow_partial_sky {
+        eprintln!("Warning: {text}\nContinuing because of --allow-partial-sky.");
+        return Ok(());
+    }
+    anyhow::bail!(
+        "{text}\nThe listing may have been cut short, so rerun later. To download the listed \
+         files anyway, pass --allow-partial-sky."
+    )
+}
+
 fn print_download_plan(skipped: usize, to_download: &[&RemoteFile]) {
     let size: u64 = to_download.iter().map(|f| f.size).sum();
     println!(
@@ -110,53 +124,117 @@ fn print_download_plan(skipped: usize, to_download: &[&RemoteFile]) {
     println!();
 }
 
+// A file of the listed size that the manifest doesn't record, such as one fetched by another
+// tool, is hashed and skipped when its MD5 matches ESA's list. Hashing reads the whole file,
+// which is still much faster than downloading it again. ESA's list is fetched only when some
+// file needs it.
+fn skip_verified_local_files<'a>(
+    job: &DownloadJob,
+    planned: Vec<&'a RemoteFile>,
+    store: &ManifestStore,
+) -> anyhow::Result<Vec<&'a RemoteFile>> {
+    let (local, absent): (Vec<_>, Vec<_>) = planned
+        .into_iter()
+        .partition(|f| has_size(&job.output.join(&f.filename), f.size));
+    if local.is_empty() {
+        return Ok(absent);
+    }
+    let list = gaia_checksums::fetch(job.http, job.base_url)?;
+    println!(
+        "Checking {} local files against ESA's MD5 list...",
+        local.len()
+    );
+    let unverified = Mutex::new(absent);
+    let checked = AtomicUsize::new(0);
+    in_pool(job.concurrency, |s| {
+        for file in local {
+            let (unverified, checked, list) = (&unverified, &checked, &list);
+            s.spawn(move |_| {
+                let verified = verify_local_file(job, file, list, store);
+                let done = checked.fetch_add(1, Ordering::Relaxed) + 1;
+                if verified {
+                    println!("[{done}] {} matches", file.filename);
+                } else if let Ok(mut unverified) = unverified.lock() {
+                    unverified.push(file);
+                }
+            });
+        }
+    })?;
+    let mut unverified = unverified
+        .into_inner()
+        .map_err(|_| anyhow::anyhow!("A thread panicked while checking local files"))?;
+    unverified.sort_by(|a, b| a.filename.cmp(&b.filename));
+    Ok(unverified)
+}
+
+// Returns whether the file matches and is now recorded in the manifest.
+fn verify_local_file(
+    job: &DownloadJob,
+    file: &RemoteFile,
+    list: &gaia_checksums::Md5List,
+    store: &ManifestStore,
+) -> bool {
+    let name = &file.filename;
+    match list.check(file, &job.output.join(name)) {
+        Ok(Check::Matches) => match store.record(file) {
+            Ok(()) => true,
+            Err(e) => {
+                eprintln!("Failed to record {name} in the manifest: {e:#}");
+                false
+            }
+        },
+        Ok(Check::Differs) => {
+            eprintln!("{name} doesn't match ESA's MD5, so it is downloaded again");
+            false
+        }
+        Ok(Check::NotListed) => {
+            eprintln!("{name} isn't in ESA's MD5 list, so it is downloaded again");
+            false
+        }
+        Err(e) => {
+            eprintln!("Failed to read {name} ({e}), so it is downloaded again");
+            false
+        }
+    }
+}
+
+fn in_pool<'scope>(
+    threads: usize,
+    work: impl FnOnce(&rayon::Scope<'scope>) + Send,
+) -> anyhow::Result<()> {
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .build()
+        .context("Failed to build thread pool")?;
+    pool.scope(work);
+    Ok(())
+}
+
 // Records each file in the manifest as soon as it is downloaded and verified, so a run that
 // stops early keeps the files it finished. A failed file keeps whatever entry it had.
 fn download_and_record(
     job: &DownloadJob,
     files: &[&RemoteFile],
-    manifest: Manifest,
-    manifest_path: &Path,
+    store: &ManifestStore,
 ) -> anyhow::Result<Progress> {
     let progress = Progress::new(files.len());
-    let manifest = Mutex::new(manifest);
-    let pool = rayon::ThreadPoolBuilder::new()
-        .num_threads(job.concurrency)
-        .build()
-        .context("Failed to build thread pool")?;
-    pool.scope(|s| {
+    in_pool(job.concurrency, |s| {
         for &file in files {
-            let (progress, manifest) = (&progress, &manifest);
-            s.spawn(
-                move |_| match download_one(job, file, manifest, manifest_path) {
-                    Ok(()) => progress.record_success(file),
-                    Err(e) => progress.record_failure(file, &e),
-                },
-            );
+            let progress = &progress;
+            s.spawn(move |_| match download_one(job, file, store) {
+                Ok(()) => progress.record_success(file),
+                Err(e) => progress.record_failure(file, &e),
+            });
         }
-    });
+    })?;
     Ok(progress)
 }
 
-fn download_one(
-    job: &DownloadJob,
-    file: &RemoteFile,
-    manifest: &Mutex<Manifest>,
-    manifest_path: &Path,
-) -> anyhow::Result<()> {
+fn download_one(job: &DownloadJob, file: &RemoteFile, store: &ManifestStore) -> anyhow::Result<()> {
     let url = format!("{}{}", job.base_url, file.key);
     job.http
         .download(&url, &job.output.join(&file.filename), Some(file.size))?;
-    let mut manifest = manifest
-        .lock()
-        .map_err(|_| anyhow::anyhow!("Another download panicked while saving the manifest"))?;
-    let entry = FileEntry {
-        etag: file.etag.clone(),
-        size: file.size,
-        downloaded: true,
-    };
-    manifest.files.insert(file.filename.clone(), entry);
-    save_manifest(&manifest, manifest_path)
+    store.record(file)
 }
 
 impl Progress {
@@ -200,62 +278,11 @@ fn print_summary(progress: &Progress, skipped: usize) -> anyhow::Result<()> {
     Ok(())
 }
 
-// A missing manifest means nothing has been downloaded yet.
-fn load_manifest(path: &Path) -> anyhow::Result<Manifest> {
-    let data = match fs::read_to_string(path) {
-        Ok(data) => data,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Manifest::default()),
-        Err(e) => return Err(e).with_context(|| format!("Failed to read {:?}", path)),
-    };
-    serde_json::from_str(&data).with_context(|| {
-        format!(
-            "{:?} is corrupt. Delete it and re-run; every file is then downloaded again",
-            path
-        )
-    })
-}
-
-// The manifest is written to a temporary file and renamed, so an interrupted save leaves the
-// previous manifest in place.
-fn save_manifest(manifest: &Manifest, path: &Path) -> anyhow::Result<()> {
-    let json = serde_json::to_string_pretty(manifest)?;
-    // Synced before the rename: a manifest cut short by a power loss reads as corrupt, and
-    // the only way out of that is downloading every file again.
-    crate::intermediate::write_via_temp(path, |writer| {
-        io::Write::write_all(writer, json.as_bytes())?;
-        Ok(())
-    })
-    .with_context(|| format!("Failed to save {:?}", path))
-}
-
-fn plan_downloads<'a>(
-    remote: &'a [RemoteFile],
-    manifest: &Manifest,
-    output_dir: &Path,
-) -> Vec<&'a RemoteFile> {
-    remote
-        .iter()
-        .filter(|f| !is_already_good(f, manifest, output_dir))
-        .collect()
-}
-
-fn is_already_good(file: &RemoteFile, manifest: &Manifest, output_dir: &Path) -> bool {
-    if !has_size(&output_dir.join(&file.filename), file.size) {
-        return false;
-    }
-    manifest
-        .files
-        .get(&file.filename)
-        .is_some_and(|entry| entry.etag == file.etag && entry.size == file.size && entry.downloaded)
-}
-
-fn has_size(path: &Path, size: u64) -> bool {
-    fs::metadata(path).is_ok_and(|m| m.len() == size)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gaia_checksums::tests::md5_line;
+    use crate::gaia_manifest::{save_manifest, FileEntry, Manifest};
     use crate::http::tests::downloader;
     use crate::test_server::{Reply, Server};
     use std::time::Duration;
@@ -276,6 +303,10 @@ mod tests {
             output,
             concurrency: 1,
         }
+    }
+
+    fn store(manifest: Manifest, path: &Path) -> ManifestStore {
+        ManifestStore::new(manifest, path.to_path_buf())
     }
 
     fn planned(remote: &[RemoteFile], dir: &Path) -> Vec<String> {
@@ -305,7 +336,8 @@ mod tests {
             let run = s.spawn(|| {
                 let to_download: Vec<&RemoteFile> = files.iter().collect();
                 let job = job(&http, &server.url, dir.path());
-                download_and_record(&job, &to_download, Manifest::default(), &manifest_path)
+                let store = store(Manifest::default(), &manifest_path);
+                download_and_record(&job, &to_download, &store)
             });
             server.wait_for_requests(3);
             let left = planned(&files, dir.path());
@@ -338,7 +370,8 @@ mod tests {
         let http = downloader(1000, 0);
         let to_download: Vec<&RemoteFile> = files.iter().collect();
         let job = job(&http, &server.url, dir.path());
-        let progress = download_and_record(&job, &to_download, manifest, &manifest_path).unwrap();
+        let store = store(manifest, &manifest_path);
+        let progress = download_and_record(&job, &to_download, &store).unwrap();
         server.join();
         assert_eq!(progress.failed.load(Ordering::Relaxed), 1);
         let saved = load_manifest(&manifest_path).unwrap();
@@ -346,44 +379,101 @@ mod tests {
         assert_eq!(planned(&files, dir.path()), ["a.csv.gz"]);
     }
 
-    #[test]
-    fn test_missing_manifest_is_empty() {
+    // Writes `on_disk` as a.csv.gz with no manifest, serves `md5_list`, and returns the files
+    // left to download, the number of requests and the files the saved manifest records.
+    fn skip_with_local_file(on_disk: &[u8], md5_list: &str) -> (Vec<String>, usize, Vec<String>) {
         let dir = tempfile::tempdir().unwrap();
-        let manifest = load_manifest(&dir.path().join(MANIFEST_FILENAME)).unwrap();
-        assert!(manifest.files.is_empty());
+        fs::write(dir.path().join("a.csv.gz"), on_disk).unwrap();
+        let files = [remote("a.csv.gz", "e"), remote("b.csv.gz", "e")];
+        let server = Server::start(vec![Reply::ok(md5_list.as_bytes())]);
+        let http = downloader(1000, 0);
+        let manifest_path = dir.path().join(MANIFEST_FILENAME);
+        let store = store(Manifest::default(), &manifest_path);
+        let job = job(&http, &server.url, dir.path());
+        let left = skip_verified_local_files(&job, files.iter().collect(), &store).unwrap();
+        let requests = server.finish();
+        let mut recorded: Vec<String> = load_manifest(&manifest_path)
+            .unwrap()
+            .files
+            .into_keys()
+            .collect();
+        recorded.sort();
+        let left = left.iter().map(|f| f.filename.clone()).collect();
+        (left, requests, recorded)
     }
 
     #[test]
-    fn test_corrupt_manifest_is_an_error() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(MANIFEST_FILENAME);
-        fs::write(&path, "{\"files\": {").unwrap();
-        let err = load_manifest(&path).unwrap_err();
-        assert!(
-            format!("{:#}", err).contains("is corrupt. Delete it"),
-            "{err:#}"
-        );
+    fn test_local_file_matching_esa_md5_is_recorded_and_not_downloaded() {
+        let list = md5_line("a.csv.gz", b"abc") + &md5_line("b.csv.gz", b"xyz");
+        let (left, requests, recorded) = skip_with_local_file(b"abc", &list);
+        assert_eq!(left, ["b.csv.gz"]);
+        assert_eq!(requests, 1);
+        assert_eq!(recorded, ["a.csv.gz"]);
     }
 
     #[test]
-    fn test_saved_manifest_loads() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(MANIFEST_FILENAME);
-        let mut manifest = Manifest::default();
-        let entry = FileEntry {
-            etag: "e".to_string(),
-            size: 3,
-            downloaded: true,
-        };
-        manifest.files.insert("a.csv.gz".to_string(), entry);
-        save_manifest(&manifest, &path).unwrap();
-        let loaded = load_manifest(&path).unwrap();
-        let entry = &loaded.files["a.csv.gz"];
-        assert_eq!(
-            (entry.etag.as_str(), entry.size, entry.downloaded),
-            ("e", 3, true)
+    fn test_local_file_with_another_md5_is_downloaded() {
+        let list = md5_line("a.csv.gz", b"abc");
+        let (left, _, recorded) = skip_with_local_file(b"abd", &list);
+        assert_eq!(left, ["a.csv.gz", "b.csv.gz"]);
+        assert!(recorded.is_empty());
+    }
+
+    #[test]
+    fn test_local_file_missing_from_the_md5_list_is_downloaded() {
+        let list = md5_line("b.csv.gz", b"abc");
+        let (left, _, recorded) = skip_with_local_file(b"abc", &list);
+        assert_eq!(left, ["a.csv.gz", "b.csv.gz"]);
+        assert!(recorded.is_empty());
+    }
+
+    // A file of another size is a partial or different file, so it isn't hashed, and with no
+    // file to hash the MD5 list isn't fetched.
+    #[test]
+    fn test_md5_list_is_fetched_only_for_files_of_the_listed_size() {
+        let list = md5_line("a.csv.gz", b"abcd");
+        let (left, requests, recorded) = skip_with_local_file(b"abcd", &list);
+        assert_eq!(left, ["a.csv.gz", "b.csv.gz"]);
+        assert_eq!(requests, 0);
+        assert!(recorded.is_empty());
+    }
+
+    fn args(limit: Option<usize>, allow_partial_sky: bool) -> DownloadGaiaArgs {
+        DownloadGaiaArgs {
+            output: "unused".into(),
+            concurrency: 1,
+            limit,
+            retries: 0,
+            allow_partial_sky,
+        }
+    }
+
+    fn listing(ranges: &[&str]) -> Vec<RemoteFile> {
+        let names = ranges.iter().map(|r| format!("GaiaSource_{r}.csv.gz"));
+        names.map(|name| remote(&name, "e")).collect()
+    }
+
+    #[test]
+    fn test_listing_that_covers_the_sky_passes() {
+        let files = listing(&["000000-467167", "467168-786431"]);
+        check_listing(&files, &args(None, false)).unwrap();
+    }
+
+    #[test]
+    fn test_listing_with_a_gap_is_an_error() {
+        let files = listing(&["000000-467167", "467401-786431"]);
+        let err = format!(
+            "{:#}",
+            check_listing(&files, &args(None, false)).unwrap_err()
         );
-        let names: Vec<_> = fs::read_dir(dir.path()).unwrap().collect();
-        assert_eq!(names.len(), 1);
+        assert!(err.contains("pixels 467168-467400 have no file"), "{err}");
+        assert!(err.contains("--allow-partial-sky"), "{err}");
+    }
+
+    #[test]
+    fn test_listing_with_a_gap_passes_with_limit_or_allow_partial_sky() {
+        let files = listing(&["000000-467167"]);
+        check_listing(&files, &args(Some(1), false)).unwrap();
+        check_listing(&files, &args(None, true)).unwrap();
     }
 }

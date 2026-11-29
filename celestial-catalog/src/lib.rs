@@ -1,7 +1,8 @@
 //! HEALPix-indexed star catalog for fast positional queries.
 //!
-//! Provides memory-mapped access to a binary catalog of ~37 million stars
-//! (Gaia DR3 + Hipparcos) organized as a HEALPix spatial index. The catalog
+//! Provides memory-mapped access to a binary catalog of Gaia DR3 and Hipparcos
+//! stars, organized as a HEALPix spatial index. The three published files hold
+//! between 4.9 million and 111 million stars. The catalog
 //! file is memory-mapped on open, with no parsing and no loading into RAM. Star
 //! records are read as zero-copy `repr(C)` slices directly from the map.
 //!
