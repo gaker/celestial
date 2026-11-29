@@ -36,7 +36,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-36a00788.js";
+            window.path_to_searchindex_js = "../searchindex-cebb8c4f.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-d7d96910.js"></script>
@@ -253,11 +253,11 @@ File</a> has the numbers for each size.</li>
 <li><strong>One magnitude, no colors.</strong> Each record has one magnitude: Gaia G, or
 Hipparcos Hp for stars brighter than about 7.5 that came from Hipparcos.
 There are no BP/RP colors and no radial velocities.</li>
-<li><strong>Some bright stars appear twice.</strong> Gaia’s Hipparcos cross-match table
-has no entry for some bright stars, so <code>forge merge</code> can’t tie their
-Hipparcos and Gaia records together. About 3,500 stars appear twice,
-with the two records within 2″ of each other. <a href="./search.html#read-a-stars-fields">Search the Catalog from
-Rust</a> shows one.</li>
+<li><strong>A few bright stars appear twice.</strong> Gaia’s Hipparcos cross-match table
+has no entry for some bright stars, and <code>forge merge</code> pairs those by
+position and magnitude. About a dozen keep both records, within 2″ of
+each other, because their Hp and G differ by more than the pairing
+allows. <a href="./forge.html#merge">Build a Catalog with forge</a> gives the limits.</li>
 <li><strong>Catalog places only.</strong> A search returns ICRS positions. Aberration,
 precession and refraction, the steps that turn a catalog place into
 where the star appears, are <a href="../coords/frame-chain.html">celestial-coords’</a>

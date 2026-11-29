@@ -36,7 +36,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-36a00788.js";
+            window.path_to_searchindex_js = "../searchindex-cebb8c4f.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-d7d96910.js"></script>
@@ -299,9 +299,9 @@ epoch.</li>
 6-parameter solution for it, and its Hipparcos record otherwise. <code>forge</code>
 finds the stars in both through Gaia’s Hipparcos cross-match table. The
 table has no entry for about 4,200 of the 23,270 Hipparcos stars, and
-about 3,500 of those also have a Gaia record, so they appear twice,
-within 2″ of each other. <a href="./search.html#read-a-stars-fields">Read a star’s
-fields</a> shows one.</p>
+<code>forge</code> pairs about 4,100 of those with the nearest Gaia record within 2″
+of the right magnitude. <a href="./forge.html#merge">Build a Catalog with forge</a>
+gives the limits.</p>
 <h2 id="edge-cases"><a class="header" href="#edge-cases">Edge cases</a></h2>
 <ul>
 <li><strong>A whole-sky search holds every star in memory.</strong> A radius of 180° or
@@ -316,8 +316,9 @@ fastest, moves 10.4″ a year, so even ten years from the catalog epoch
 this needs a fast star within about 2′ of the circle’s edge.</li>
 <li><strong>One magnitude system per record.</strong> Gaia records have G and Hipparcos
 records have Hp. The two agree to a few tenths of a magnitude for most
-stars, but a <code>max_mag</code> cut can still keep a Hipparcos star and drop
-its Gaia twin, or the reverse.</li>
+stars, but a red star’s G can be up to 2 mag brighter than its Hp. A
+<code>max_mag</code> cut near a star’s magnitude can keep or drop it depending on
+which catalog its record came from.</li>
 </ul>
 <h2 id="next-steps"><a class="header" href="#next-steps">Next steps</a></h2>
 <ul>

@@ -37,7 +37,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-36a00788.js";
+            window.path_to_searchindex_js = "searchindex-cebb8c4f.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-d7d96910.js"></script>
@@ -6405,11 +6405,11 @@ File</a> has the numbers for each size.</li>
 <li><strong>One magnitude, no colors.</strong> Each record has one magnitude: Gaia G, or
 Hipparcos Hp for stars brighter than about 7.5 that came from Hipparcos.
 There are no BP/RP colors and no radial velocities.</li>
-<li><strong>Some bright stars appear twice.</strong> Gaia’s Hipparcos cross-match table
-has no entry for some bright stars, so <code>forge merge</code> can’t tie their
-Hipparcos and Gaia records together. About 3,500 stars appear twice,
-with the two records within 2″ of each other. <a href="#read-a-stars-fields">Search the Catalog from
-Rust</a> shows one.</li>
+<li><strong>A few bright stars appear twice.</strong> Gaia’s Hipparcos cross-match table
+has no entry for some bright stars, and <code>forge merge</code> pairs those by
+position and magnitude. About a dozen keep both records, within 2″ of
+each other, because their Hp and G differ by more than the pairing
+allows. <a href="#merge">Build a Catalog with forge</a> gives the limits.</li>
 <li><strong>Catalog places only.</strong> A search returns ICRS positions. Aberration,
 precession and refraction, the steps that turn a catalog place into
 where the star appears, are <a href="#from-catalog-to-horizon">celestial-coords’</a>
@@ -6809,13 +6809,11 @@ fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
     Ok(())
 }</code></pre>
 <pre><code class="language-text">Hipparcos, Gaia DR3 66714384142368256: mag 2.85, pm +19.3, -43.7 mas/yr, parallax 8.09 mas
-HIP 17608: mag 4.15, pm +21.1, -43.7 mas/yr, parallax 8.58 mas
 Gaia DR3 65205373152172032: mag 4.17, pm +13.1, -48.4 mas/yr, parallax 7.07 mas, RUWE &gt; 1.4
 Gaia DR3 65283232316451328: mag 3.86, pm +19.5, -45.5 mas/yr, parallax 7.67 mas, RUWE &gt; 1.4
 Gaia DR3 65271996684817280: mag 3.70, pm +20.5, -46.1 mas/yr, parallax 8.35 mas, RUWE &gt; 1.4
 Gaia DR3 66526127137440128: mag 3.62, pm +19.1, -46.2 mas/yr, parallax 8.12 mas, RUWE &gt; 1.4
 Gaia DR3 65296907494549120: mag 4.26, pm +16.3, -47.2 mas/yr, parallax 9.54 mas, RUWE &gt; 1.4
-HIP 17531: mag 4.27, pm +21.2, -40.6 mas/yr, parallax 7.97 mas
 </code></pre>
 <p>Raising the limit to 4.5 brings in Merope and Taygeta, and shows three
 things about the records:</p>
@@ -6824,12 +6822,11 @@ things about the records:</p>
 record has the Gaia ID of its cross-match when there is one, and its HIP
 number negated when there isn’t. Alcyone, the first line, is a Hipparcos
 record because Gaia has no proper motion or parallax for it.</li>
-<li><strong>Bright stars can appear twice.</strong> <code>HIP 17608</code> and <code>Gaia DR3 65205373152172032</code> are both Merope, 0.07″ apart, and <code>HIP 17531</code> and the
-record above it are both Taygeta. Gaia’s Hipparcos cross-match table has
-no entry for either star, so nothing tied the two records together when
-the file was built. If you need one record per star, drop a
-negative-ID record that has a Gaia record within a couple of arcseconds
-and about the same magnitude.</li>
+<li><strong>Stars without a cross-match.</strong> Gaia’s Hipparcos cross-match table has
+no entry for Merope, <code>Gaia DR3 65205373152172032</code>, or Taygeta, <code>Gaia DR3 65296907494549120</code>. <code>forge merge</code> paired each Hipparcos record with the
+Gaia record 0.07″ or 0.13″ from it, and kept the Gaia record because
+each has a 5- or 6-parameter solution. A negative-ID record is a Hipparcos star
+that nothing paired, or one whose Gaia record has no proper motion.</li>
 <li><strong>Gaia’s bright stars are often flagged.</strong> All five Gaia records here
 have RUWE above 1.4, which says Gaia’s astrometric solution for them
 fits poorly. Check the flag before you use a bright Gaia star as a
@@ -7052,18 +7049,23 @@ directory.</p>
 <p><code>download-gaia</code> lists the files on ESA’s server and downloads four at a
 time. Change that with <code>--concurrency</code>. Each failed file is retried up to
 three times (<code>--retries</code>), and <code>--limit 10</code> downloads only the first ten
-files, which is enough to try the later steps on a patch of sky.</p>
+files, which is enough to try the later steps on a patch of sky. Pass
+<code>--allow-partial-sky</code> to <code>ingest-gaia</code> for such a patch.</p>
 <p>The command records each verified file in <code>gaia_manifest.json</code> in the
 output directory, so you can stop it and run it again: the rerun skips
 every file that the manifest lists with the same size and ETag. If you got
-the files some other way, there’s no manifest, and the command downloads
-every file again.</p>
-<p>Check the count before you go on:</p>
-<pre><code class="language-sh">ls /data/gaia | grep -c '\.csv\.gz$'
-</code></pre>
-<p>It should print <code>3386</code>. <code>ingest-gaia</code> reads whatever <code>.csv.gz</code> files are
-in the directory and can’t tell that one is missing, so a missing file
-leaves a hole in the sky in the finished catalog.</p>
+the files some other way, there’s no manifest. The command then hashes each
+local file of the right size, skips the ones whose MD5 matches ESA’s
+<code>_MD5SUM.txt</code>, and adds them to the manifest. Hashing all 3,386 files reads
+all of the roughly 750 GB once, which is limited by disk speed but takes far less
+time than downloading it again. A file that doesn’t match is downloaded
+again.</p>
+<p>Each file name gives the range of HEALPix level-8 pixels that the file
+holds: <code>GaiaSource_000000-003111.csv.gz</code> holds pixels 0 to 3111, and the
+3,386 files cover pixels 0 to 786431 once each. Unless you pass <code>--limit</code>,
+the command checks that ESA’s listing covers the sky that way and stops
+if it doesn’t, because a listing cut short would leave files out.
+<code>--allow-partial-sky</code> downloads such a listing anyway.</p>
 <h2 id="ingest-gaia"><a class="header" href="#ingest-gaia">Ingest Gaia</a></h2>
 <pre><code class="language-sh">forge ingest-gaia --path /data/gaia --output /data/work --mag-limit 18.5
 </code></pre>
@@ -7079,6 +7081,19 @@ every input file that already has a part file. If a file fails to
 decompress or parse, the command lists it in <code>failed_files.log</code> and
 doesn’t write <code>gaia_ingest.bin</code>, so a damaged download can’t produce an
 incomplete catalog.</p>
+<p>Before it reads any file, the command checks the file names. If a file
+is missing, it lists the pixels that no file covers and stops:</p>
+<pre><code class="language-text">Error: The .csv.gz files in "/data/gaia" do not cover the sky once. GaiaSource_AAAAAA-BBBBBB.csv.gz holds HEALPix level-8 pixels AAAAAA to BBBBBB, and the 3,386 Gaia DR3 files cover pixels 000000-786431 once each:
+  pixels 467168-467207 have no file
+  pixels 467355-467400 have no file
+Add or remove files until they cover the sky once, then rerun. To build a catalog of part of the sky, pass --allow-partial-sky.
+</code></pre>
+<p>Those two gaps are four files in Ophiuchus, about 4.5 deg² of sky. The
+join at the end checks the part file names the same way, so part files
+left over from another set of input files can’t add a second copy of a
+patch of sky. To build from part of the sky on purpose, pass
+<code>--allow-partial-sky</code>. With <code>--no-concat</code>, a gap is only a warning,
+because the run that joins the parts checks them.</p>
 <p>To change the magnitude limit after an interrupted run, delete the
 <code>gaia_part_*.bin</code> files first. They hold the old limit’s stars, and the
 join refuses parts with a different limit.</p>
@@ -7101,11 +7116,29 @@ epoch, J1991.25, to J2016.0, and writes <code>hipparcos_ingest.bin</code> and
 <p><code>merge</code> writes <code>merged.bin</code> with every star from both ingests, once. For a
 star in both, it keeps the Gaia record when Gaia has a 5- or 6-parameter
 astrometric solution for it, and the Hipparcos record otherwise.</p>
-<p>It finds the stars in both through the cross-match table, and the table
-has no entry for about 4,200 of the 23,270 Hipparcos stars. Those keep
-their Hipparcos record and their Gaia record, so about 3,500 bright stars
-appear twice in the finished file. <a href="#read-a-stars-fields">Search the Catalog from
-Rust</a> shows how to spot them.</p>
+<p>It finds most stars in both through the cross-match table. The table has
+no entry for about 4,200 of the 23,270 Hipparcos stars, so <code>merge</code> pairs
+each of those by position. It takes the nearest Gaia record within 2″
+whose G is at most 2.0 mag brighter or 1.0 mag fainter than the star’s
+Hp. Both places are at J2016.0. The limits come from these sources of
+difference:</p>
+<ul>
+<li><strong>Position.</strong> The Hipparcos place has moved 24.75 years from J1991.25.
+The catalog errors give 18 mas of uncertainty for the median star, but
+a binary’s orbit curves its path, and an acceleration of 6.5 mas/yr²
+moves it 2″ off the straight line in that time.</li>
+<li><strong>Magnitude.</strong> Hp and G are different bands. G reaches further into the
+red, so a red giant’s G is up to about 2 mag brighter than its Hp. G is
+fainter than Hp when Gaia splits a pair that Hipparcos measured as one
+star: each star of an equal pair is 0.75 mag fainter than both.</li>
+</ul>
+<p>At the pre-built files’ magnitude limits this pairs about 4,100 stars.
+For about 40 of them a second Gaia record also qualifies, usually the
+other star of a pair, and that record stays. A Gaia record that two Hipparcos stars
+pick is dropped, and both Hipparcos records stay, as for a Gaia source
+that the cross-match table gives to two stars. About a dozen stars keep
+both records, because the two magnitudes differ by more than the limits
+allow.</p>
 <h2 id="build-the-index"><a class="header" href="#build-the-index">Build the index</a></h2>
 <p><code>build-index</code> is where the three pre-built files differ. These are the
 commands that made them, each from the same <code>merged.bin</code>:</p>
@@ -7285,9 +7318,9 @@ epoch.</li>
 6-parameter solution for it, and its Hipparcos record otherwise. <code>forge</code>
 finds the stars in both through Gaia’s Hipparcos cross-match table. The
 table has no entry for about 4,200 of the 23,270 Hipparcos stars, and
-about 3,500 of those also have a Gaia record, so they appear twice,
-within 2″ of each other. <a href="#read-a-stars-fields">Read a star’s
-fields</a> shows one.</p>
+<code>forge</code> pairs about 4,100 of those with the nearest Gaia record within 2″
+of the right magnitude. <a href="#merge">Build a Catalog with forge</a>
+gives the limits.</p>
 <h2 id="edge-cases-13"><a class="header" href="#edge-cases-13">Edge cases</a></h2>
 <ul>
 <li><strong>A whole-sky search holds every star in memory.</strong> A radius of 180° or
@@ -7302,8 +7335,9 @@ fastest, moves 10.4″ a year, so even ten years from the catalog epoch
 this needs a fast star within about 2′ of the circle’s edge.</li>
 <li><strong>One magnitude system per record.</strong> Gaia records have G and Hipparcos
 records have Hp. The two agree to a few tenths of a magnitude for most
-stars, but a <code>max_mag</code> cut can still keep a Hipparcos star and drop
-its Gaia twin, or the reverse.</li>
+stars, but a red star’s G can be up to 2 mag brighter than its Hp. A
+<code>max_mag</code> cut near a star’s magnitude can keep or drop it depending on
+which catalog its record came from.</li>
 </ul>
 <h2 id="next-steps-4"><a class="header" href="#next-steps-4">Next steps</a></h2>
 <ul>
