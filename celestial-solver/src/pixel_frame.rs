@@ -47,7 +47,8 @@ pub(crate) fn detection_to_sky(wcs: &Wcs, x: f64, y: f64) -> Result<(f64, f64), 
     require_finite(x, y, "pixel")?;
     let (x, y) = detection_to_fits((x, y));
     let sky = wcs.pixel_to_celestial(PixelCoord::new(x, y))?;
-    // celestial_wcs returns right ascension in (-180, 180]; the solver reports [0, 360).
+    // celestial_wcs returns right ascension in [0, 360] when CRVAL1 >= 0 and in
+    // [-360, 0] otherwise; the solver reports [0, 360).
     Ok((reduce_ra_deg(sky.alpha_deg()), sky.delta_deg()))
 }
 
@@ -182,10 +183,9 @@ mod tests {
         assert_eq!(sky, (wcs.crval1, wcs.crval2));
     }
 
-    // The reference pixel of a field at RA 315 degrees, and a pixel 1000 px to its right,
-    // where celestial_wcs returns RA as a negative angle.
+    // The reference pixel of a field at RA 315 degrees, and a pixel 1000 px to its right.
     #[test]
-    fn sky_positions_wrap_into_0_to_360_degrees() {
+    fn sky_positions_are_in_0_to_360_degrees() {
         let wcs = WcsSolution {
             crval1: 315.0,
             ..tan()
@@ -196,13 +196,10 @@ mod tests {
             (315.0, 30.0)
         );
         let (ra, dec) = detection_to_sky(&fits, wcs.crpix1 + 1000.0, wcs.crpix2).unwrap();
-        let unwrapped = fits
+        let direct = fits
             .pixel_to_celestial(PixelCoord::new(2024.0, 768.0))
             .unwrap();
-        assert_eq!(
-            (ra, dec),
-            (unwrapped.alpha_deg() + 360.0, unwrapped.delta_deg())
-        );
+        assert_eq!((ra, dec), (direct.alpha_deg(), direct.delta_deg()));
         assert_eq!(ra, wcs.pixel_to_sky(wcs.crpix1 + 1000.0, wcs.crpix2).0);
     }
 

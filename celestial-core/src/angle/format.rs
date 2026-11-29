@@ -254,6 +254,7 @@ pub struct ParsedAngle {
 /// - `45d30m15s`
 /// - `45:30:15` (colon-separated, tried if HMS fails)
 /// - `45°` (degrees only)
+/// - `45.5` (bare number, read as degrees)
 /// - `-45°30'15"` (negative)
 ///
 /// # Ambiguity
@@ -291,6 +292,15 @@ pub fn parse_angle(s: &str) -> Result<ParsedAngle, crate::errors::AstroError> {
 /// Accepts formats like: `12h30m15s`, `12ʰ30ᵐ15ˢ`, `12:30:15`, `12h`, `-12h30m15s`
 fn parse_hms(s: &str) -> Result<ParsedAngle, crate::errors::AstroError> {
     let s = s.trim();
+    // Without an hour marker or a colon the string is not HMS, so a bare
+    // number such as "45.5" falls through to parse_dms and reads as degrees.
+    if !s.contains(['h', 'ʰ', ':']) {
+        return Err(crate::errors::AstroError::math_error(
+            "parse_hms",
+            crate::errors::MathErrorKind::InvalidInput,
+            "No hour marker (h, ʰ or :)",
+        ));
+    }
     let sign = if s.starts_with('-') { -1.0 } else { 1.0 };
     let s = s.trim_start_matches(['+', '-']);
 
@@ -679,5 +689,14 @@ mod tests {
     fn test_parse_angle_fails_for_unknown_format() {
         let result = parse_angle("not an angle");
         assert!(result.is_err());
+    }
+
+    // A number with no unit marker reads as degrees, as `ParseAngle::to_angle` does.
+    #[test]
+    fn test_parse_angle_bare_number_is_degrees() {
+        for (text, degrees) in [("45.5", 45.5), ("45", 45.0), ("-8.25", -8.25)] {
+            let result = parse_angle(text).unwrap();
+            assert_eq!(result.angle, Angle::from_degrees(degrees), "{text}");
+        }
     }
 }

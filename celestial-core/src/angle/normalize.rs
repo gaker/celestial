@@ -5,8 +5,8 @@
 //! | Quantity | Range | Function |
 //! |----------|-------|----------|
 //! | Right Ascension | [0, 2pi) | [`wrap_0_2pi`] |
-//! | Hour Angle | [-pi, +pi) | [`wrap_pm_pi`] |
-//! | Longitude (celestial) | [-pi, +pi) | [`wrap_pm_pi`] |
+//! | Hour Angle | [-pi, +pi] | [`wrap_pm_pi`] |
+//! | Longitude (celestial) | [-pi, +pi] | [`wrap_pm_pi`] |
 //!
 //! Wrapping preserves the direction on the sphere. An angle of 370 degrees
 //! represents the same direction as 10 degrees, so `wrap_0_2pi` returns 10 degrees.
@@ -58,7 +58,7 @@ use crate::constants::{PI, TWOPI};
 use crate::errors::{AstroError, AstroResult, MathErrorKind};
 use crate::math::fmod;
 
-/// Wraps an angle to [-pi, +pi) radians.
+/// Wraps an angle to [-pi, +pi] radians, as ERFA `eraAnpm` does.
 ///
 /// Use for quantities where the discontinuity should be at +/-180 degrees
 /// (the "back" of the circle), not at 0/360 degrees.
@@ -69,7 +69,9 @@ use crate::math::fmod;
 ///
 /// # Returns
 ///
-/// The equivalent angle in [-pi, +pi).
+/// The equivalent angle in [-pi, +pi]. The two ends swap: +pi and +3pi
+/// return -pi, and -pi and -3pi return +pi, so wrapping a result again
+/// can change it.
 ///
 /// # When to Use
 ///
@@ -188,6 +190,14 @@ mod tests {
         assert_eq!(wrap_pm_pi(-3.0 * PI / 2.0).unwrap(), PI / 2.0);
         // ERFA anpm convention: +π maps to -π.
         assert_eq!(wrap_pm_pi(PI).unwrap(), -PI);
+    }
+
+    // ERFA anpm swaps the two seam values, so neither is a fixed point.
+    #[test]
+    fn test_wrap_pm_pi_swaps_the_seam_values() {
+        assert_eq!(wrap_pm_pi(-PI).unwrap(), PI);
+        assert_eq!(wrap_pm_pi(wrap_pm_pi(PI).unwrap()).unwrap(), PI);
+        assert_eq!(wrap_pm_pi(-3.0 * PI).unwrap(), PI);
     }
 
     #[test]

@@ -414,9 +414,7 @@ mod tests {
     // A rotated CD matrix with TAN at southern declination, then ARC and STG
     // nearer the pole. Against 60 digits, sky to pixel is within 182 ulp, at
     // most 0.71 of the summed half-ulp rounding of the steps, and carries the
-    // rounding of θ near 90° as above. Pixel to sky is within 1.51 ulp except
-    // α at δ = 85°, 116 ulp of a small longitude and 0.36 of the budget: θ's
-    // half ulp moves it 302 ulp. On the sky that offset is 2.2e-15°.
+    // rounding of θ near 90° as above. Pixel to sky is within 1.51 ulp.
     #[test]
     fn test_wcs_pinned_across_projections_and_cds() {
         let rotated = [
@@ -457,8 +455,8 @@ mod tests {
                 (200.000000000004, 299.9999999999946),
             ),
             (
-                (-1.6419144601457878, 85.10800132287785),
-                (100.00000000000097, 150.00000000000034),
+                (358.3580855398542, 85.10800132287785),
+                (100.0000000000008, 150.0000000000001),
             ),
         ];
         for ((projection, crval, crpix, cd, pixel), (sky, back)) in cases.into_iter().zip(pinned) {
@@ -534,5 +532,139 @@ mod tests {
         let keywords = wcs.to_keywords().into_iter();
         let pv: Vec<_> = keywords.filter(|k| k.name.starts_with("PV")).collect();
         assert_eq!(pv, [WcsKeyword::real("PV2_2", 0.5)]);
+    }
+
+    #[test]
+    fn test_reference_pixel_maps_to_crval_above_180() {
+        let wcs = tan_builder().crval(350.0, 45.0).build().unwrap();
+        let sky = wcs
+            .pixel_to_celestial(PixelCoord::new(512.0, 512.0))
+            .unwrap();
+        assert_eq!(sky, CelestialCoord::new(350.0, 45.0));
+    }
+
+    // CDELT1 is positive here, so the pixel left of CRPIX lies just below
+    // α = 0 and must come back near 360°.
+    #[test]
+    fn test_pixel_to_celestial_returns_longitude_in_0_360() {
+        let wcs = tan_builder().crval(0.0, 45.0).build().unwrap();
+        for x in [511.0, 512.0, 513.0] {
+            let alpha = wcs
+                .pixel_to_celestial(PixelCoord::new(x, 512.0))
+                .unwrap()
+                .alpha_deg();
+            assert!((0.0..360.0).contains(&alpha), "x = {x}: α = {alpha}");
+        }
+    }
+
+    // CRPIX at the origin and one degree per pixel, so a pixel offset is an
+    // offset in intermediate world coordinates.
+    fn degree_grid(projection: Projection, crval: (f64, f64)) -> Wcs {
+        WcsBuilder::new()
+            .crpix(0.0, 0.0)
+            .crval(crval.0, crval.1)
+            .cd_matrix([[1.0, 0.0], [0.0, 1.0]])
+            .projection(projection)
+            .build()
+            .unwrap()
+    }
+
+    fn assert_alpha(projection: Projection, crval: (f64, f64), rows: &[((f64, f64), f64)]) {
+        let wcs = degree_grid(projection, crval);
+        for &((x, y), alpha) in rows {
+            let sky = wcs.pixel_to_celestial(PixelCoord::new(x, y)).unwrap();
+            assert_eq!(sky.alpha_deg(), alpha, "CRVAL {crval:?}, pixel ({x}, {y})");
+        }
+    }
+
+    // The expected longitudes in the tests below are what an independent FITS
+    // WCS implementation returns for the same header.
+    #[test]
+    fn test_pixel_to_celestial_longitude_in_0_360_for_positive_crval() {
+        let tan_rows = [
+            ((-190.0, 0.0), 274.6362276025826),
+            ((0.0, 0.0), 350.0),
+            ((170.0, 0.0), 63.728530946540786),
+        ];
+        assert_alpha(Projection::tan(), (350.0, 30.0), &tan_rows);
+        let sin_rows = [((0.5, 0.0), 350.57735271205564)];
+        assert_alpha(Projection::sin(), (350.0, 30.0), &sin_rows);
+        assert_alpha(
+            Projection::zea(),
+            (350.0, -40.0),
+            &[((-30.0, 20.0), 319.0058204997424)],
+        );
+        assert_alpha(
+            Projection::car(),
+            (350.0, 30.0),
+            &[((-10.0, 0.0), 338.4916066341777)],
+        );
+        assert_alpha(
+            Projection::ait(),
+            (350.0, 30.0),
+            &[((-10.0, 0.0), 338.48797601708077)],
+        );
+        assert_alpha(
+            Projection::mol(),
+            (350.0, -30.0),
+            &[((-10.0, 0.0), 337.22726322752646)],
+        );
+    }
+
+    #[test]
+    fn test_pixel_to_celestial_longitude_in_minus_360_0_for_negative_crval() {
+        let tan_rows = [
+            ((-190.0, 0.0), -85.36377239741738),
+            ((170.0, 0.0), -296.2714690534592),
+        ];
+        assert_alpha(Projection::tan(), (-10.0, 30.0), &tan_rows);
+        let seam_rows = [((0.0, 0.0), -180.0), ((-10.0, 0.0), -191.3943781683271)];
+        assert_alpha(Projection::tan(), (-180.0, 30.0), &seam_rows);
+        let ait_rows = [
+            ((10.0, 0.0), -358.48797601708077),
+            ((30.0, -20.0), -340.361595622014),
+        ];
+        assert_alpha(Projection::ait(), (-10.0, 30.0), &ait_rows);
+    }
+
+    #[test]
+    fn test_pixel_to_celestial_negative_zero_crval_counts_as_positive() {
+        assert_alpha(
+            Projection::tan(),
+            (-0.0, 30.0),
+            &[((-190.0, 0.0), 284.6362276025826)],
+        );
+    }
+
+    // CRVAL2 = 90° for a zenithal projection, and CRVAL2 = 0° for CAR, put the
+    // native pole on the celestial pole.
+    #[test]
+    fn test_pixel_to_celestial_longitude_range_with_shared_poles() {
+        let north = [
+            ((10.0, 10.0), 305.0),
+            ((0.0, 10.0), 350.0),
+            ((10.0, -10.0), 215.0),
+        ];
+        assert_alpha(Projection::tan(), (350.0, 90.0), &north);
+        let negative = [((-10.0, 10.0), -325.0), ((0.0, -10.0), -190.0)];
+        assert_alpha(Projection::tan(), (-10.0, 90.0), &negative);
+        let car = [((0.0, 0.0), 190.0), ((10.0, 0.0), 200.0)];
+        assert_alpha(Projection::car(), (190.0, 0.0), &car);
+        let car_negative = [
+            ((-10.0, 0.0), -200.0),
+            ((0.0, 0.0), -190.0),
+            ((10.0, 0.0), -180.0),
+        ];
+        assert_alpha(Projection::car(), (-190.0, 0.0), &car_negative);
+    }
+
+    // A point exactly on the 0° meridian comes back as the end of the range
+    // nearer CRVAL1.
+    #[test]
+    fn test_pixel_to_celestial_zero_meridian_takes_the_end_nearer_crval() {
+        assert_alpha(Projection::tan(), (360.0, 30.0), &[((0.0, 0.0), 360.0)]);
+        assert_alpha(Projection::car(), (190.0, 0.0), &[((170.0, 0.0), 360.0)]);
+        assert_alpha(Projection::car(), (10.0, 0.0), &[((-10.0, 0.0), 0.0)]);
+        assert_alpha(Projection::car(), (-10.0, 0.0), &[((10.0, 0.0), 0.0)]);
     }
 }

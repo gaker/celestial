@@ -121,7 +121,9 @@ impl Angle {
         }
     }
 
-    /// Wraps the angle to the range [-pi, +pi) (i.e., [-180, +180) degrees).
+    /// Wraps the angle to [-pi, +pi] (i.e., [-180, +180] degrees) with
+    /// [`wrap_pm_pi`](crate::angle::wrap_pm_pi). +180 degrees returns -180
+    /// degrees and -180 degrees returns +180 degrees, as ERFA `eraAnpm` does.
     ///
     /// Use this for longitude-like quantities or angular differences where
     /// you want the shortest arc representation.

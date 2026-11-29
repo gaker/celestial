@@ -11,6 +11,9 @@ pub struct SphericalRotation {
     alpha_p: f64,
     delta_p: f64,
     phi_p: f64,
+    // Output α keeps the sign of this longitude: αp from `new`, CRVAL1 from
+    // `from_crval`.
+    alpha_ref: f64,
     sin_delta_p: f64,
     cos_delta_p: f64,
     // Only used when δp = ±90°: a meridian (α_r, φ_r) common to both frames, from
@@ -63,6 +66,7 @@ impl SphericalRotation {
             alpha_p,
             delta_p,
             phi_p,
+            alpha_ref: alpha_p,
             sin_delta_p,
             cos_delta_p,
             pole_meridian: (alpha_r, phi_p),
@@ -97,14 +101,21 @@ impl SphericalRotation {
         Self::require_valid(given.chain(latpole), theta_0)?;
         let phi_p = lonpole.unwrap_or_else(|| Self::default_lonpole(delta_0, phi_0, theta_0));
         if theta_0 == 90.0 {
-            return Ok(Self::new(wrap_longitude(alpha_0)?, delta_0, phi_p));
+            let rotation = Self::new(wrap_longitude(alpha_0)?, delta_0, phi_p);
+            return Ok(Self {
+                alpha_ref: alpha_0,
+                ..rotation
+            });
         }
         let phi_offset = phi_p - phi_0;
         let delta_p = pole::delta_p(delta_0, theta_0, phi_offset, latpole.unwrap_or(90.0))?;
         let alpha_p = pole::alpha_p(alpha_0, delta_0, theta_0, phi_offset, delta_p);
         let rotation = Self::new(wrap_longitude(alpha_p)?, delta_p, phi_p);
         let crval = (wrap_longitude(alpha_0)?, delta_0);
-        Ok(rotation.measured_from(crval, (phi_0, theta_0)))
+        Ok(Self {
+            alpha_ref: alpha_0,
+            ..rotation.measured_from(crval, (phi_0, theta_0))
+        })
     }
 
     // With coincident poles the fiducial point pins the shared meridian
@@ -174,7 +185,12 @@ impl SphericalRotation {
         } else {
             self.rotate_oblique(lon, lat, to_native)
         };
-        Ok((wrap_longitude(lon)?, lat))
+        let lon = if to_native {
+            wrap_longitude(lon)?
+        } else {
+            celestial_longitude(lon, self.alpha_ref)?
+        };
+        Ok((lon, lat))
     }
 
     fn rotate_oblique(&self, lon: f64, lat: f64, to_native: bool) -> (f64, f64) {
@@ -271,6 +287,33 @@ impl SphericalRotation {
     pub fn delta_p_deg(&self) -> f64 {
         self.delta_p
     }
+}
+
+// Paper II eq. 2 adds arg(…) to αp and gives α no normal range. α keeps the
+// sign of `reference`: [0°, 360°] when it is ≥ 0, −0 included, and
+// [−360°, 0°] below 0. The 0° meridian takes the end of that range nearer
+// `reference`, and the upper end when both are 180° away. CRVAL1 = 360° then
+// maps to itself.
+fn celestial_longitude(deg: f64, reference: f64) -> WcsResult<f64> {
+    let wrapped = wrap_longitude(deg)?;
+    let (lower, upper) = if reference < 0.0 {
+        (-360.0, 0.0)
+    } else {
+        (0.0, 360.0)
+    };
+    Ok(if wrapped == 0.0 {
+        if reference >= lower + 180.0 {
+            upper
+        } else {
+            lower
+        }
+    } else if wrapped < lower {
+        wrapped + 360.0
+    } else if wrapped > upper {
+        wrapped - 360.0
+    } else {
+        wrapped
+    })
 }
 
 // A pair straddling the ±180° seam differs by nearly ±360°, and rounding that
@@ -465,6 +508,43 @@ mod tests {
         assert_eq!(to_celestial(&rot, 0.0, 0.0), (37.5, 0.0));
     }
 
+    // Celestial longitude keeps the sign of αp: [0°, 360°] for αp ≥ 0 and
+    // [−360°, 0°] otherwise. Native longitude stays in [−180°, 180°].
+    #[test]
+    fn test_rotation_celestial_longitude_follows_the_sign_of_alpha_p() {
+        let cases = [
+            (350.0, -90.0, 282.2076542985965),
+            (350.0, 0.0, 350.0),
+            (-10.0, 90.0, -302.2076542985965),
+            (190.0, 90.0, 257.7923457014035),
+            (190.0, 0.0, 190.0),
+        ];
+        for (alpha_p, phi, alpha) in cases {
+            let rot = SphericalRotation::new(alpha_p, 45.0, 180.0);
+            assert_eq!(
+                to_celestial(&rot, phi, 30.0).0,
+                alpha,
+                "αp {alpha_p}, φ {phi}"
+            );
+        }
+        let rot = SphericalRotation::new(350.0, 45.0, 180.0);
+        assert_eq!(
+            to_native(&rot, 282.2076542985965, 20.704811054635428).0,
+            -90.0
+        );
+    }
+
+    // The native south pole lands 180° from αp, on the 0° meridian for
+    // αp = ±180°.
+    #[test]
+    fn test_rotation_zero_meridian_takes_the_end_nearer_alpha_p() {
+        let cases = [(180.0, 360.0), (-180.0, 0.0), (190.0, 10.0), (170.0, 350.0)];
+        for (alpha_p, alpha) in cases {
+            let rot = SphericalRotation::new(alpha_p, 0.0, 0.0);
+            assert_eq!(to_celestial(&rot, 0.0, -90.0).0, alpha, "αp {alpha_p}");
+        }
+    }
+
     // At a pole of the output frame longitude has no value, and the one that
     // comes back stands for it.
     #[test]
@@ -524,11 +604,11 @@ mod tests {
         let rotated = crval_rotation((180.0, 45.0), 90.0, Some(90.0));
         assert_eq!(
             to_celestial(&default, 30.0, 60.0),
-            (-164.77484298932217, 17.829543848069374)
+            (195.22515701067783, 17.829543848069374)
         );
         assert_eq!(
             to_celestial(&rotated, 30.0, 60.0),
-            (-135.17038375556047, 52.10606741594716)
+            (224.82961624443953, 52.10606741594716)
         );
     }
 
@@ -544,7 +624,7 @@ mod tests {
         assert_eq!((north.delta_p, south.delta_p), (45.0, -45.0));
         assert_eq!(to_celestial(&north, 0.0, 0.0), crval);
         assert_eq!(to_celestial(&south, 0.0, 0.0), crval);
-        let north_sky = (-112.20765429859648, 62.1144331639063);
+        let north_sky = (247.79234570140352, 62.1144331639063);
         assert_eq!(to_celestial(&north, 30.0, 30.0), north_sky);
         let south_sky = (153.8998612177136, 10.182067403158909);
         assert_eq!(to_celestial(&south, 30.0, 30.0), south_sky);
@@ -560,13 +640,13 @@ mod tests {
         assert_eq!(given, absent);
         assert_eq!(
             to_celestial(&given, 60.0, 30.0),
-            (-131.33656448563264, 2.7149549662644747)
+            (228.66343551436736, 2.7149549662644747)
         );
     }
 
     // Here δp is 89.9999998°, and sin θ0, sin δ0 and sin δp all round to 1,
     // so both terms of eqs. 9 and 10 vanish. αp is then α0, and longitude is
-    // measured from the poles. 60 digits give −139.9999999 and
+    // measured from the poles. 60 digits give 220.0000001 and
     // 45.00000017320508; δp rounding 0.84 ulp high moves the latitude 1.2.
     #[test]
     fn test_fiducial_next_to_pole_measures_from_poles() {
@@ -574,7 +654,7 @@ mod tests {
         assert_eq!(rot.alpha_p, 10.0);
         assert_eq!(
             to_celestial(&rot, 30.0, 45.0),
-            (-139.9999999, 45.00000017320506)
+            (220.0000001, 45.00000017320506)
         );
     }
 
@@ -584,7 +664,7 @@ mod tests {
     fn test_from_crval_pole_crval() {
         let rot = SphericalRotation::from_crval(0.0, 90.0, 0.0, 90.0, None, None).unwrap();
         assert_eq!((rot.alpha_p, rot.delta_p), (0.0, 90.0));
-        assert_eq!(to_celestial(&rot, 45.0, 80.0), (-135.0, 80.0));
+        assert_eq!(to_celestial(&rot, 45.0, 80.0), (225.0, 80.0));
     }
 
     fn fiducial_rotation(
@@ -647,20 +727,16 @@ mod tests {
         );
     }
 
-    // CRVAL comes back exactly, its longitude in the normal range.
+    // CRVAL comes back exactly.
     #[test]
     fn test_from_crval_theta0_zero_maps_fiducial_to_crval() {
-        let alphas = [
-            (0.0, 0.0),
-            (45.0, 45.0),
-            (90.0, 90.0),
-            (180.0, 180.0),
-            (270.0, -90.0),
-            (315.0, -45.0),
-        ];
-        for (alpha_0, alpha) in alphas {
+        for alpha_0 in [0.0, 45.0, 90.0, 180.0, 270.0, 315.0] {
             let rot = crval_rotation((alpha_0, 0.0), 0.0, None);
-            assert_eq!(to_celestial(&rot, 0.0, 0.0), (alpha, 0.0), "α0 = {alpha_0}");
+            assert_eq!(
+                to_celestial(&rot, 0.0, 0.0),
+                (alpha_0, 0.0),
+                "α0 = {alpha_0}"
+            );
         }
     }
 
@@ -675,7 +751,7 @@ mod tests {
         let quarter = rot
             .native_to_celestial(NativeCoord::new(90.0, 0.0))
             .unwrap();
-        assert_eq!(quarter, CelestialCoord::new(-60.0, 0.0));
+        assert_eq!(quarter, CelestialCoord::new(300.0, 0.0));
     }
 
     // With δp = −90° eq. 2 reduces to α = αp + φp − φ and δ = −θ.
