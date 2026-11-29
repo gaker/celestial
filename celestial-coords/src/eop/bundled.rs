@@ -55,13 +55,24 @@ fn convert_entry(
     let record = record_with_present_columns(entry)?;
     let flags = EopFlags {
         source,
-        quality: EopQuality::HighPrecision,
+        quality: bundled_quality(&record, source),
         has_polar_motion: true,
         has_ut1_utc: true,
         has_cip_offsets: record.dx_encoded.is_some(),
         has_pole_rates: false,
     };
     Ok(record.with_flags(flags))
+}
+
+// The bundled data drops the finals2000A I/P flags. A finals2000A row gives LOD only for
+// days with IERS values, so a finals row without LOD is a prediction. The last row of IERS
+// values also has no LOD, so it is labelled a prediction too.
+fn bundled_quality(record: &EopRecord, source: EopSource) -> EopQuality {
+    if source == EopSource::IersFinals && record.lod_encoded.is_none() {
+        EopQuality::Predicted
+    } else {
+        EopQuality::HighPrecision
+    }
 }
 
 // The bundled data stores a blank column as zero, so a zero reads as absent. C04 also
@@ -103,6 +114,28 @@ mod tests {
 
         for window in combined.windows(2) {
             assert!(window[0].mjd < window[1].mjd);
+        }
+    }
+
+    // The bundled finals2000A rows past the end of C04 run from IERS rapid
+    // values into predictions. The last row is always a prediction.
+    #[test]
+    fn test_bundled_predictions_are_labelled_predicted() {
+        let combined = load_bundled_combined().unwrap();
+        let last = combined.last().unwrap();
+        assert_eq!(last.flags.source, EopSource::IersFinals);
+        assert_eq!(last.flags.quality, EopQuality::Predicted);
+        let finals = combined
+            .iter()
+            .filter(|r| r.flags.source == EopSource::IersFinals);
+        for record in finals {
+            let predicted = record.flags.quality == EopQuality::Predicted;
+            assert_eq!(
+                predicted,
+                record.lod_encoded.is_none(),
+                "MJD {}",
+                record.mjd
+            );
         }
     }
 

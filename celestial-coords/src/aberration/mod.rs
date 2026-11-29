@@ -13,6 +13,7 @@ use celestial_time::scales::tt::TT;
 use coefficients::Coefficients;
 
 pub struct EarthState {
+    pub barycentric_position: Vector3,
     pub barycentric_velocity: Vector3,
     pub heliocentric_position: Vector3,
 }
@@ -36,6 +37,7 @@ const SUN_SERIES: [Series; 3] = [
 pub fn compute_earth_state(tt: &TT) -> CoordResult<EarthState> {
     let t = julian_years_since_j2000(tt)?;
     let mut heliocentric_position = [0.0; 3];
+    let mut barycentric_position = [0.0; 3];
     let mut barycentric_velocity = [0.0; 3];
     for axis in 0..3 {
         let mut sums = (0.0, 0.0);
@@ -43,9 +45,11 @@ pub fn compute_earth_state(tt: &TT) -> CoordResult<EarthState> {
         heliocentric_position[axis] = sums.0;
         // The Earth's barycentric motion is its heliocentric motion plus the Sun's.
         accumulate_series(t, &SUN_SERIES[axis], &mut sums);
+        barycentric_position[axis] = sums.0;
         barycentric_velocity[axis] = sums.1 / DAYS_PER_JULIAN_YEAR;
     }
     Ok(EarthState {
+        barycentric_position: rotate_to_bcrs(barycentric_position),
         barycentric_velocity: rotate_to_bcrs(barycentric_velocity),
         heliocentric_position: rotate_to_bcrs(heliocentric_position),
     })

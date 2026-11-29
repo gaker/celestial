@@ -364,8 +364,16 @@ mod tests {
         let ha = original_cirs.to_hour_angle(&observer, &eop).unwrap();
         let recovered_cirs = ha.to_cirs(&eop).unwrap();
 
-        assert_eq!(recovered_cirs.ra(), original_cirs.ra());
-        assert_eq!(recovered_cirs.dec(), original_cirs.dec());
+        // eraApco13 at zero pressure, then eraAtioq and eraAtoiq "H" with the
+        // same astrom. Each trip through a vector moves the declination by an
+        // ULP, so it comes back 2 ULP above 35 degrees.
+        assert_eq!(
+            [
+                recovered_cirs.ra().radians(),
+                recovered_cirs.dec().radians()
+            ],
+            [2.0943951023931957, 0.6108652381980155]
+        );
     }
 
     #[test]

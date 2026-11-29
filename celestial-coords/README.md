@@ -71,7 +71,7 @@ Each type is in the `frames` module under its own name, e.g. `celestial_coords::
 
 ## Find a star in your sky
 
-This example takes Sirius from the catalog to azimuth and elevation at Keck, at MJD 60000.35:
+This example takes Sirius from the catalog to azimuth and elevation at Keck, at UTC MJD 60000.35:
 
 ```rust
 use celestial_coords::eop::EopProvider;
@@ -81,11 +81,14 @@ use celestial_coords::transforms::CoordinateFrame;
 use celestial_core::constants::MJD_ZERO_POINT;
 use celestial_core::location::Location;
 use celestial_time::julian::JulianDate;
-use celestial_time::scales::tt::TT;
+use celestial_time::scales::conversions::{ToTAI, ToTT};
+use celestial_time::scales::utc::UTC;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // EOP tables are indexed by UTC MJD; precession and nutation take TT.
     let mjd = 60000.35;
-    let epoch = TT::from_julian_date(JulianDate::new(MJD_ZERO_POINT, mjd));
+    let utc = UTC::from_julian_date(JulianDate::new(MJD_ZERO_POINT, mjd));
+    let epoch = utc.to_tai()?.to_tt()?;
     let eop = EopProvider::bundled()?.get(mjd)?;
     let keck = Location::from_degrees(19.8283, -155.4783, 4145.0)?;
 
@@ -99,7 +102,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         hour_angle.hour_angle().hours(),
         horizon.azimuth().degrees(),
         horizon.elevation().degrees()
-    ); // HA = 1.575 h, az = 214.02°, el = 46.68°
+    ); // HA = 1.595 h, az = 214.36°, el = 46.53°
     Ok(())
 }
 ```
@@ -112,6 +115,7 @@ Every celestial frame converts through ICRS. The geocentric and terrestrial fram
 
 ```text
 ICRS (catalog)
+  | annual parallax, when the position has a distance (up to 0.77")
   | light deflection by the Sun (up to about 1.75" at the solar limb)
   | annual aberration (about 20.5")
   v
@@ -127,7 +131,9 @@ TIRS
 ITRS (Earth-fixed)
 ```
 
-From CIRS you can also go to `HourAnglePosition` with `CIRSPosition::to_hour_angle(observer, eop)`, and from there to `TopocentricPosition` with `to_topocentric()`.
+From CIRS you can also go to `HourAnglePosition` with `CIRSPosition::to_hour_angle(observer, eop)`, and from there to `TopocentricPosition` with `to_topocentric()`. The hour angle and declination include polar motion from `eop`, so they are measured about the ITRS pole, as ERFA's `eraAtioq` measures them.
+
+The parallax step uses the observer's barycentric position. `CIRSPosition::to_icrs` and `GCRSPosition::to_icrs` remove it again when the position has a distance, so a round trip returns the catalog place. ERFA's `eraAticq` takes no parallax and leaves it in.
 
 ### The `CoordinateFrame` trait
 
@@ -168,7 +174,7 @@ The CIRS to TIRS and TIRS to ITRS steps need UT1-UTC and polar motion. The bundl
 use celestial_coords::eop::EopProvider;
 
 let provider = EopProvider::bundled()?;
-let params = provider.get(60000.0)?; // MJD
+let params = provider.get(60000.0)?; // UTC MJD
 
 println!("UT1-UTC = {:.4} s", params.ut1_utc); // seconds
 println!("x_p = {:.6}\", y_p = {:.6}\"", params.x_p, params.y_p); // arcseconds

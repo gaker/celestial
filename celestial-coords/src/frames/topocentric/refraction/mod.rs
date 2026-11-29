@@ -32,12 +32,14 @@ pub trait RefractionModel {
     fn constants(&self, weather: &Weather) -> CoordResult<(f64, f64)>;
 
     // In vacuo minus observed zenith distance (radians) at observed zenith distance
-    // `observed_zd` (radians), from A tan z + B tan^3 z.
+    // `observed_zd` (radians), from A tan z + B tan^3 z. Below an elevation whose sine is
+    // MIN_SIN_ELEVATION, tan z is held at sin z / MIN_SIN_ELEVATION, where B tan^3 z would
+    // otherwise outgrow A tan z and turn the refraction negative.
     fn refraction_at(&self, weather: &Weather, observed_zd: f64) -> CoordResult<f64> {
         check_zenith_distance(observed_zd)?;
         let (a, b) = self.constants(weather)?;
-        let t = libm::tan(observed_zd);
-        finite_refraction(a * t + b * t * t * t)
+        let (sin_zd, cos_zd) = libm::sincos(observed_zd);
+        finite_refraction(two_term(a, b, sin_zd, cos_zd))
     }
 
     // The observed zenith distance (radians) of a source at vacuum zenith distance `vacuum_zd`
@@ -69,6 +71,18 @@ fn check_zenith_distance(zenith_distance: f64) -> CoordResult<()> {
             "zenith distance must be between 0 and 90 degrees",
         ))
     }
+}
+
+// (A + B tan^2 z) tan z from the sine and cosine of the observed zenith distance, with the
+// cosine held at MIN_SIN_ELEVATION or above.
+fn two_term(a: f64, b: f64, sin_zd: f64, cos_zd: f64) -> f64 {
+    let tz = sin_zd
+        / if cos_zd > MIN_SIN_ELEVATION {
+            cos_zd
+        } else {
+            MIN_SIN_ELEVATION
+        };
+    (a + b * tz * tz) * tz
 }
 
 fn finite_refraction(refraction: f64) -> CoordResult<f64> {
@@ -178,13 +192,7 @@ impl TopocentricPosition {
         };
         let s = libm::sqrt(x * x + y * y);
         let zdo = libm::atan2(s, z);
-        let tz = s / if z > MIN_SIN_ELEVATION {
-            z
-        } else {
-            MIN_SIN_ELEVATION
-        };
-        let dref = (refraction.a + refraction.b * tz * tz) * tz;
-        (az, zdo, dref)
+        (az, zdo, two_term(refraction.a, refraction.b, s, z))
     }
 }
 
@@ -303,22 +311,37 @@ mod tests {
         assert_eq!((refraction.a(), refraction.b()), expected);
     }
 
+    // The closed form near the horizon is held at the value for an elevation
+    // whose sine is MIN_SIN_ELEVATION, as eraAtoiq holds it, so it stays
+    // positive down to the horizon. atmospheric_refraction is eraAtoiq's
+    // refraction step for the same observed place.
     #[test]
-    fn test_closed_form_refraction_at_is_the_two_term_formula() {
+    fn test_closed_form_refraction_at_matches_the_observed_place_refraction() {
+        let observer = test_observer();
         let conditions = [
             Weather::new(1013.25, 15.0, 0.5, 0.574).unwrap(),
             Weather::new(600.0, -20.0, 1.0, 0.4).unwrap(),
             Weather::new(1013.25, 30.0, 0.5, 1000.0).unwrap(),
         ];
-        let degrees = [0.0, 10.0, 45.0, 70.0, 80.0, 85.0, 89.0];
+        let elevations = [90.0, 80.0, 45.0, 20.0, 10.0, 5.0, 3.0, 2.0, 1.0, 0.1, 0.0];
         for weather in conditions {
-            let (a, b) = ClosedForm.constants(&weather).unwrap();
-            for z in degrees.map(|d| d * DEG_TO_RAD) {
-                let t = libm::tan(z);
+            let refraction = Refraction::from_model(&ClosedForm, &weather).unwrap();
+            for elevation in elevations.map(|d| d * DEG_TO_RAD) {
+                let place = TopocentricPosition::new(
+                    Angle::ZERO,
+                    Angle::from_radians(elevation),
+                    observer,
+                    TT::j2000(),
+                )
+                .unwrap();
+                let at = ClosedForm
+                    .refraction_at(&weather, HALF_PI - elevation)
+                    .unwrap();
+                assert!(at >= 0.0, "{weather:?} {elevation}: {at}");
                 assert_eq!(
-                    ClosedForm.refraction_at(&weather, z).unwrap(),
-                    a * t + b * t * t * t,
-                    "{weather:?} {z}"
+                    at,
+                    place.atmospheric_refraction(&refraction).radians(),
+                    "{weather:?} {elevation}"
                 );
             }
         }

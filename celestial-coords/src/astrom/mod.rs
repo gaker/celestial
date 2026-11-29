@@ -11,7 +11,7 @@ use crate::frames::cirs::CIRSPosition;
 use crate::frames::gcrs::GCRSPosition;
 use crate::frames::icrs::ICRSPosition;
 use celestial_core::cio::{gcrs_to_cirs_matrix, CioSolution};
-use celestial_core::constants::{AU_M, SECONDS_PER_DAY_F64};
+use celestial_core::constants::{ARCSEC_TO_RAD, AU_M, SECONDS_PER_DAY_F64};
 use celestial_core::location::Location;
 use celestial_core::matrix::{RotationMatrix3, Vector3};
 use celestial_core::precession::PrecessionIAU2006;
@@ -28,6 +28,7 @@ const AU_PER_DAY_M_PER_S: f64 = AU_M / SECONDS_PER_DAY_F64;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Astrom {
     epoch: TT,
+    barycentric_position: Vector3,
     sun_to_observer: Vector3,
     sun_distance_au: f64,
     velocity_c: Vector3,
@@ -72,6 +73,7 @@ impl Astrom {
         let (velocity_c, bm1) = observer_motion(earth.barycentric_velocity + velocity_au_day);
         Ok(Self {
             epoch: *epoch,
+            barycentric_position: earth.barycentric_position + position_au,
             sun_to_observer: sun_to_observer.normalize()?,
             sun_distance_au: sun_to_observer.magnitude(),
             velocity_c,
@@ -82,6 +84,12 @@ impl Astrom {
 
     pub fn epoch(&self) -> TT {
         self.epoch
+    }
+
+    // The observer's position relative to the solar-system barycentre, au,
+    // BCRS axes.
+    pub fn barycentric_position(&self) -> Vector3 {
+        self.barycentric_position
     }
 
     // Unit vector from the Sun to the observer, BCRS axes.
@@ -113,11 +121,7 @@ impl Astrom {
 
     pub fn gcrs_to_icrs(&self, gcrs: &GCRSPosition) -> CoordResult<ICRSPosition> {
         check_epoch(self.epoch, gcrs.epoch())?;
-        let mut icrs = ICRSPosition::from_unit_vector(self.natural(gcrs.unit_vector())?)?;
-        if let Some(distance) = gcrs.distance() {
-            icrs.set_distance(distance);
-        }
-        Ok(icrs)
+        self.icrs_from_gcrs_vector(gcrs.unit_vector(), gcrs.distance())
     }
 
     pub fn gcrs_to_cirs(&self, gcrs: &GCRSPosition) -> CoordResult<CIRSPosition> {
@@ -142,17 +146,18 @@ impl Astrom {
     pub fn cirs_to_icrs(&self, cirs: &CIRSPosition) -> CoordResult<ICRSPosition> {
         check_epoch(self.epoch, cirs.epoch())?;
         let p = self.gcrs_to_cirs.transpose() * cirs.unit_vector();
-        let mut icrs = ICRSPosition::from_unit_vector(self.natural(p)?)?;
-        if let Some(distance) = cirs.distance() {
-            icrs.set_distance(distance);
-        }
-        Ok(icrs)
+        self.icrs_from_gcrs_vector(p, cirs.distance())
     }
 
-    // ICRS catalogue direction to the GCRS direction seen from the geocentre:
-    // light deflection by the Sun, then annual aberration.
+    // ICRS catalogue direction to the GCRS direction seen by the observer:
+    // annual parallax when the position has a distance, light deflection by
+    // the Sun, then aberration.
     fn apparent(&self, icrs: &ICRSPosition) -> CoordResult<Vector3> {
-        let p = icrs.unit_vector().normalize()?;
+        let p = match icrs.distance() {
+            Some(distance) => icrs.unit_vector() - self.barycentric_position * parallax(distance),
+            None => icrs.unit_vector(),
+        };
+        let p = p.normalize()?;
         let deflected = apply_light_deflection(p, self.sun_to_observer, self.sun_distance_au);
         Ok(aberrate(
             deflected,
@@ -162,9 +167,35 @@ impl Astrom {
         ))
     }
 
-    fn natural(&self, apparent: Vector3) -> CoordResult<Vector3> {
+    fn icrs_from_gcrs_vector(
+        &self,
+        apparent: Vector3,
+        distance: Option<Distance>,
+    ) -> CoordResult<ICRSPosition> {
         let deflected = unaberrate(apparent, self.velocity_c, self.sun_distance_au, self.bm1)?;
-        remove_light_deflection(deflected, self.sun_to_observer, self.sun_distance_au)
+        let p = remove_light_deflection(deflected, self.sun_to_observer, self.sun_distance_au)?;
+        let Some(distance) = distance else {
+            return ICRSPosition::from_unit_vector(p);
+        };
+        let mut icrs = ICRSPosition::from_unit_vector(self.remove_parallax(p, distance)?)?;
+        icrs.set_distance(distance);
+        Ok(icrs)
+    }
+
+    // The barycentric direction u that `apparent` shifts to the unit vector
+    // `p`: u = s p + k e, with e the observer's barycentric position and k
+    // the parallax, where s > 0 makes |u| = 1.
+    fn remove_parallax(&self, p: Vector3, distance: Distance) -> CoordResult<Vector3> {
+        let (e, k) = (self.barycentric_position, parallax(distance));
+        let pe = p.dot(&e);
+        let discriminant = 1.0 - k * k * (e.magnitude_squared() - pe * pe);
+        if discriminant.is_nan() || discriminant < 0.0 {
+            return Err(CoordError::invalid_coordinate(
+                "no direction at this distance from the barycentre is seen in this direction",
+            ));
+        }
+        let s = libm::sqrt(discriminant) - k * pe;
+        Ok((p * s + e * k).normalize()?)
     }
 
     fn cirs_from_gcrs_vector(
@@ -178,6 +209,11 @@ impl Astrom {
         }
         Ok(cirs)
     }
+}
+
+// The parallax in radians: one au over the distance.
+fn parallax(distance: Distance) -> f64 {
+    distance.parallax_arcsec() * ARCSEC_TO_RAD
 }
 
 fn check_epoch(context: TT, epoch: TT) -> CoordResult<()> {
@@ -259,6 +295,82 @@ mod tests {
             )
         );
         assert_eq!(astrom.bm1(), 0.9999999951311597);
+    }
+
+    // Barnard's Star at its catalog place, parallax 546.98 mas, no proper
+    // motion.
+    fn barnard() -> ICRSPosition {
+        use celestial_core::angle::Angle;
+        let distance = Distance::from_parallax_milliarcsec(546.98).unwrap();
+        ICRSPosition::with_distance(
+            Angle::from_radians(4.702763489559941),
+            Angle::from_radians(0.08271813456901925),
+            distance,
+        )
+        .unwrap()
+    }
+
+    fn cirs_radians(cirs: &CIRSPosition) -> [f64; 2] {
+        [cirs.ra().radians(), cirs.dec().radians()]
+    }
+
+    // eraAtciq with the parallax and no proper motion or radial velocity,
+    // after eraApco13 (site) and eraApci13 (geocentre) at the same epoch.
+    #[test]
+    fn icrs_to_cirs_applies_parallax_as_erfa_does() {
+        let (tt, mjd) = july_2024();
+        let eop = EopRecord::new(mjd, 0.1234567, 0.3456789, -0.1234567)
+            .unwrap()
+            .to_parameters();
+        let site = Astrom::for_site(&tt, &eop, &north_site()).unwrap();
+        assert_eq!(
+            cirs_radians(&site.icrs_to_cirs(&barnard()).unwrap()),
+            [4.702656993365677, 0.08267846264450016]
+        );
+        let geocentre = Astrom::new(&tt).unwrap();
+        assert_eq!(
+            cirs_radians(&geocentre.icrs_to_cirs(&barnard()).unwrap()),
+            [4.702655839203921, 0.08267849306957689]
+        );
+    }
+
+    // ERFA's inverse, eraAticq, takes no parallax, so this pins our own
+    // round trip. It lands 1e-13 rad from the catalog place, the size of the
+    // error the iterative aberration and deflection inverses leave; leaving
+    // the parallax in would put it 1.5e-6 rad away.
+    #[test]
+    fn cirs_to_icrs_removes_parallax() {
+        let (tt, mjd) = july_2024();
+        let eop = EopRecord::new(mjd, 0.1234567, 0.3456789, -0.1234567)
+            .unwrap()
+            .to_parameters();
+        let astrom = Astrom::for_site(&tt, &eop, &north_site()).unwrap();
+        let star = barnard();
+        let back = astrom
+            .cirs_to_icrs(&astrom.icrs_to_cirs(&star).unwrap())
+            .unwrap();
+        assert_eq!(back.distance(), star.distance());
+        assert_eq!(
+            [back.ra().radians(), back.dec().radians()],
+            [4.702763489560039, 0.08271813456903791]
+        );
+    }
+
+    // At 1e-4 au from the barycentre, an observer 1 au out sees the source
+    // only within 1e-4 rad of the barycentre's direction.
+    #[test]
+    fn parallax_removal_without_a_solution_is_an_error() {
+        let tt = july_2024().0;
+        let astrom = Astrom::new(&tt).unwrap();
+        let away = -astrom.barycentric_position();
+        let gcrs = GCRSPosition::with_distance(
+            celestial_core::angle::Angle::from_radians(libm::atan2(away.y, away.x)),
+            celestial_core::angle::Angle::from_radians(0.0),
+            tt,
+            Distance::from_au(1e-4).unwrap(),
+        )
+        .unwrap();
+        assert!(astrom.gcrs_to_icrs(&gcrs).is_err());
     }
 
     #[test]

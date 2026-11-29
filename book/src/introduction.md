@@ -16,11 +16,14 @@ use celestial_coords::transforms::CoordinateFrame;
 use celestial_core::constants::MJD_ZERO_POINT;
 use celestial_core::location::Location;
 use celestial_time::julian::JulianDate;
-use celestial_time::scales::tt::TT;
+use celestial_time::scales::conversions::{ToTAI, ToTT};
+use celestial_time::scales::utc::UTC;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // EOP tables are indexed by UTC MJD; precession and nutation take TT.
     let mjd = 60000.35;
-    let epoch = TT::from_julian_date(JulianDate::new(MJD_ZERO_POINT, mjd));
+    let utc = UTC::from_julian_date(JulianDate::new(MJD_ZERO_POINT, mjd));
+    let epoch = utc.to_tai()?.to_tt()?;
     let eop = EopProvider::bundled()?.get(mjd)?;
     let keck = Location::from_degrees(19.8283, -155.4783, 4145.0)?;
 
@@ -34,7 +37,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         hour_angle.hour_angle().hours(),
         horizon.azimuth().degrees(),
         horizon.elevation().degrees()
-    ); // HA = 1.575 h, az = 214.02°, el = 46.68°
+    ); // HA = 1.595 h, az = 214.36°, el = 46.53°
     Ok(())
 }
 ```
