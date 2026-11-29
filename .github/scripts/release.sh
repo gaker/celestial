@@ -15,9 +15,12 @@
 # check fails when crates.io already has any crate at this version. With
 # --resume it accepts that, for finishing a release that stopped partway.
 #
-# publish waits PUBLISH_INTERVAL seconds (default 60) between crates. When
-# crates.io rate-limits a publish (HTTP 429), it waits until the time crates.io
-# gives and retries, at most RATE_LIMIT_RETRIES times (default 3). In GitHub
+# publish runs cargo publish for each crate in dependency order. cargo returns
+# once the crate is in the index, so the next crate can depend on it. A release
+# of new versions stays under the crates.io burst of 30, so publish does not
+# wait between crates. When crates.io rate-limits a publish (HTTP 429), it
+# waits until the time crates.io gives and retries, at most RATE_LIMIT_RETRIES
+# times (default 3). In GitHub
 # Actions with id-token: write, it requests a crates.io trusted publishing
 # token before each crate and revokes it afterwards, because one token expires
 # after 30 minutes. Elsewhere it uses the credentials from `cargo login`.
@@ -29,7 +32,6 @@ readonly CRATE_SIZE_LIMIT=$((10 * 1024 * 1024))
 readonly USER_AGENT="celestial-release (https://github.com/gaker/celestial)"
 readonly TOKENS_URL="https://crates.io/api/v1/trusted_publishing/tokens"
 readonly SEMVER='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
-PUBLISH_INTERVAL=${PUBLISH_INTERVAL:-60}
 RATE_LIMIT_RETRIES=${RATE_LIMIT_RETRIES:-3}
 
 die() {
@@ -312,7 +314,7 @@ publish_crate() {
 }
 
 publish() {
-  local version states pending crate published_one=false
+  local version states pending crate
   version=$(workspace_version)
   states=$(registry_states "$version") || exit 1
   if in_github_actions && grep -q ' new$' <<< "$states"; then
@@ -322,11 +324,7 @@ Trusted publishing works only for existing crates. Publish this release from a m
   pending=$(grep -v ' published$' <<< "$states" | cut -d' ' -f1 || true)
   grep ' published$' <<< "$states" | cut -d' ' -f1 | sed "s/$/ $version is already on crates.io, skipping/" || true
   for crate in $pending; do
-    if [[ $published_one == true ]]; then
-      sleep "$PUBLISH_INTERVAL"
-    fi
     publish_crate "$crate" "$version"
-    published_one=true
   done
   echo "Every crate is on crates.io at $version"
 }
