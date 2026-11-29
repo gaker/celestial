@@ -26,7 +26,7 @@
 //! let tt_centuries = jd_to_centuries(jd1, jd2);
 //! let nut = NutationIAU2006A::new().compute(jd1, jd2)?;
 //! let npb_matrix =
-//!     PrecessionIAU2006::new().npb_matrix_iau2006a(tt_centuries, nut.delta_psi, nut.delta_eps);
+//!     PrecessionIAU2006::new().npb_matrix_iau2006a(tt_centuries, nut.delta_psi, nut.delta_eps)?;
 //!
 //! let solution = CioSolution::calculate(&npb_matrix, tt_centuries)?;
 //! let cirs_matrix = gcrs_to_cirs_matrix(solution.cip.x, solution.cip.y, solution.s)?;

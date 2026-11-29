@@ -35,6 +35,7 @@
 
 use super::types::{FukushimaWilliamsAngles, PrecessionResult};
 use crate::constants::ARCSEC_TO_RAD;
+use crate::errors::{AstroError, AstroResult, MathErrorKind};
 use crate::math::polynomial;
 use crate::matrix::RotationMatrix3;
 use crate::obliquity::iau_2006_obliquity_at;
@@ -146,10 +147,19 @@ impl PrecessionIAU2006 {
     /// - `psi_bar`: precession in longitude
     /// - `epsilon_a`: mean obliquity of the ecliptic
     ///
+    /// # Errors
+    ///
+    /// Returns a `NotFinite` math error if `t` is NaN or infinite.
+    ///
     /// # Note
     ///
     /// The polynomials use Horner's method for numerical stability.
-    pub fn fukushima_williams_angles(&self, t: f64) -> FukushimaWilliamsAngles {
+    pub fn fukushima_williams_angles(&self, t: f64) -> AstroResult<FukushimaWilliamsAngles> {
+        finite(t, "Julian centuries must be finite")?;
+        Ok(self.fukushima_williams_angles_at(t))
+    }
+
+    fn fukushima_williams_angles_at(&self, t: f64) -> FukushimaWilliamsAngles {
         FukushimaWilliamsAngles {
             gamma_bar: polynomial(&GAMMA_BAR_ARCSEC, t) * ARCSEC_TO_RAD,
             phi_bar: polynomial(&PHI_BAR_ARCSEC, t) * ARCSEC_TO_RAD,
@@ -159,7 +169,7 @@ impl PrecessionIAU2006 {
     }
 
     fn bias_precession_at(&self, t: f64) -> RotationMatrix3 {
-        fw_matrix(&self.fukushima_williams_angles(t))
+        fw_matrix(&self.fukushima_williams_angles_at(t))
     }
 
     /// Computes the combined nutation-precession-bias (NPB) matrix for IAU 2006/2000A.
@@ -184,14 +194,36 @@ impl PrecessionIAU2006 {
     ///
     /// A rotation matrix that transforms from GCRS to the true equator and
     /// equinox of date, incorporating frame bias, precession, and nutation.
-    pub fn npb_matrix_iau2006a(&self, tt_centuries: f64, dpsi: f64, deps: f64) -> RotationMatrix3 {
-        let fw = self.fukushima_williams_angles(tt_centuries);
-        fw_matrix(&FukushimaWilliamsAngles {
+    ///
+    /// # Errors
+    ///
+    /// Returns a `NotFinite` math error if any argument is NaN or infinite.
+    pub fn npb_matrix_iau2006a(
+        &self,
+        tt_centuries: f64,
+        dpsi: f64,
+        deps: f64,
+    ) -> AstroResult<RotationMatrix3> {
+        finite(dpsi, "Nutation in longitude must be finite")?;
+        finite(deps, "Nutation in obliquity must be finite")?;
+        let fw = self.fukushima_williams_angles(tt_centuries)?;
+        Ok(fw_matrix(&FukushimaWilliamsAngles {
             psi_bar: fw.psi_bar + dpsi,
             epsilon_a: fw.epsilon_a + deps,
             ..fw
-        })
+        }))
     }
+}
+
+fn finite(value: f64, message: &str) -> AstroResult<()> {
+    if value.is_finite() {
+        return Ok(());
+    }
+    Err(AstroError::math_error(
+        "IAU 2006 precession",
+        MathErrorKind::NotFinite,
+        message,
+    ))
 }
 
 // The frame bias is the F-W matrix at J2000.0. It never changes, so it is built once.

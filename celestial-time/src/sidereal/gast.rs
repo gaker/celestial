@@ -33,7 +33,7 @@ fn calculate_npb_matrix_iau2006a(
     let deps = nutation_result.nutation_obliquity();
 
     let precession_calc = celestial_core::precession::PrecessionIAU2006::new();
-    let npb_matrix = precession_calc.npb_matrix_iau2006a(t, dpsi, deps);
+    let npb_matrix = precession_calc.npb_matrix_iau2006a(t, dpsi, deps)?;
 
     Ok(npb_matrix)
 }

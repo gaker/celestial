@@ -29,7 +29,7 @@ let npb = PrecessionIAU2006::new().npb_matrix_iau2006a(
     jd_to_centuries(jd1, jd2),
     nutation.delta_psi,
     nutation.delta_eps,
-);
+)?;
 
 let (ra, dec) = (npb * polaris).to_spherical();
 println!(
@@ -243,9 +243,10 @@ println!("{err}");
 
 ## Edge cases
 
-- `fukushima_williams_angles` and `npb_matrix_iau2006a` take Julian centuries directly
-  and do not check them. Compute the nutation first: its `compute` call checks the
-  date, and you need its Δψ and Δε for the matrix anyway.
+- `fukushima_williams_angles` and `npb_matrix_iau2006a` take Julian centuries directly.
+  They return an error for NaN or infinite input, but they don't apply the 20-century
+  limit, so the date check happens in the nutation `compute` call you make to get Δψ
+  and Δε.
 - `NutationResult` holds the nutation alone. The IAU 2000A frame bias and precession-rate
   corrections are inside the precession models, not added to Δψ and Δε.
 

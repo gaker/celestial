@@ -1,4 +1,5 @@
 use crate::constants::{ARCSEC_TO_RAD, J2000_JD};
+use crate::errors::{AstroError, MathErrorKind};
 use crate::matrix::RotationMatrix3;
 use crate::precession::iau2006::fw_matrix;
 use crate::precession::{FukushimaWilliamsAngles, PrecessionIAU2006};
@@ -87,7 +88,7 @@ fn test_combined_matrix_consistency() {
 fn test_fukushima_williams_angles_match_erfa_pfw06_at_j2000() {
     let p = PrecessionIAU2006::new();
     assert_eq!(
-        p.fukushima_williams_angles(0.0),
+        p.fukushima_williams_angles(0.0).unwrap(),
         FukushimaWilliamsAngles {
             gamma_bar: -2.5660218513765524e-7,
             phi_bar: 0.4090926336600278,
@@ -100,8 +101,8 @@ fn test_fukushima_williams_angles_match_erfa_pfw06_at_j2000() {
 #[test]
 fn test_fukushima_williams_angles_change_with_time() {
     let p = PrecessionIAU2006::new();
-    let fw0 = p.fukushima_williams_angles(0.0);
-    let fw1 = p.fukushima_williams_angles(1.0);
+    let fw0 = p.fukushima_williams_angles(0.0).unwrap();
+    let fw1 = p.fukushima_williams_angles(1.0).unwrap();
     assert_ne!(fw0.gamma_bar, fw1.gamma_bar);
     assert_ne!(fw0.phi_bar, fw1.phi_bar);
     assert_ne!(fw0.psi_bar, fw1.psi_bar);
@@ -111,22 +112,24 @@ fn test_fukushima_williams_angles_change_with_time() {
 #[test]
 fn test_fw_angles_to_matrix_returns_rotation() {
     let p = PrecessionIAU2006::new();
-    let matrix = fw_matrix(&p.fukushima_williams_angles(0.5));
+    let matrix = fw_matrix(&p.fukushima_williams_angles(0.5).unwrap());
     assert!(matrix.is_rotation_matrix(1e-14));
 }
 
 #[test]
 fn test_npb_matrix_returns_rotation() {
     let p = PrecessionIAU2006::new();
-    let matrix = p.npb_matrix_iau2006a(0.5, 0.001 * ARCSEC_TO_RAD, 0.0005 * ARCSEC_TO_RAD);
+    let matrix = p
+        .npb_matrix_iau2006a(0.5, 0.001 * ARCSEC_TO_RAD, 0.0005 * ARCSEC_TO_RAD)
+        .unwrap();
     assert!(matrix.is_rotation_matrix(1e-14));
 }
 
 #[test]
 fn test_npb_matrix_with_zero_nutation() {
     let p = PrecessionIAU2006::new();
-    let fw = fw_matrix(&p.fukushima_williams_angles(0.5));
-    let npb_matrix = p.npb_matrix_iau2006a(0.5, 0.0, 0.0);
+    let fw = fw_matrix(&p.fukushima_williams_angles(0.5).unwrap());
+    let npb_matrix = p.npb_matrix_iau2006a(0.5, 0.0, 0.0).unwrap();
     assert_eq!(npb_matrix, fw);
 }
 
@@ -136,4 +139,35 @@ fn test_two_part_date_equivalence() {
     let r1 = p.compute(J2000_JD, 1000.0).unwrap();
     let r2 = p.compute(J2000_JD + 500.0, 500.0).unwrap();
     assert_eq!(r1.bias_precession_matrix, r2.bias_precession_matrix);
+}
+
+fn not_finite_kind<T: std::fmt::Debug>(result: crate::errors::AstroResult<T>) -> MathErrorKind {
+    match result {
+        Err(AstroError::MathError { kind, .. }) => kind,
+        other => panic!("expected a math error, got {other:?}"),
+    }
+}
+
+#[test]
+fn test_fukushima_williams_angles_reject_non_finite_centuries() {
+    let p = PrecessionIAU2006::new();
+    for t in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let kind = not_finite_kind(p.fukushima_williams_angles(t));
+        assert_eq!(kind, MathErrorKind::NotFinite, "{t}");
+    }
+}
+
+#[test]
+fn test_npb_matrix_rejects_non_finite_inputs() {
+    let p = PrecessionIAU2006::new();
+    let cases = [
+        (f64::NAN, 0.0, 0.0),
+        (f64::INFINITY, 0.0, 0.0),
+        (0.5, f64::NAN, 0.0),
+        (0.5, 0.0, f64::NEG_INFINITY),
+    ];
+    for (t, dpsi, deps) in cases {
+        let kind = not_finite_kind(p.npb_matrix_iau2006a(t, dpsi, deps));
+        assert_eq!(kind, MathErrorKind::NotFinite, "{t} {dpsi} {deps}");
+    }
 }

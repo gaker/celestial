@@ -40,7 +40,7 @@ pub struct LunarOrientation {
 
 pub fn compute_lunar_orientation(epoch: &TT) -> CoordResult<LunarOrientation> {
     let args = MeanArguments::at(epoch)?;
-    let moon = moon_gcrs(&args);
+    let moon = moon_gcrs(&args)?;
     let to_ecliptic = ecm06_matrix(epoch)?;
     let frame = |libration: &PhysicalLibration| {
         selenographic_frame(&args, libration).multiply(&to_ecliptic)
@@ -76,7 +76,7 @@ fn earth_coordinates(
 ) -> CoordResult<(Angle, Angle)> {
     let args = MeanArguments::at(epoch)?;
     let frame = selenographic_frame(&args, &libration(&args)).multiply(&ecm06_matrix(epoch)?);
-    let earth = LunarLibration::of(frame * -moon_gcrs(&args));
+    let earth = LunarLibration::of(frame * -moon_gcrs(&args)?);
     Ok((earth.longitude, earth.latitude))
 }
 
@@ -113,7 +113,7 @@ fn gcrs_to_true_equator(epoch: &TT) -> CoordResult<RotationMatrix3> {
         jd_to_centuries(jd.jd1(), jd.jd2()),
         nutation.nutation_longitude(),
         nutation.nutation_obliquity(),
-    ))
+    )?)
 }
 
 #[cfg(test)]

@@ -39,7 +39,7 @@
 //!     tt_centuries,
 //!     nutation.delta_psi,
 //!     nutation.delta_eps,
-//! );
+//! )?;
 //!
 //! // 2. Extract CIO quantities
 //! let cio = CioSolution::calculate(&npb, tt_centuries)?;

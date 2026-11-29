@@ -45,12 +45,7 @@
 //!
 //! 3. Construct the rotation matrix R_x(eps_0) R_z(-psi_A) R_x(-omega_A) R_z(chi_A)
 //!
-//! # Accuracy
-//!
-//! The IAU 2000 precession model is accurate to approximately 0.3 mas/century
-//! over several centuries around J2000.0. For higher accuracy over longer time
-//! spans, see the IAU 2006 precession model which uses improved polynomial
-//! expressions.
+//! The IAU 2006 precession model supersedes this one; see `PrecessionIAU2006`.
 //!
 //! # References
 //!

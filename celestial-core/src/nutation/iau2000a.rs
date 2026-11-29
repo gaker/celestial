@@ -17,7 +17,8 @@
 //!
 //! ## Precision
 //!
-//! - Formal precision: ~0.1 microarcsecond (μas) for epochs near J2000.0
+//! - IERS Conventions (2003) recommend IAU 2000A for users who need the pole at the
+//!   0.2 mas level
 //! - Accuracy degrades for epochs far from J2000.0 due to polynomial approximations
 //! - Suitable for applications requiring sub-milliarcsecond precision
 //!

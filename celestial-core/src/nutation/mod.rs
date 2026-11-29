@@ -8,11 +8,11 @@
 //!
 //! This module provides implementations of the IAU standard nutation models:
 //!
-//! | Model | Lunisolar Terms | Planetary Terms | Precision | Use Case |
+//! | Model | Lunisolar Terms | Planetary Terms | Precision (IERS TN32) | Use Case |
 //! |-------|-----------------|-----------------|-----------|----------|
-//! | [`NutationIAU2000A`] | 678 | 687 | ~0.1 µas | High-precision astrometry, VLBI |
+//! | [`NutationIAU2000A`] | 678 | 687 | 0.2 mas level | High-precision astrometry, VLBI |
 //! | [`NutationIAU2000B`] | 77 | 0 (bias only) | ~1 mas | General ephemeris, telescope pointing |
-//! | [`NutationIAU2006A`] | 678 | 687 | ~0.1 µas | Use with IAU 2006 precession |
+//! | [`NutationIAU2006A`] | 678 | 687 | as IAU 2000A | Use with IAU 2006 precession |
 //!
 //! # Output
 //!

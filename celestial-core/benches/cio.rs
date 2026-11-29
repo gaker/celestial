@@ -18,7 +18,7 @@ fn npb_at(jd2: f64) -> AstroResult<(f64, RotationMatrix3)> {
     let t = jd_to_centuries(J2000_JD, jd2);
     let nutation = NutationIAU2006A::new().compute(J2000_JD, jd2)?;
     let npb =
-        PrecessionIAU2006::new().npb_matrix_iau2006a(t, nutation.delta_psi, nutation.delta_eps);
+        PrecessionIAU2006::new().npb_matrix_iau2006a(t, nutation.delta_psi, nutation.delta_eps)?;
     Ok((t, npb))
 }
 

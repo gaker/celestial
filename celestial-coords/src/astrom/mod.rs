@@ -202,7 +202,7 @@ fn celestial_to_intermediate(
         t,
         nutation.nutation_longitude(),
         nutation.nutation_obliquity(),
-    );
+    )?;
     let cio = CioSolution::calculate(&npb, t)?;
     let (x, y) = match eop {
         Some(eop) => (

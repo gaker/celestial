@@ -113,7 +113,7 @@ impl MeanArguments {
     }
 }
 
-pub(super) fn moon_gcrs(args: &MeanArguments) -> Vector3 {
+pub(super) fn moon_gcrs(args: &MeanArguments) -> CoordResult<Vector3> {
     let (longitude, distance) = ecliptic_longitude_and_distance(args);
     let latitude = ecliptic_latitude(args);
     let rcp = distance * libm::cos(latitude);
@@ -122,7 +122,7 @@ pub(super) fn moon_gcrs(args: &MeanArguments) -> Vector3 {
         rcp * libm::sin(longitude),
         distance * libm::sin(latitude),
     );
-    ecliptic_to_gcrs(args.t) * ecliptic
+    Ok(ecliptic_to_gcrs(args.t)? * ecliptic)
 }
 
 // The sums run from the last table row up, as moon98's do, so the rounding matches it.
@@ -164,13 +164,13 @@ fn ecliptic_latitude(args: &MeanArguments) -> f64 {
 
 // Built from the Fukushima-Williams angles, as moon98 builds it, rather than as the transpose of
 // the ICRS-to-ecliptic matrix: the two agree only to rounding.
-fn ecliptic_to_gcrs(t: f64) -> RotationMatrix3 {
-    let fw = PrecessionIAU2006::new().fukushima_williams_angles(t);
+fn ecliptic_to_gcrs(t: f64) -> CoordResult<RotationMatrix3> {
+    let fw = PrecessionIAU2006::new().fukushima_williams_angles(t)?;
     let mut m = RotationMatrix3::identity();
     m.rotate_z(fw.psi_bar);
     m.rotate_x(-fw.phi_bar);
     m.rotate_z(-fw.gamma_bar);
-    m
+    Ok(m)
 }
 
 fn polynomial(c: [f64; 5], t: f64) -> f64 {
@@ -190,7 +190,7 @@ mod tests {
 
     fn moon(jd1: f64, jd2: f64) -> [f64; 3] {
         let epoch = TT::from_julian_date(JulianDate::new(jd1, jd2));
-        let v = moon_gcrs(&MeanArguments::at(&epoch).unwrap());
+        let v = moon_gcrs(&MeanArguments::at(&epoch).unwrap()).unwrap();
         [v.x, v.y, v.z]
     }
 

@@ -33,7 +33,7 @@ let polaris = Vector3::from_spherical(
 );
 
 let nutation = NutationIAU2006A::new().compute(jd1, jd2)?;
-let npb = PrecessionIAU2006::new().npb_matrix_iau2006a(t, nutation.delta_psi, nutation.delta_eps);
+let npb = PrecessionIAU2006::new().npb_matrix_iau2006a(t, nutation.delta_psi, nutation.delta_eps)?;
 let cio = CioSolution::calculate(&npb, t)?;
 let gcrs_to_cirs = gcrs_to_cirs_matrix(cio.cip.x, cio.cip.y, cio.s)?;
 
@@ -95,7 +95,7 @@ let (jd1, jd2) = (MJD_ZERO_POINT, 61041.0);
 let t = jd_to_centuries(jd1, jd2);
 
 let nutation = NutationIAU2006A::new().compute(jd1, jd2)?;
-let npb = PrecessionIAU2006::new().npb_matrix_iau2006a(t, nutation.delta_psi, nutation.delta_eps);
+let npb = PrecessionIAU2006::new().npb_matrix_iau2006a(t, nutation.delta_psi, nutation.delta_eps)?;
 
 let cio = CioSolution::calculate(&npb, t)?;
 println!("{}", cio.cip);
