@@ -8,6 +8,7 @@ repository.workspace = true
 description = "Pure Rust implementation of World Coordinate System (WCS) transformations"
 keywords = ["astronomy", "wcs", "coordinates", "fits", "celestial"]
 categories = ["science", "algorithms"]
+exclude = ["references"]
 
 [dependencies]
 celestial-core.workspace = true
