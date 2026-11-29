@@ -1,6 +1,7 @@
 ---
 name: release
-description: Cut a release of the celestial workspace. Covers the release branch, the version bump, the CHANGELOG.md entry, the release PR and its CI, the release.yml dispatch that publishes to crates.io, and checking that the crates, tag, GitHub release and book all landed. Use this whenever Greg asks to cut, prep, ship or publish a release, bump the version, write release notes or the changelog, publish to crates.io, asks what the next release would contain, or asks where a release stands or why release.yml failed. Never start a release unless Greg asks for one.
+description: Cut a release of the celestial workspace. Covers the release branch, the version bump, the CHANGELOG.md entry, the release PR and its CI, the release.yml dispatch that publishes to crates.io, and checking that the crates, tag, GitHub release and book all landed. Only Greg starts it, by typing /release.
+disable-model-invocation: true
 ---
 
 # Releasing celestial
