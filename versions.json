@@ -1,5 +1,9 @@
 [
   {
+    "version": "v0.2",
+    "path": "v0.2/"
+  },
+  {
     "version": "dev",
     "path": "dev/"
   }
