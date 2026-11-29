@@ -34,23 +34,24 @@ pub(super) fn run_pipeline(
     params: &SolveParams,
 ) -> Result<SolveResult, SolveError> {
     check_params(params)?;
+    let epoch = meta.catalog_epoch()?;
     let w = image.width();
     let h = image.height();
 
     let stars = time_stage!("detect", v => format!("({} stars)", v.len()),
         detect_stars(image, &params.detection)?);
     let field_match = time_stage!("match", fm => format!("({} quads, {} pairs)", fm.matches.len(), fm.pairs.len()),
-        match_field(&stars, image, catalog, &meta.hint, meta.scale_arcsec, meta.epoch, &params.matching)?);
+        match_field(&stars, image, catalog, &meta.hint, meta.scale_arcsec, epoch, &params.matching)?);
     let initial_wcs = time_stage!("fit_wcs", _w => "",
         fit_initial_wcs(&field_match.pairs, w, h, meta, params)?);
     let outcome = time_stage!(
         "refine", o => format!("(refined={}, {} pairs)", o.refinement.is_refined(), o.pairs.len()),
-        refine_or_fallback(&initial_wcs, &stars, catalog, &field_match.pairs, meta.epoch, &params.refine, params.sip_order)?
+        refine_or_fallback(&initial_wcs, &stars, catalog, &field_match.pairs, epoch, &params.refine, params.sip_order)?
     );
     let evidence = Evidence {
         catalog,
         stars: &stars,
-        epoch: meta.epoch,
+        epoch,
         min_pairs: params.min_refined_pairs,
     };
     let verified = time_stage!("verify", v => format!("(log-odds {:.2}, sip={})", v.log_odds, v.outcome.sip.is_some()),

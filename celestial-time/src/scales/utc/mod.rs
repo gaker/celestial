@@ -44,11 +44,11 @@
 //! The `new()` constructor separates days from sub-day time to preserve all
 //! significant digits in the fractional portion.
 
-use super::common::{get_tai_utc_offset, next_calendar_day};
+use super::common::{get_tai_utc_offset, next_calendar_day, IsoYear};
 use super::conversions::utc_tai::{calendar_to_julian, julian_to_calendar};
 use crate::constants::UNIX_EPOCH_JD;
 use crate::julian::{day_fraction, JulianDate};
-use crate::parsing::parse_iso8601;
+use crate::parsing::{parse_iso8601, UtcDesignator};
 use crate::{TimeError, TimeResult};
 use celestial_core::constants::{
     MJD_ZERO_POINT, NANOSECONDS_PER_SECOND, NANOSECONDS_PER_SECOND_F64, SECONDS_PER_DAY,
@@ -76,8 +76,8 @@ impl UTC {
     ///
     /// # Errors
     ///
-    /// Returns an error if `nanos` is 1,000,000,000 or more, or the date is outside
-    /// the calendar's range.
+    /// Returns an error if `nanos` is 1,000,000,000 or more, the date is outside
+    /// the calendar's range, or the date is before 1960-01-01, when UTC began.
     pub fn new(seconds: i64, nanos: u32) -> TimeResult<Self> {
         if nanos >= NANOSECONDS_PER_SECOND {
             return Err(TimeError::ConversionError(format!(
@@ -144,7 +144,9 @@ impl UTC {
     }
 
     /// Formats as ISO 8601 string (YYYY-MM-DDTHH:MM:SS.sss), rounded to the
-    /// millisecond. During a leap second the seconds field reads 60.
+    /// millisecond. During a leap second the seconds field reads 60. A year
+    /// after 9999 takes ISO 8601's expanded form, such as `+10000`, which
+    /// `FromStr` reads back.
     ///
     /// Returns an error if the date is outside the calendar's range.
     pub fn to_iso8601(&self) -> TimeResult<String> {
@@ -179,8 +181,8 @@ fn iso_string(year: i32, month: i32, day: i32, millis: i64) -> String {
     let minute_of_day = (millis / MS_PER_MINUTE).min(LAST_MINUTE_OF_DAY);
     let millis_of_minute = millis - minute_of_day * MS_PER_MINUTE;
     format!(
-        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}",
-        year,
+        "{}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}",
+        IsoYear(year),
         month,
         day,
         minute_of_day / 60,
@@ -208,8 +210,8 @@ fn leap_at_end_of_day(year: i32, month: i32, day: i32) -> TimeResult<f64> {
 ///
 /// # Errors
 ///
-/// Returns an error if the date doesn't exist, or the time of day is out of
-/// range. A seconds value of 60 or more is accepted only in the last minute of
+/// Returns an error if the date doesn't exist or is before 1960-01-01, when UTC
+/// began, or the time of day is out of range. A seconds value of 60 or more is accepted only in the last minute of
 /// a day that ends with a leap second.
 pub fn utc_from_calendar(
     year: i32,
@@ -233,8 +235,7 @@ impl FromStr for UTC {
     type Err = TimeError;
 
     fn from_str(s: &str) -> TimeResult<Self> {
-        let s = s.trim();
-        let parsed = parse_iso8601(s.strip_suffix('Z').unwrap_or(s))?;
+        let parsed = parse_iso8601(s, UtcDesignator::Accepted)?;
         utc_from_calendar(
             parsed.year,
             parsed.month,

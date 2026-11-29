@@ -1,3 +1,6 @@
+use std::ops::RangeInclusive;
+
+use crate::distortion::sip::{FORWARD_ORDERS, REVERSE_ORDERS};
 use crate::distortion::{DistortionModel, SipDistortion, TpvDistortion};
 use crate::error::{WcsError, WcsResult};
 use crate::header::KeywordProvider;
@@ -37,42 +40,51 @@ fn read_tpv(header: &impl KeywordProvider) -> WcsResult<TpvDistortion> {
     Ok(tpv)
 }
 
-// SIP convention §2: A_ORDER and B_ORDER are 2 to 9, absent terms are 0, and
-// the reverse AP/BP polynomials are optional.
+// SIP convention §2: absent terms are 0, and the reverse AP/BP polynomials are
+// optional. SipDistortion checks the orders.
 fn read_sip(header: &impl KeywordProvider, crpix: [f64; 2]) -> WcsResult<SipDistortion> {
-    let a_order = require_order(header, "A_ORDER")?;
-    let b_order = require_order(header, "B_ORDER")?;
-    let mut sip = SipDistortion::new(crpix, a_order, b_order);
+    let a_order = require_order(header, "A_ORDER", &FORWARD_ORDERS)?;
+    let b_order = require_order(header, "B_ORDER", &FORWARD_ORDERS)?;
+    let mut sip = SipDistortion::new(crpix, a_order, b_order)?;
     read_terms(header, "A", a_order, |p, q, v| sip.set_a(p, q, v))?;
     read_terms(header, "B", b_order, |p, q, v| sip.set_b(p, q, v))?;
-    match (order(header, "AP_ORDER", 0)?, order(header, "BP_ORDER", 0)?) {
+    let ap_order = order(header, "AP_ORDER", &REVERSE_ORDERS)?;
+    let bp_order = order(header, "BP_ORDER", &REVERSE_ORDERS)?;
+    match (ap_order, bp_order) {
         (Some(ap_order), Some(bp_order)) => {
             sip.set_inverse_order(ap_order, bp_order)?;
             read_terms(header, "AP", ap_order, |p, q, v| sip.set_ap(p, q, v))?;
             read_terms(header, "BP", bp_order, |p, q, v| sip.set_bp(p, q, v))?;
         }
         (None, None) => {}
-        _ => return Err(WcsError::missing_keyword("AP_ORDER and BP_ORDER together")),
+        (Some(_), None) => return Err(WcsError::missing_keyword("BP_ORDER")),
+        (None, Some(_)) => return Err(WcsError::missing_keyword("AP_ORDER")),
     }
     Ok(sip)
 }
 
-fn require_order(header: &impl KeywordProvider, key: &str) -> WcsResult<u32> {
-    order(header, key, 2)?.ok_or_else(|| WcsError::missing_keyword(key))
+fn require_order(
+    header: &impl KeywordProvider,
+    key: &str,
+    range: &RangeInclusive<u32>,
+) -> WcsResult<u32> {
+    order(header, key, range)?.ok_or_else(|| WcsError::missing_keyword(key))
 }
 
-// The convention bounds A_ORDER and B_ORDER to 2-9 and says nothing of the
-// reverse orders; the upper bound applies to them too, which also caps the
-// number of keywords looked up.
-fn order(header: &impl KeywordProvider, key: &str, lowest: u32) -> WcsResult<Option<u32>> {
+// The range bounds the number of keywords read_terms looks up.
+fn order(
+    header: &impl KeywordProvider,
+    key: &str,
+    range: &RangeInclusive<u32>,
+) -> WcsResult<Option<u32>> {
     let Some(value) = header.get_int(key) else {
         return Ok(None);
     };
     match u32::try_from(value) {
-        Ok(order) if (lowest..=9).contains(&order) => Ok(Some(order)),
+        Ok(order) if range.contains(&order) => Ok(Some(order)),
         _ => Err(WcsError::invalid_keyword(
             key,
-            format!("{value} is outside {lowest} to 9"),
+            format!("{value} is outside {} to {}", range.start(), range.end()),
         )),
     }
 }
@@ -226,7 +238,7 @@ mod tests {
         let reverse = [("AP_2_0", -1e-6), ("BP_0_2", 5e-7)];
         let orders = [("A_ORDER", 2), ("B_ORDER", 2)];
         let reverse_orders = [("AP_ORDER", 2), ("BP_ORDER", 2)];
-        let mut sip = SipDistortion::new([512.5, 512.5], 2, 2);
+        let mut sip = SipDistortion::new([512.5, 512.5], 2, 2).unwrap();
         sip.set_a(2, 0, 1e-6).unwrap();
         sip.set_a(1, 1, -2e-7).unwrap();
         sip.set_b(0, 2, -5e-7).unwrap();
@@ -300,7 +312,7 @@ mod tests {
 
     #[test]
     fn test_to_keywords_writes_the_distortion() {
-        let mut sip = SipDistortion::new([512.5, 512.5], 3, 2);
+        let mut sip = SipDistortion::new([512.5, 512.5], 3, 2).unwrap();
         sip.set_a(3, 0, 1e-9).unwrap();
         sip.set_a(1, 1, -2e-7).unwrap();
         sip.set_b(0, 2, -5e-7).unwrap();
@@ -331,7 +343,7 @@ mod tests {
     // polynomials none of their keywords is written.
     #[test]
     fn test_sip_without_reverse_polynomials_writes_a_and_b_only() {
-        let mut sip = SipDistortion::new([512.5, 512.5], 2, 2);
+        let mut sip = SipDistortion::new([512.5, 512.5], 2, 2).unwrap();
         sip.set_a(2, 0, 1e-6).unwrap();
         sip.set_b(0, 2, -1e-6).unwrap();
         let wcs = tan_with(DistortionModel::Sip(sip));
@@ -347,6 +359,38 @@ mod tests {
         assert_same_mapping(&header_wcs(&header).unwrap(), &wcs);
     }
 
+    // A SIP that construction accepts reads back from the header that
+    // to_keywords writes for it.
+    #[test]
+    fn test_every_sip_order_construction_accepts_reads_back() {
+        let mut accepted = Vec::new();
+        for order in 0..=10 {
+            let Ok(sip) = SipDistortion::new([512.5, 512.5], order, order) else {
+                continue;
+            };
+            accepted.push(order);
+            let wcs = tan_with(DistortionModel::Sip(sip));
+            let header = keyword_map(wcs.to_keywords());
+            let read = header_wcs(&header);
+            assert!(read.is_ok(), "A_ORDER {order}: {read:?}");
+        }
+        assert_eq!(accepted, (2..=9).collect::<Vec<_>>());
+
+        let mut accepted = Vec::new();
+        for order in 0..=10 {
+            let mut sip = SipDistortion::new([512.5, 512.5], 2, 2).unwrap();
+            if sip.set_inverse_order(order, order).is_err() {
+                continue;
+            }
+            accepted.push(order);
+            let wcs = tan_with(DistortionModel::Sip(sip));
+            let header = keyword_map(wcs.to_keywords());
+            let read = header_wcs(&header);
+            assert!(read.is_ok(), "AP_ORDER {order}: {read:?}");
+        }
+        assert_eq!(accepted, (0..=9).collect::<Vec<_>>());
+    }
+
     #[test]
     fn test_build_rejects_distortion_a_header_cannot_carry() {
         let base = || {
@@ -356,7 +400,7 @@ mod tests {
                 .cd_matrix([[-1e-3, 0.0], [0.0, 1e-3]])
         };
         let tpv = || DistortionModel::Tpv(Box::default());
-        let off_centre = DistortionModel::Sip(SipDistortion::new([500.0, 500.0], 2, 2));
+        let off_centre = DistortionModel::Sip(SipDistortion::new([500.0, 500.0], 2, 2).unwrap());
         let cases = [
             (
                 "SIP away from CRPIX",

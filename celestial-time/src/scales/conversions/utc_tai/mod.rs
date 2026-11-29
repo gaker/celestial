@@ -34,6 +34,11 @@
 //! | ...        | ...               |
 //! | 2017-01-01 | 37.0              |
 //!
+//! The table starts at 1960-01-01, when UTC began, and its last entry is
+//! 2017-01-01. Dates before 1960 return `TimeError::InvalidDate`, because UTC is
+//! not defined there. Dates after 2017-01-01 use 37 s until the IERS announces
+//! another leap second and the table gets a new entry.
+//!
 //! # Pre-1972 Handling
 //!
 //! Before the modern leap second system, UTC used a different adjustment model:
@@ -317,6 +322,10 @@ fn utc_to_tai_jd(utc_int: f64, utc_frac: f64) -> TimeResult<JulianDate> {
 /// - Minimum: JD -68569.5 (-4900-03-01, which is 4901 BCE)
 /// - Maximum: JD 1e9 (far future)
 ///
+/// These are ERFA's `eraJd2cal` limits. The inverse, [`calendar_to_julian`], has
+/// ERFA's `eraCal2jd` limit instead and rejects years before -4799, so a result
+/// in the years -4900 to -4800 does not convert back.
+///
 /// # Errors
 ///
 /// Returns `TimeError::ConversionError` if the Julian Date is outside the valid range.
@@ -349,6 +358,12 @@ pub fn julian_to_calendar(jd1: f64, jd2: f64) -> TimeResult<(i32, i32, i32, f64)
 ///
 /// Uses the standard formula for Gregorian calendar to Julian Day Number,
 /// expressed as a Modified Julian Date for precision.
+///
+/// # Errors
+///
+/// Returns `TimeError::InvalidDate` for a date that doesn't exist or a year
+/// before -4799, ERFA's `eraCal2jd` limit. [`julian_to_calendar`] reaches back
+/// to -4900, further than this function accepts.
 ///
 /// # Example
 ///

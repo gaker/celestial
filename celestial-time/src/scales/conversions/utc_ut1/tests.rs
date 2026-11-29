@@ -214,3 +214,24 @@ fn test_non_finite_dut1_is_rejected() {
         assert_eq!(ut1.to_utc_with_dut1(bad).unwrap_err(), expected);
     }
 }
+
+#[test]
+fn test_ut1_to_utc_starts_at_1960() {
+    // eraUt1utc. The day before 1960-01-01 has no TAI-UTC, but the scan for a
+    // nearby leap second still reads it as ERFA does.
+    for ((jd2, dut1), expected) in [
+        ((0.25, 0.01), 0.24999988425925926),
+        ((0.0, 0.3), -3.472184306191726e-6),
+    ] {
+        let ut1 = UT1::from_julian_date(JulianDate::new(2436934.5, jd2));
+        let utc = ut1.to_utc_with_dut1(dut1).unwrap();
+        assert_eq!(utc.to_julian_date().parts(), (2436934.5, expected), "{jd2}");
+    }
+    let before_1960 = UT1::from_julian_date(JulianDate::new(2436933.5, 0.5));
+    assert_eq!(
+        before_1960.to_utc_with_dut1(0.01),
+        Err(TimeError::InvalidDate(
+            "1959-12-31: UTC is not defined before 1960-01-01".into()
+        ))
+    );
+}

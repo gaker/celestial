@@ -36,8 +36,14 @@ pub(crate) fn project_mer(native: NativeCoord) -> WcsResult<IntermediateCoord> {
             "MER projection undefined at theta = +/-90",
         ));
     }
-    let y = to_degrees(libm::log(tand((90.0 + theta) / 2.0)));
-    Ok(IntermediateCoord::new(native.phi_deg(), y))
+    // tan((90° + θ)/2) = 1 / tan((90° − θ)/2). For θ ≥ 45° the second form
+    // is exact in 90° − θ, where 90° + θ rounds to 180° one ulp from the pole.
+    let ln_tan = if theta >= 45.0 {
+        -libm::log(tand((90.0 - theta) / 2.0))
+    } else {
+        libm::log(tand((90.0 + theta) / 2.0))
+    };
+    Ok(IntermediateCoord::new(native.phi_deg(), to_degrees(ln_tan)))
 }
 
 // Eq. 88.
@@ -409,5 +415,19 @@ mod tests {
         assert!(cyp_zero
             .deproject(IntermediateCoord::new(10.0, 10.0))
             .is_err());
+    }
+
+    // One ulp from the north pole 90° + θ rounds to 180°. Against a 60-digit
+    // evaluation |y| is 0.62 ulp high at both poles.
+    #[test]
+    fn test_mer_one_ulp_from_the_pole() {
+        let mer = Projection::mer();
+        for (theta, y) in [
+            (89.99999999999999, 2098.5234968993254),
+            (-89.99999999999999, -2098.5234968993254),
+        ] {
+            let inter = mer.project(NativeCoord::new(10.0, theta)).unwrap();
+            assert_eq!((inter.x_deg(), inter.y_deg()), (10.0, y), "{theta}");
+        }
     }
 }

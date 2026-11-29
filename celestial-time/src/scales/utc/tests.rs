@@ -70,7 +70,12 @@ fn test_new_rejects_out_of_range_input() {
 
 #[test]
 fn test_tai_utc_offset_edge_cases() {
-    assert_eq!(get_tai_utc_offset(1950, 6, 15, 0.5), Ok(0.0));
+    assert_eq!(
+        get_tai_utc_offset(1950, 6, 15, 0.5),
+        Err(TimeError::InvalidDate(
+            "1950-06-15: UTC is not defined before 1960-01-01".into()
+        ))
+    );
     assert_eq!(get_tai_utc_offset(1960, 1, 1, 0.0), Ok(0.9434819999999999));
 }
 
@@ -268,8 +273,9 @@ fn assert_to_unix_inverts_new(seconds: i64, nanos: u32) {
 
 #[test]
 fn test_to_unix_inverts_new_across_the_calendar() {
-    // 0001-01-01 to 9999-12-31, the range of SER and .NET timestamps.
-    let (first, last) = (-62_135_596_800_i64, 253_402_300_799_i64);
+    // 1960-01-01, where UTC starts, to 9999-12-31, the end of the SER and
+    // .NET timestamp range.
+    let (first, last) = (-315_619_200_i64, 253_402_300_799_i64);
     let span = (last - first + 1) as u64;
     let mut state = 1;
     for _ in 0..100_000 {
@@ -370,4 +376,74 @@ fn test_to_unix_rounds_to_the_nearest_nanosecond() {
     assert_eq!(at(0.6 * ns).to_unix(), Ok((1_717_200_000, 1)));
     // 0.4 ns before midnight rounds into the next day.
     assert_eq!(at(1.0 - 0.4 * ns).to_unix(), Ok((1_717_286_400, 0)));
+}
+
+#[test]
+fn test_text_after_the_z_suffix_is_named() {
+    for (input, junk) in [
+        ("2026-03-20T04:30:00ZZ", "Z"),
+        ("2026-03-20T04:30:00Zx", "x"),
+        ("2026-03-20T04:30:00z+01", "+01"),
+    ] {
+        assert_eq!(
+            UTC::from_str(input),
+            Err(TimeError::ParseError(format!(
+                "Unexpected text '{junk}' after the Z suffix: '{input}'"
+            ))),
+            "{input}"
+        );
+    }
+}
+
+#[test]
+fn test_lowercase_z_suffix_is_accepted() {
+    // RFC 3339 section 5.6 allows the UTC designator in either case.
+    assert_eq!(
+        UTC::from_str("2026-03-20T04:30:00.5z"),
+        UTC::from_str("2026-03-20T04:30:00.5Z")
+    );
+    assert_eq!(
+        crate::scales::tt::TT::from_str("2026-03-20T04:30:00z"),
+        Err(TimeError::ParseError(
+            "Only UTC takes a Z suffix: '2026-03-20T04:30:00z'".into()
+        ))
+    );
+}
+
+#[test]
+fn test_to_iso8601_writes_years_after_9999_in_expanded_form() {
+    // The date and time fields are eraD2dtf's. ISO 8601 needs a sign on a year
+    // with more than four digits, and FromStr reads only that form back.
+    for ((jd1, jd2), expected) in [
+        ((5373483.5, 0.99999999), "9999-12-31T23:59:59.999"),
+        ((5373483.5, 0.999999999), "+10000-01-01T00:00:00.000"),
+        ((5373484.5, 0.5), "+10000-01-01T12:00:00.000"),
+        ((5373484.5, 0.99999999), "+10000-01-01T23:59:59.999"),
+    ] {
+        let utc = UTC::from_julian_date(JulianDate::new(jd1, jd2));
+        let text = utc.to_iso8601().unwrap();
+        assert_eq!(text, expected, "({jd1}, {jd2})");
+        let back = UTC::from_str(&text).unwrap().to_iso8601();
+        assert_eq!(back, Ok(text), "({jd1}, {jd2})");
+    }
+}
+
+#[test]
+fn test_error_messages_write_the_year_as_the_parser_reads_it() {
+    for (input, message) in [
+        (
+            "-0500-03-01T00:00:00Z",
+            "-0500-03-01: UTC is not defined before 1960-01-01",
+        ),
+        (
+            "+2147483647-12-31T00:00:00Z",
+            "+2147483647-12-31: the next day is out of range",
+        ),
+    ] {
+        assert_eq!(
+            UTC::from_str(input),
+            Err(TimeError::InvalidDate(message.into())),
+            "{input}"
+        );
+    }
 }

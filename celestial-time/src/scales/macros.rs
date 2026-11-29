@@ -83,7 +83,10 @@ macro_rules! uniform_day_scale {
             type Err = $crate::TimeError;
 
             fn from_str(s: &str) -> $crate::TimeResult<Self> {
-                let parsed = $crate::parsing::parse_iso8601(s)?;
+                let parsed = $crate::parsing::parse_iso8601(
+                    s,
+                    $crate::parsing::UtcDesignator::Rejected,
+                )?;
                 parsed.to_julian_date().map(Self::from_julian_date)
             }
         }

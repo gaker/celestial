@@ -147,9 +147,11 @@ impl Annotation {
     /// multiplies the residual length; sub-pixel residuals are invisible at scale 1,
     /// so pass something like 20 or 50 to make the pattern readable.
     ///
+    /// The residuals of a [`WcsSolution`] are those of the TAN fit alone, without SIP.
     /// A consistent directional pattern across the frame indicates sensor tilt; a
-    /// radial pattern indicates optical distortion the TAN+SIP model didn't absorb;
-    /// random scatter indicates noise-limited centroiding.
+    /// radial pattern indicates optical distortion, which the SIP fit in
+    /// [`crate::solve::SolveResult::sip`] models; random scatter indicates
+    /// noise-limited centroiding.
     ///
     /// # Examples
     ///

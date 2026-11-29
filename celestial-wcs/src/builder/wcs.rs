@@ -1,3 +1,4 @@
+use crate::common::require_finite;
 use crate::coordinate::{CelestialCoord, IntermediateCoord, PixelCoord};
 use crate::distortion::DistortionModel;
 use crate::error::WcsResult;
@@ -95,6 +96,7 @@ impl Wcs {
     }
 
     pub fn pixel_to_celestial(&self, pixel: PixelCoord) -> WcsResult<CelestialCoord> {
+        require_finite(&[pixel.x(), pixel.y()], "pixel coordinates")?;
         let pixel = self.pixel_distortion(pixel);
         let intermediate = self.plane_distortion(self.linear.pixel_to_intermediate(pixel));
         let native = self
@@ -261,11 +263,11 @@ impl Wcs {
             self.fiducial.phi_0(),
             self.fiducial.theta_0(),
         );
-        if (phi_p - default_phi_p).abs() > 1e-10 {
+        if phi_p != default_phi_p {
             keywords.push(WcsKeyword::real("LONPOLE", phi_p));
         }
 
-        if (delta_p - 90.0).abs() > 1e-10 {
+        if delta_p != 90.0 {
             keywords.push(WcsKeyword::real("LATPOLE", delta_p));
         }
 
@@ -290,6 +292,7 @@ pub(super) fn format_ctype(prefix: &str, proj_code: &str) -> String {
 mod tests {
     use super::*;
     use crate::builder::WcsBuilder;
+    use crate::builder::WcsKeywordValue;
     use crate::distortion::{SipDistortion, TpvDistortion};
 
     fn tan_builder() -> WcsBuilder {
@@ -348,6 +351,50 @@ mod tests {
         for lat in [100.0, -100.0] {
             let result = wcs.celestial_to_pixel(CelestialCoord::new(180.0, lat));
             assert!(result.is_err(), "{lat}: {result:?}");
+        }
+    }
+
+    #[track_caller]
+    fn assert_not_finite<T: std::fmt::Debug>(result: WcsResult<T>, input: &str) {
+        let expected = format!("{input} must be finite");
+        match result {
+            Err(crate::error::WcsError::InvalidParameter { message }) => {
+                assert_eq!(message, expected)
+            }
+            other => panic!("expected InvalidParameter {expected:?}, got {other:?}"),
+        }
+    }
+
+    // Each entry point names its own input when that input is NaN or infinite.
+    #[test]
+    fn test_non_finite_input_is_reported_at_the_entry_point() {
+        let wcs = create_simple_tan_wcs().unwrap();
+        let mut sip = SipDistortion::new([512.0, 512.0], 2, 2).unwrap();
+        sip.set_a(2, 0, 1e-6).unwrap();
+        let with_sip = tan_builder()
+            .distortion(DistortionModel::Sip(sip))
+            .build()
+            .unwrap();
+        for (a, b) in [(f64::NAN, 10.0), (10.0, f64::INFINITY)] {
+            for wcs in [&wcs, &with_sip] {
+                let pixel = wcs.pixel_to_celestial(PixelCoord::new(a, b));
+                assert_not_finite(pixel, "pixel coordinates");
+                let sky = wcs.celestial_to_pixel(CelestialCoord::new(a, b));
+                assert_not_finite(sky, "celestial coordinates");
+            }
+            let native = crate::coordinate::NativeCoord::new(a, b);
+            assert_not_finite(wcs.projection().project(native), "native coordinates");
+            let rotated = wcs.rotation().native_to_celestial(native);
+            assert_not_finite(rotated, "native coordinates");
+            let rotated = wcs
+                .rotation()
+                .celestial_to_native(CelestialCoord::new(a, b));
+            assert_not_finite(rotated, "celestial coordinates");
+            let plane = IntermediateCoord::new(a, b);
+            assert_not_finite(
+                wcs.projection().deproject(plane),
+                "intermediate coordinates",
+            );
         }
     }
 
@@ -499,7 +546,7 @@ mod tests {
     fn test_pipeline_pinned_through_sip() {
         // SIP corrects pixels. Without a higher-order term the iterative
         // inverse would start at its answer.
-        let mut sip = SipDistortion::new([512.0, 512.0], 2, 2);
+        let mut sip = SipDistortion::new([512.0, 512.0], 2, 2).unwrap();
         sip.set_a(2, 0, 1e-6).unwrap();
         sip.set_b(0, 2, 1e-6).unwrap();
         let wcs = tan_wcs_with(DistortionModel::Sip(sip));
@@ -666,5 +713,18 @@ mod tests {
         assert_alpha(Projection::car(), (190.0, 0.0), &[((170.0, 0.0), 360.0)]);
         assert_alpha(Projection::car(), (10.0, 0.0), &[((-10.0, 0.0), 0.0)]);
         assert_alpha(Projection::car(), (-10.0, 0.0), &[((10.0, 0.0), 0.0)]);
+    }
+
+    // A pole a hair from its default is still a different rotation, so the
+    // keywords carry it and read back as the same WCS.
+    #[test]
+    fn test_to_keywords_writes_a_pole_near_its_default() {
+        let wcs = tan_builder().lonpole(180.0 + 1e-11).build().unwrap();
+        let keywords = wcs.to_keywords();
+        let lonpole = keywords.iter().find(|k| k.name == "LONPOLE");
+        assert!(
+            matches!(lonpole.map(|k| &k.value), Some(WcsKeywordValue::Real(v)) if *v == 180.0 + 1e-11),
+            "{lonpole:?}"
+        );
     }
 }

@@ -51,8 +51,8 @@ pub(crate) fn require_finite(values: &[f64], what: &str) -> WcsResult<()> {
 }
 
 // Paper II §2.1 puts every latitude, native or celestial, on [−90°, 90°].
-pub(crate) fn require_on_sphere(lon: f64, lat: f64) -> WcsResult<()> {
-    require_finite(&[lon, lat], "coordinates")?;
+pub(crate) fn require_on_sphere(lon: f64, lat: f64, what: &str) -> WcsResult<()> {
+    require_finite(&[lon, lat], what)?;
     if libm::fabs(lat) > 90.0 {
         return Err(WcsError::out_of_bounds("latitude lies beyond a pole"));
     }

@@ -97,8 +97,7 @@ fn sign_is_flipped(site_lon: f64, obsgeo_lon: f64) -> bool {
         && libm::fabs(obsgeo_lon) >= SAME_LONGITUDE_DEG
 }
 
-// `key` in degrees, from a number or a string. PixInsight reads SITELAT and SITELONG
-// the same way, with SITELONG east positive.
+// `key` in degrees, from a number or a string, with SITELONG east positive.
 fn degrees(img: &Image, key: &str) -> Option<f64> {
     let field = img.get_last(key);
     if let Some(value) = field.as_f64() {

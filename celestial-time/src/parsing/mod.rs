@@ -1,5 +1,5 @@
 use crate::julian::JulianDate;
-use crate::scales::common::validate_calendar_date;
+use crate::scales::common::{validate_calendar_date, MIN_CALENDAR_YEAR};
 use crate::{TimeError, TimeResult};
 use std::fmt;
 
@@ -26,26 +26,27 @@ impl ParsedDateTime {
     }
 }
 
-// Z designates UTC, so the UTC parser strips it before calling this and every
-// other scale rejects it here.
-pub(crate) fn parse_iso8601(s: &str) -> TimeResult<ParsedDateTime> {
+// Whether the string may end in the UTC designator Z. RFC 3339 allows Z and the
+// T separator in either case. Only the UTC parser accepts Z.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UtcDesignator {
+    Accepted,
+    Rejected,
+}
+
+pub(crate) fn parse_iso8601(s: &str, designator: UtcDesignator) -> TimeResult<ParsedDateTime> {
     let s = s.trim();
-    if s.ends_with('Z') {
-        return Err(TimeError::ParseError(format!(
-            "Only UTC takes a Z suffix: '{}'",
-            s
-        )));
-    }
-    let (date, time) = s.split_once(['T', ' ']).ok_or_else(|| {
+    let body = strip_utc_designator(s, designator)?;
+    let (date, time) = split_date_and_time(body).ok_or_else(|| {
         TimeError::ParseError(format!(
             "Invalid datetime format: '{}'. Expected YYYY-MM-DDTHH:MM:SS",
             s
         ))
     })?;
-    let [year, month, day] = split_fields(date, '-', "date", "YYYY-MM-DD")?;
+    let [year, month, day] = split_date(date)?;
     let [hour, minute, second] = split_fields(time, ':', "time", "HH:MM:SS")?;
     let parsed = ParsedDateTime {
-        year: i32::from(digits(year, 4, "year")?),
+        year: parse_year(year)?,
         month: digits(month, 2, "month")? as u8,
         day: digits(day, 2, "day")? as u8,
         hour: digits(hour, 2, "hour")? as u8,
@@ -54,6 +55,80 @@ pub(crate) fn parse_iso8601(s: &str) -> TimeResult<ParsedDateTime> {
     };
     check_ranges(&parsed)?;
     Ok(parsed)
+}
+
+fn strip_utc_designator(s: &str, designator: UtcDesignator) -> TimeResult<&str> {
+    if designator == UtcDesignator::Rejected {
+        if s.ends_with(['Z', 'z']) {
+            return Err(TimeError::ParseError(format!(
+                "Only UTC takes a Z suffix: '{}'",
+                s
+            )));
+        }
+        return Ok(s);
+    }
+    let Some(z) = s.find(['Z', 'z']) else {
+        return Ok(s);
+    };
+    let after = &s[z + 1..];
+    if !after.is_empty() {
+        return Err(TimeError::ParseError(format!(
+            "Unexpected text '{}' after the Z suffix: '{}'",
+            after, s
+        )));
+    }
+    Ok(&s[..z])
+}
+
+// The separator is T, t or a space right after the date's last digit. Taking any
+// lowercase t would split "invalid-date" in the middle of a word.
+fn split_date_and_time(s: &str) -> Option<(&str, &str)> {
+    let at = s.char_indices().find_map(|(i, c)| {
+        let after_digit = s[..i].ends_with(|d: char| d.is_ascii_digit());
+        (matches!(c, 'T' | 't' | ' ') && after_digit).then_some(i)
+    })?;
+    Some((&s[..at], &s[at + 1..]))
+}
+
+// Splitting from the right keeps the sign of an expanded year with the year.
+fn split_date(date: &str) -> TimeResult<[&str; 3]> {
+    let mut fields = date.rsplitn(3, '-');
+    match (fields.next(), fields.next(), fields.next()) {
+        (Some(day), Some(month), Some(year)) => Ok([year, month, day]),
+        _ => Err(TimeError::ParseError(format!(
+            "Invalid date format: '{}'. Expected YYYY-MM-DD",
+            date
+        ))),
+    }
+}
+
+// A plain year has four digits. ISO 8601's expanded form adds a sign and
+// allows more digits, which reaches years before 0 and after 9999.
+fn parse_year(field: &str) -> TimeResult<i32> {
+    let (negative, magnitude) = match field.as_bytes().first() {
+        Some(b'+') => (false, &field[1..]),
+        Some(b'-') => (true, &field[1..]),
+        _ => return digits(field, 4, "year").map(i32::from),
+    };
+    if magnitude.len() < 4 || !magnitude.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(TimeError::ParseError(format!("Invalid year: '{}'", field)));
+    }
+    let shown = if negative { field } else { magnitude };
+    let out_of_range = || {
+        TimeError::ParseError(format!(
+            "Year {} is out of range: years must be from {} to {}",
+            shown,
+            MIN_CALENDAR_YEAR,
+            i32::MAX
+        ))
+    };
+    // All digits, so parsing fails only on overflow.
+    let magnitude = magnitude.parse::<i64>().map_err(|_| out_of_range())?;
+    let year = if negative { -magnitude } else { magnitude };
+    if year < i64::from(MIN_CALENDAR_YEAR) {
+        return Err(out_of_range());
+    }
+    i32::try_from(year).map_err(|_| out_of_range())
 }
 
 fn split_fields<'a>(

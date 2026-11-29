@@ -1,6 +1,8 @@
 use celestial_coords::frames::icrs::ICRSPosition;
 use celestial_images::formats::image::Image;
 use celestial_time::julian::JulianDate;
+use celestial_time::scales::conversions::{ToTAI, ToTT};
+use celestial_time::scales::utc::UTC;
 
 use super::error::MetadataError;
 use super::hint::hint_from_image;
@@ -12,8 +14,9 @@ use super::time::jd_from_image;
 /// Build this from an [`Image`] via [`metadata_from_image`], or construct it by hand
 /// for images without headers and pass it to [`crate::solve::Solver::with_metadata`].
 ///
-/// `focal_mm` and `pixel_um` are optional — they're only used by the WCS fitter as
-/// sanity-check priors. `scale_arcsec` is the authoritative plate scale.
+/// `focal_mm` and `pixel_um` are optional. The solve copies them into the fitted WCS,
+/// where the solution report and `WcsSolution::effective_focal_mm` read them.
+/// `scale_arcsec` is the plate scale the solve uses.
 ///
 /// # Examples
 ///
@@ -36,8 +39,9 @@ pub struct ImageMetadata {
     pub hint: ICRSPosition,
     /// Plate scale in arcseconds per pixel.
     pub scale_arcsec: f64,
-    /// Observation epoch as a Julian Date in UTC. Used for catalog proper-motion
-    /// propagation.
+    /// Observation epoch as a Julian Date in UTC, as FITS `DATE-OBS` and `MJD-OBS` give it.
+    /// The solve converts it to TT for catalog proper-motion propagation, so it must be
+    /// 1960 or later, when UTC begins.
     pub epoch: JulianDate,
     /// Telescope focal length in mm. Optional.
     pub focal_mm: Option<f64>,
@@ -47,8 +51,8 @@ pub struct ImageMetadata {
 
 impl ImageMetadata {
     // An error when the plate scale, or a focal length or pixel size that is set, is not
-    // finite and positive, or the epoch is not finite. The hint is an `ICRSPosition`,
-    // which is finite by construction.
+    // finite and positive, or the epoch is not finite or has no TT equivalent. The hint
+    // is an `ICRSPosition`, which is finite by construction.
     pub(crate) fn validate(&self) -> Result<(), MetadataError> {
         positive("plate scale", self.scale_arcsec)?;
         let jd = self.epoch.jd1() + self.epoch.jd2();
@@ -58,6 +62,7 @@ impl ImageMetadata {
                 value: jd,
             });
         }
+        self.catalog_epoch()?;
         if let Some(focal) = self.focal_mm {
             positive("focal length", focal)?;
         }
@@ -65,6 +70,13 @@ impl ImageMetadata {
             positive("pixel size", pixel)?;
         }
         Ok(())
+    }
+
+    // The epoch in TT, which the catalog's proper-motion propagation takes. An error when
+    // the epoch is before 1960, where UTC has no offset from TAI.
+    pub(crate) fn catalog_epoch(&self) -> Result<JulianDate, MetadataError> {
+        let tt = UTC::from_julian_date(self.epoch).to_tai()?.to_tt()?;
+        Ok(tt.to_julian_date())
     }
 }
 
@@ -115,7 +127,8 @@ pub struct MetadataOverrides {
 ///
 /// Returns [`MetadataError`] when the position hint, the epoch or the plate scale is
 /// missing from both the overrides and the headers, when a plate scale, focal length or
-/// pixel size is not finite and positive, or when the epoch is not finite.
+/// pixel size is not finite and positive, or when the epoch is not finite or is before
+/// 1960.
 ///
 /// # Examples
 ///
@@ -273,5 +286,43 @@ mod tests {
             let err = metadata_from_image(&img, &overrides).err();
             assert_eq!(err.map(|e| e.to_string()).as_deref(), Some(expected));
         }
+    }
+
+    fn meta_at(epoch: JulianDate) -> ImageMetadata {
+        ImageMetadata {
+            hint: ICRSPosition::from_degrees(180.0, 20.0).unwrap(),
+            scale_arcsec: 1.5,
+            epoch,
+            focal_mm: None,
+            pixel_um: None,
+        }
+    }
+
+    // The catalog propagates proper motion to a TT epoch. On 2026-04-21, TT is UTC plus
+    // 37 leap seconds plus 32.184 s.
+    #[test]
+    fn the_catalog_epoch_is_the_utc_epoch_in_tt() {
+        use celestial_time::scales::conversions::{ToTAI, ToTT};
+        use celestial_time::scales::utc::utc_from_calendar;
+
+        let utc = utc_from_calendar(2026, 4, 21, 20, 0, 0.0).unwrap();
+        let tt = utc.to_tai().unwrap().to_tt().unwrap().to_julian_date();
+        let epoch = meta_at(utc.to_julian_date()).catalog_epoch().unwrap();
+        assert_eq!((epoch.jd1(), epoch.jd2()), (tt.jd1(), tt.jd2()));
+        let seconds = (epoch.jd2() - utc.to_julian_date().jd2()) * 86_400.0;
+        assert_eq!(format!("{seconds:.3}"), "69.184");
+    }
+
+    // UTC begins in 1960, so an earlier epoch, here MJD 36000 in 1957, has no TT
+    // equivalent through UTC.
+    #[test]
+    fn an_epoch_before_1960_is_rejected() {
+        let err = meta_at(JulianDate::new(2_400_000.5, 36_000.0))
+            .validate()
+            .err();
+        assert!(
+            matches!(err, Some(MetadataError::InvalidTime(_))),
+            "{err:?}"
+        );
     }
 }

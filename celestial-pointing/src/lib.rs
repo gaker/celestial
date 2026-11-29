@@ -1,3 +1,8 @@
+//! Fits pointing models for equatorial telescope mounts and applies them.
+//!
+//! This crate is experimental. Its API and the `pointing` shell's command set
+//! may change between releases, and it supports equatorial mounts only for now.
+
 pub mod astrometry;
 mod atmosphere;
 pub mod automodel;

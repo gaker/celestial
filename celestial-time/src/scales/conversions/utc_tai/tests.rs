@@ -1,4 +1,5 @@
 use super::*;
+use crate::TimeError;
 use celestial_core::constants::J2000_JD;
 
 #[test]
@@ -8,8 +9,6 @@ fn test_utc_tai_leap_second_offset() {
     assert_eq!(get_tai_utc_offset(1999, 1, 1, 0.0), Ok(32.0));
     assert_eq!(get_tai_utc_offset(2017, 1, 1, 0.0), Ok(37.0));
     assert_eq!(get_tai_utc_offset(1970, 6, 15, 0.5), Ok(8.429058000000001));
-    // UTC begins in 1960.
-    assert_eq!(get_tai_utc_offset(1959, 12, 31, 0.0), Ok(0.0));
 }
 
 #[test]
@@ -213,4 +212,62 @@ fn test_calendar_helper_functions() {
         Ok((2000, 1, 1, 0.30000000009313227))
     );
     assert_eq!(julian_to_calendar(2451544.75, 0.75), Ok((2000, 1, 2, 0.0)));
+}
+
+#[test]
+fn test_tai_utc_is_undefined_before_1960() {
+    // eraDat flags these years with a warning status; UTC began 1960-01-01.
+    let undefined = |date: &str| {
+        TimeError::InvalidDate(format!("{date}: UTC is not defined before 1960-01-01"))
+    };
+    assert_eq!(
+        get_tai_utc_offset(1959, 12, 31, 0.0),
+        Err(undefined("1959-12-31"))
+    );
+    assert_eq!(
+        get_tai_utc_offset(1900, 1, 1, 0.5),
+        Err(undefined("1900-01-01"))
+    );
+    assert_eq!(get_tai_utc_offset(1960, 1, 1, 0.0), Ok(0.9434819999999999));
+
+    let before_1960 = UTC::from_julian_date(JulianDate::new(2436933.5, 0.5));
+    assert_eq!(before_1960.to_tai(), Err(undefined("1959-12-31")));
+    let tai = TAI::from_julian_date(JulianDate::new(2436933.5, 0.5));
+    assert_eq!(tai.to_utc(), Err(undefined("1959-12-31")));
+}
+
+#[test]
+fn test_tai_utc_after_the_table_is_37_seconds() {
+    // eraDat returns 37 s for these, with a warning status for 2100.
+    assert_eq!(get_tai_utc_offset(2026, 3, 20, 0.0), Ok(37.0));
+    assert_eq!(get_tai_utc_offset(2100, 1, 1, 0.0), Ok(37.0));
+}
+
+#[test]
+fn test_calendar_limits_match_erfa() {
+    // eraJd2cal accepts JD -68569.5 (-4900-03-01) to 1e9, while eraCal2jd
+    // rejects years before -4799. Both limits are ERFA's.
+    assert_eq!(julian_to_calendar(-68569.5, 0.0), Ok((-4900, 3, 1, 0.0)));
+    assert_eq!(
+        julian_to_calendar(-68570.0, 0.0),
+        Err(TimeError::ConversionError(
+            "Julian Date -68570 out of valid range [-68569.5, 1000000000]".into()
+        ))
+    );
+    assert_eq!(julian_to_calendar(1e9, 0.0), Ok((2733194, 11, 27, 0.5)));
+    assert_eq!(
+        julian_to_calendar(1e9 + 1.0, 0.0),
+        Err(TimeError::ConversionError(
+            "Julian Date 1000000001 out of valid range [-68569.5, 1000000000]".into()
+        ))
+    );
+    assert_eq!(calendar_to_julian(-4799, 1, 1), Ok((2400000.5, -2431739.0)));
+    for (year, month, day) in [(-4800, 12, 31), (-4900, 3, 1)] {
+        assert_eq!(
+            calendar_to_julian(year, month, day),
+            Err(TimeError::InvalidDate(format!(
+                "{year:04}-{month:02}-{day:02}: year is before -4799"
+            )))
+        );
+    }
 }

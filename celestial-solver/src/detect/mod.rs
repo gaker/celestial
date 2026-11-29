@@ -226,7 +226,7 @@ fn brightest_first(mut stars: Vec<DetectedStar>, min_spacing: f64) -> Vec<Detect
 // The reference pixel (CRPIX) of every WCS fit and the origin of the quad-star tangent
 // plane. Detection coordinates are 0-based: the centre of the first pixel is 0.0, so
 // the image spans -0.5 to width - 0.5 and this point is half a pixel right of and
-// below its geometric centre. In PixInsight's frame, where the first pixel's outer
+// below its geometric centre. In the corner-origin frame, where the first pixel's outer
 // corner is 0.0, it is (width + 1, height + 1) / 2.
 pub(crate) fn image_centre(width: usize, height: usize) -> (f64, f64) {
     (width as f64 / 2.0, height as f64 / 2.0)

@@ -24,9 +24,9 @@ impl Projection {
         let values = (first..)
             .zip(defaults)
             .map(|(m, default)| {
-                pv(m).or(*default).ok_or_else(|| {
-                    WcsError::missing_keyword(format!("{code} projection requires PV2_{m}"))
-                })
+                pv(m)
+                    .or(*default)
+                    .ok_or_else(|| WcsError::missing_keyword(format!("PV2_{m}")))
             })
             .collect::<WcsResult<Vec<_>>>()?;
         Self::with_parameters(code, &values).ok_or_else(|| WcsError::unsupported_projection(code))
@@ -296,8 +296,10 @@ mod tests {
     fn test_from_code_requires_the_conic_and_bon_parameter() {
         for code in ["COP", "COE", "COD", "COO", "BON"] {
             let err = Projection::from_code(code, |m| (m == 2).then_some(5.0)).unwrap_err();
-            let expected = format!("{code} projection requires PV2_1");
-            assert!(err.to_string().contains(&expected), "{code}: {err}");
+            assert!(
+                matches!(&err, WcsError::MissingKeyword { keyword } if keyword == "PV2_1"),
+                "{code}: {err:?}"
+            );
         }
     }
 

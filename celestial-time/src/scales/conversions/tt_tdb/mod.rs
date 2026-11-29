@@ -25,7 +25,7 @@
 //!
 //! Two traits provide conversion:
 //!
-//! - [`ToTDB`]:       Convert TT to TDB (or TDB to itself)
+//! - [`ToTDB`]:       Convert TT to TDB
 //! - [`ToTTFromTDB`]: Convert TDB to TT with location awareness
 //!
 //! ```

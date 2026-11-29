@@ -9,7 +9,7 @@ use celestial_time::scales::utc::UTC;
 use super::sexagesimal::{fmt_dec, fmt_ra, format_lat_deg, format_lon_deg};
 use super::solution::{fmt_fov_component, WcsSolution};
 use crate::pixel_frame::{
-    detection_to_pixinsight, pixinsight_linear_transformation, pixinsight_to_detection,
+    corner_origin_linear_transformation, corner_origin_to_detection, detection_to_corner_origin,
 };
 use crate::solve::SolveResult;
 use projection_model::projection_model;
@@ -19,11 +19,11 @@ use report_time::to_the_second;
 /// [`WcsSolution`] and optional
 /// [`SipSolution`](crate::fit_wcs::sip::SipSolution).
 ///
-/// Implements [`fmt::Display`] to render a multi-line PixInsight-style summary
+/// Implements [`fmt::Display`] to render a multi-line summary
 /// block — projection origin, plate scale, rotation, focal length, pixel size, SIP
 /// order, RMS residuals, and optionally creation time, software name, observation time,
-/// observer geodetic location. Pixel coordinates are in PixInsight's frame, with the centre of
-/// the first pixel at (0.5, 0.5), and sky positions include the SIP distortion.
+/// observer geodetic location. Pixel coordinates are in the corner-origin frame, with the
+/// centre of the first pixel at (0.5, 0.5), and sky positions include the SIP distortion.
 ///
 /// Used by the `image-solver` binary for its stdout report. Available publicly for
 /// any tool wanting the same format.
@@ -130,7 +130,7 @@ impl<'a> SolveDisplay<'a> {
 
     fn fmt_projection(&self, f: &mut fmt::Formatter<'_>, model: &WcsSolution) -> fmt::Result {
         writeln!(f, "Linear transformation matrix (sky = matrix * pixel):")?;
-        let matrix = pixinsight_linear_transformation(model);
+        let matrix = corner_origin_linear_transformation(model);
         for row in matrix.chunks(3) {
             writeln!(f, " {:+.8e}  {:+.8e}  {:+.8e}", row[0], row[1], row[2])?;
         }
@@ -141,7 +141,7 @@ impl<'a> SolveDisplay<'a> {
             "Gnomonic (TAN)"
         };
         writeln!(f, "Projection ............... {}", projection)?;
-        let (origin_x, origin_y) = detection_to_pixinsight((model.crpix1, model.crpix2));
+        let (origin_x, origin_y) = detection_to_corner_origin((model.crpix1, model.crpix2));
         writeln!(
             f,
             "Projection origin ........ [{:.6} {:.6}] px -> [RA: {}  Dec: {}]",
@@ -266,7 +266,7 @@ impl<'a> SolveDisplay<'a> {
     }
 }
 
-// The sky position of `pixel`, in PixInsight's frame, and the mean residual under
+// The sky position of `pixel`, in the corner-origin frame, and the mean residual under
 // `model` of the 5 fitted pairs nearest to it.
 fn fmt_sky_at(
     f: &mut fmt::Formatter<'_>,
@@ -274,7 +274,7 @@ fn fmt_sky_at(
     model: &WcsSolution,
     pixel: (f64, f64),
 ) -> fmt::Result {
-    let (x, y) = pixinsight_to_detection(pixel);
+    let (x, y) = corner_origin_to_detection(pixel);
     let (ex, ey) = model.nearest_residual(x, y, 5);
     let residual = format!("ex: {ex:+.6} px  ey: {ey:+.6} px");
     match result.pixel_to_sky(x, y) {
@@ -467,10 +467,10 @@ mod tests {
         line.unwrap_or_else(|| panic!("no line starting {start:?} in\n{text}"))
     }
 
-    // PixInsight puts the centre of the first pixel at (0.5, 0.5), so the centre of a
+    // The corner-origin frame puts the centre of the first pixel at (0.5, 0.5), so the centre of a
     // 1024 px image is at 512, and the reference pixel 512 of the solver is at 512.5.
     #[test]
-    fn display_gives_pixels_in_the_pixinsight_frame() {
+    fn display_gives_pixels_in_the_corner_origin_frame() {
         let wcs = square_wcs();
         let result = SolveResult::of_fit(wcs, None, Vec::new());
         let text = SolveDisplay::new(&result).to_string();

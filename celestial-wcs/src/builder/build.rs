@@ -176,10 +176,10 @@ impl WcsBuilder {
     fn reference_point(&self) -> WcsResult<([f64; 2], [f64; 2])> {
         let crpix = self
             .crpix
-            .ok_or_else(|| WcsError::missing_keyword("Missing CRPIX"))?;
+            .ok_or_else(|| WcsError::missing_builder_field("crpix"))?;
         let crval = self
             .crval
-            .ok_or_else(|| WcsError::missing_keyword("Missing CRVAL"))?;
+            .ok_or_else(|| WcsError::missing_builder_field("crval"))?;
         Ok((crpix, crval))
     }
 
@@ -224,11 +224,11 @@ impl WcsBuilder {
 }
 
 fn missing_matrix() -> WcsError {
-    WcsError::missing_keyword("Missing transformation matrix (CD or PC+CDELT)")
+    WcsError::missing_builder_field("cd_matrix or pc_cdelt")
 }
 
 fn missing_projection() -> WcsError {
-    WcsError::missing_keyword("Missing projection (set projection or proj_code)")
+    WcsError::missing_builder_field("projection or proj_code")
 }
 
 #[cfg(test)]
@@ -699,6 +699,7 @@ mod tests {
         assert_eq!(wcs.projection_code(), "TAN");
     }
 
+    // The error names the setter that was not called.
     #[test]
     fn test_build_fails_on_each_missing_required_field() {
         let cd = [[0.001, 0.0], [0.0, 0.001]];
@@ -708,33 +709,53 @@ mod tests {
                     .crval(180.0, 45.0)
                     .cd_matrix(cd)
                     .projection(Projection::tan()),
-                "Missing CRPIX",
+                "WcsBuilder is missing crpix",
             ),
             (
                 WcsBuilder::new()
                     .crpix(512.0, 512.0)
                     .cd_matrix(cd)
                     .projection(Projection::tan()),
-                "Missing CRVAL",
+                "WcsBuilder is missing crval",
             ),
             (
                 WcsBuilder::new()
                     .crpix(512.0, 512.0)
                     .crval(180.0, 45.0)
                     .projection(Projection::tan()),
-                "Missing transformation matrix",
+                "WcsBuilder is missing cd_matrix or pc_cdelt",
             ),
             (
                 WcsBuilder::new()
                     .crpix(512.0, 512.0)
                     .crval(180.0, 45.0)
                     .cd_matrix(cd),
-                "Missing projection",
+                "WcsBuilder is missing projection or proj_code",
             ),
         ];
-        for (builder, needle) in cases {
+        for (builder, expected) in cases {
             let err = builder.clone().build().unwrap_err().to_string();
-            assert!(err.contains(needle), "expected {:?}, got: {}", needle, err);
+            assert_eq!(err, *expected);
+        }
+    }
+
+    // A MissingKeyword error for an unpaired reverse SIP order names the absent one.
+    #[test]
+    fn test_missing_keyword_errors_hold_a_keyword_name() {
+        let keyword = |result: WcsResult<Wcs>| match result {
+            Err(WcsError::MissingKeyword { keyword }) => keyword,
+            other => panic!("expected MissingKeyword, got {other:?}"),
+        };
+        for (present, absent) in [("AP_ORDER", "BP_ORDER"), ("BP_ORDER", "AP_ORDER")] {
+            let mut header = tan_header();
+            header
+                .set_string("CTYPE1", "RA---TAN-SIP")
+                .set_string("CTYPE2", "DEC--TAN-SIP")
+                .set_int("A_ORDER", 2)
+                .set_int("B_ORDER", 2)
+                .set_int(present, 2);
+            let read = WcsBuilder::from_header(&header).and_then(WcsBuilder::build);
+            assert_eq!(keyword(read), absent);
         }
     }
 

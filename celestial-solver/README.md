@@ -24,7 +24,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let result = solve(&img, &catalog).run()?;
 
-    println!("RMS: {:.3} px, {} stars matched", result.wcs.rms_px, result.wcs.n_stars);
+    println!("{} stars matched", result.wcs.n_stars);
+    println!("Linear RMS: {:.3} px", result.wcs.rms_px);
+    if let Some(sip) = &result.sip {
+        println!("SIP RMS: {:.3} px", sip.rms_px);
+    }
     println!("Projection origin: {:.4}°, {:.4}°", result.wcs.crval1, result.wcs.crval2);
     Ok(())
 }
@@ -174,7 +178,7 @@ SIP RMS .................. 0.2055 px
 | `-o`, `--output PATH`  | Write the solved image to PATH. The extension picks FITS or XISF        |
 | `--focal-length MM`    | Override the `FOCALLEN` header                                          |
 | `--pixel-size UM`      | Override the `XPIXSZ` header                                            |
-| `--max-stars N`        | Brightest stars used for quad matching on each side (default 100)       |
+| `--max-stars N`        | Most image stars used to build quads (default 100). The catalog side takes stars at the same density over the whole search cone |
 | `--debug DIR`          | Write detection and solve-overlay PNGs to DIR                           |
 | `--verbose`            | Log debug-level messages from the pipeline                              |
 

@@ -83,8 +83,8 @@ cargo install celestial-catalog --features cli
 
 ## Get a catalog
 
-You can [download a pre-built catalog](https://drive.google.com/drive/folders/1akV1qbERKQETLn6smW3-K0vGzVFgEqsB)
-from Google Drive. It has a magnitude cutoff of 18.5.
+You can [download pre-built catalogs](https://www.dropbox.com/scl/fo/qfixpij6puo3wxo9k1lvq/AKSFVW_Dpoq-5rv5mudNY90?rlkey=j86pm4vsjs1ys5p3iwj3du0s7&st=g857gf1n&dl=0)
+from Dropbox. Each one has a magnitude cutoff of 18.5.
 
 This library reads catalog format version 2 only. Opening a version 1 file
 fails with a message to rebuild it with `forge build-index`, because version

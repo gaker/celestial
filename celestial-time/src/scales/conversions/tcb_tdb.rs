@@ -15,7 +15,7 @@
 //! Where:
 //! - `L_B = 1.550519768e-8` (IAU 2006, exact by definition)
 //! - `T0 = 1977 January 1, 0h TAI` (MJD 43144.0003725 in TT/TCG/TCB, the common reference epoch)
-//! - `TDB_0 = -6.55e-5 seconds` (offset to align TDB with TT at J2000.0 on average)
+//! - `TDB_0 = -6.55e-5 seconds` (IAU 2006 Resolution B3, so that TDB tracks TT at the geocenter)
 //!
 //! The L_B value represents the average fractional rate difference between TCB and TDB.
 //! TCB gains about 0.49 seconds per year relative to TDB.
@@ -26,8 +26,10 @@
 //! the same epoch used for TT-TCG. At this epoch, with the TDB_0 offset applied, TDB and
 //! TCB are related by definition.
 //!
-//! The TDB_0 constant (-6.55e-5 seconds) was chosen so that TDB matches TT on average at
-//! the geocenter. This makes TDB a "scaled" version of TCB that tracks TT's rate.
+//! IAU 2006 Resolution B3 defines TDB_0 = -6.55e-5 s, chosen so that TDB tracks TT at
+//! the geocenter. The resolution is not in `references/`. The IERS Conventions (2003)
+//! there (tn32.pdf, chapter 10) predate it and give the same relation as
+//! TCB - TDB with P0 ≈ 6.55e-5 s.
 //!
 //! # Why TDB Exists
 //!

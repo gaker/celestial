@@ -17,7 +17,7 @@ use super::header_wcs::{header_wcs, HeaderWcs};
 /// 2. `CRVAL1` / `CRVAL2`, decimal degrees, when there is no `CTYPE` card or the WCS
 ///    does not build; skipped when `CTYPE` names other axes
 /// 3. `RA` / `DEC`, either decimal degrees or sexagesimal strings
-/// 4. `OBJCTRA` / `OBJCTDEC`, sexagesimal strings (PixInsight, NINA)
+/// 4. `OBJCTRA` / `OBJCTDEC`, sexagesimal strings
 ///
 /// A key that repeats is read from its last card.
 ///

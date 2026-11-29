@@ -2,6 +2,16 @@
 
 `celestial-pointing` fits pointing models for equatorial telescope mounts and applies them.
 
+**This crate is experimental.** Its API and the `pointing` shell's command set may change between releases, and it supports equatorial mounts only for now.
+
+## Background and credits
+
+The term names and sign conventions, the INDAT and OUTMOD formats and the shell's command names follow Patrick Wallace's TPOINT.
+
+``celestial-pointing`` is an independent implementation. It isn't affiliated with or endorsed by Tpoint Software. TPOINT is a trademark of Tpoint Software.
+
+## Overview
+
 No mount points exactly where it's told. The polar axis is a little off the pole, the axes aren't quite perpendicular, the tube flexes, and the encoders have zero-point errors. A pointing model describes those errors as a short list of terms, such as `IH` (hour-angle index error) and `ME` (polar axis elevation error). You measure the terms by pointing at stars, comparing where the mount thinks it is with where the star really is, and fitting the differences.
 
 The crate reads observations from INDAT files, fits the terms, and reads and writes the fitted model as OUTMOD files. It also ships `pointing`, a command shell that runs the same commands interactively or from a script.

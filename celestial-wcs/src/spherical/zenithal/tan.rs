@@ -17,6 +17,11 @@ pub(crate) fn project_tan(native: NativeCoord) -> WcsResult<IntermediateCoord> {
         ));
     }
     let r_theta = to_degrees(cotd(theta));
+    if !r_theta.is_finite() {
+        return Err(WcsError::singularity(
+            "TAN projection diverges: theta is too close to 0",
+        ));
+    }
     Ok(radial_to_intermediate(r_theta, native.phi_deg()))
 }
 
@@ -79,5 +84,17 @@ mod tests {
         let proj = Projection::tan();
         let native = NativeCoord::new(0.0, 0.0);
         assert!(proj.project(native).is_err());
+    }
+
+    // Rθ = (180°/π) cot θ exceeds f64::MAX below θ ≈ 3.2e-307°.
+    #[test]
+    fn test_tan_rejects_a_latitude_whose_radius_overflows() {
+        for theta in [1e-310, 1e-307] {
+            let got = Projection::tan().project(NativeCoord::new(10.0, theta));
+            assert!(
+                matches!(got, Err(WcsError::Singularity { .. })),
+                "{theta:e}: {got:?}"
+            );
+        }
     }
 }

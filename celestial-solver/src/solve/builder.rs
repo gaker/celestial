@@ -30,7 +30,8 @@ impl<'a> Solver<'a> {
         self
     }
 
-    /// Overrides the observation epoch. Bypasses `DATE-OBS` and `MJD-OBS` header lookups.
+    /// Overrides the observation epoch, a UTC Julian Date. Bypasses `DATE-OBS` and
+    /// `MJD-OBS` header lookups.
     ///
     /// The epoch is used for catalog proper-motion propagation; nearby stars have moved
     /// significantly since J2000.

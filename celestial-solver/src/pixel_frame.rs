@@ -7,13 +7,9 @@
 //!
 //! - FITS WCS (Calabretta and Greisen 2002, Paper I, section 2.1.4) puts the centre of
 //!   the first pixel at (1, 1).
-//! - PixInsight puts it at (0.5, 0.5). The FITS CRPIX it writes is its own reference
-//!   pixel plus 0.5. On five frames solved by both PixInsight and astrometry.net, the
-//!   astrometry.net star positions are our centroids plus 1 px, and its WCS gives the
-//!   sky position closest to PixInsight's at its FITS pixel minus 0.5 on four of the
-//!   five. On one more frame, PixInsight's spline control points are our centroids plus
-//!   about 0.5 px in x. Their y offset changes by 0.35 px with the centroid window, so
-//!   y on that frame does not settle the offset.
+//! - The corner-origin frame puts it at (0.5, 0.5), so the origin is the outer corner
+//!   of the first pixel. The XISF astrometric-solution properties and the solution
+//!   report use it. A FITS CRPIX is a corner-origin reference pixel plus 0.5.
 //!
 //! Every conversion between these conventions is in this module.
 
@@ -26,18 +22,18 @@ use crate::fit_wcs::solution::WcsSolution;
 use crate::solve::SolveResult;
 
 const FITS_OFFSET_PX: f64 = 1.0;
-const PIXINSIGHT_OFFSET_PX: f64 = 0.5;
+const CORNER_ORIGIN_OFFSET_PX: f64 = 0.5;
 
 pub(crate) fn detection_to_fits((x, y): (f64, f64)) -> (f64, f64) {
     (x + FITS_OFFSET_PX, y + FITS_OFFSET_PX)
 }
 
-pub(crate) fn detection_to_pixinsight((x, y): (f64, f64)) -> (f64, f64) {
-    (x + PIXINSIGHT_OFFSET_PX, y + PIXINSIGHT_OFFSET_PX)
+pub(crate) fn detection_to_corner_origin((x, y): (f64, f64)) -> (f64, f64) {
+    (x + CORNER_ORIGIN_OFFSET_PX, y + CORNER_ORIGIN_OFFSET_PX)
 }
 
-pub(crate) fn pixinsight_to_detection((x, y): (f64, f64)) -> (f64, f64) {
-    (x - PIXINSIGHT_OFFSET_PX, y - PIXINSIGHT_OFFSET_PX)
+pub(crate) fn corner_origin_to_detection((x, y): (f64, f64)) -> (f64, f64) {
+    (x - CORNER_ORIGIN_OFFSET_PX, y - CORNER_ORIGIN_OFFSET_PX)
 }
 
 // The sky position, (ra, dec) in degrees with ra in [0, 360), of detection pixel (x, y)
@@ -60,10 +56,10 @@ pub(crate) fn sky_to_detection(wcs: &Wcs, ra: f64, dec: f64) -> Result<(f64, f64
     Ok((pixel.x() - FITS_OFFSET_PX, pixel.y() - FITS_OFFSET_PX))
 }
 
-// PixInsight's linear map from its pixels to the tangent plane, world = CD (pixel -
+// The linear map from corner-origin pixels to the tangent plane, world = CD (pixel -
 // reference), as the 2x3 matrix [CD | -CD reference] in row order.
-pub(crate) fn pixinsight_linear_transformation(wcs: &WcsSolution) -> [f64; 6] {
-    let (rx, ry) = detection_to_pixinsight((wcs.crpix1, wcs.crpix2));
+pub(crate) fn corner_origin_linear_transformation(wcs: &WcsSolution) -> [f64; 6] {
+    let (rx, ry) = detection_to_corner_origin((wcs.crpix1, wcs.crpix2));
     [
         wcs.cd1_1,
         wcs.cd1_2,

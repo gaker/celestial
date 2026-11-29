@@ -1,3 +1,5 @@
+use std::ops::RangeInclusive;
+
 use crate::common::require_finite;
 use crate::error::{WcsError, WcsResult};
 use crate::newton::newton_raphson_2d;
@@ -23,9 +25,16 @@ pub struct SipDistortion {
     bp_coeffs: Terms,
 }
 
+// SIP convention §2 allows A_ORDER and B_ORDER from 2 to 9. It gives the
+// reverse orders no range; 9 bounds them too, and 0 leaves AP or BP empty.
+pub(crate) const FORWARD_ORDERS: RangeInclusive<u32> = 2..=9;
+pub(crate) const REVERSE_ORDERS: RangeInclusive<u32> = 0..=9;
+
 impl SipDistortion {
-    pub fn new(crpix: [f64; 2], a_order: u32, b_order: u32) -> Self {
-        Self {
+    pub fn new(crpix: [f64; 2], a_order: u32, b_order: u32) -> WcsResult<Self> {
+        check_order("A", a_order, &FORWARD_ORDERS)?;
+        check_order("B", b_order, &FORWARD_ORDERS)?;
+        Ok(Self {
             crpix,
             a_order,
             b_order,
@@ -35,7 +44,7 @@ impl SipDistortion {
             bp_order: None,
             ap_coeffs: Terms::new(),
             bp_coeffs: Terms::new(),
-        }
+        })
     }
 
     pub fn set_a(&mut self, p: u32, q: u32, value: f64) -> WcsResult<()> {
@@ -63,6 +72,8 @@ impl SipDistortion {
     }
 
     pub fn set_inverse_order(&mut self, ap_order: u32, bp_order: u32) -> WcsResult<()> {
+        check_order("AP", ap_order, &REVERSE_ORDERS)?;
+        check_order("BP", bp_order, &REVERSE_ORDERS)?;
         check_order_holds("AP", ap_order, &self.ap_coeffs)?;
         check_order_holds("BP", bp_order, &self.bp_coeffs)?;
         self.ap_order = Some(ap_order);
@@ -144,6 +155,17 @@ fn check_term(name: &str, order: Option<u32>, (p, q): (u32, u32), value: f64) ->
     Ok(())
 }
 
+fn check_order(name: &str, order: u32, range: &RangeInclusive<u32>) -> WcsResult<()> {
+    if range.contains(&order) {
+        return Ok(());
+    }
+    Err(WcsError::invalid_parameter(format!(
+        "{name}_ORDER = {order} is outside {} to {}",
+        range.start(),
+        range.end()
+    )))
+}
+
 fn check_order_holds(name: &str, order: u32, terms: &Terms) -> WcsResult<()> {
     match terms.iter().find(|&&((p, q), _)| p + q > order) {
         Some(((p, q), _)) => Err(WcsError::invalid_parameter(format!(
@@ -176,10 +198,10 @@ mod tests {
         //   (b) pure quadratic in u via A_2_0,
         //   (c) cross-term u*v via A_1_1 and B_1_1.
 
-        let id = SipDistortion::new([512.0, 512.0], 2, 2);
+        let id = SipDistortion::new([512.0, 512.0], 2, 2).unwrap();
         assert_eq!(id.apply(100.0, 200.0), (100.0, 200.0));
 
-        let mut quad = SipDistortion::new([512.0, 512.0], 2, 2);
+        let mut quad = SipDistortion::new([512.0, 512.0], 2, 2).unwrap();
         quad.set_a(2, 0, 1e-6).unwrap();
         let (x, y) = (612.0, 612.0);
         let u = x - 512.0;
@@ -187,7 +209,7 @@ mod tests {
         assert_eq!(xo, x + 1e-6 * u * u);
         assert_eq!(yo, y);
 
-        let mut cross = SipDistortion::new([512.0, 512.0], 2, 2);
+        let mut cross = SipDistortion::new([512.0, 512.0], 2, 2).unwrap();
         cross.set_a(1, 1, 1e-6).unwrap();
         cross.set_b(1, 1, 2e-6).unwrap();
         let (x, y) = (612.0, 712.0);
@@ -202,7 +224,7 @@ mod tests {
     // double to the exact result.
     #[test]
     fn test_roundtrip_with_inverse_coefficients() {
-        let mut sip = SipDistortion::new([512.0, 512.0], 2, 2);
+        let mut sip = SipDistortion::new([512.0, 512.0], 2, 2).unwrap();
         sip.set_a(1, 0, 1e-5).unwrap();
         sip.set_b(0, 1, 1e-5).unwrap();
 
@@ -219,7 +241,7 @@ mod tests {
 
     #[test]
     fn test_roundtrip_newton_raphson() {
-        let mut sip = SipDistortion::new([512.0, 512.0], 2, 2);
+        let mut sip = SipDistortion::new([512.0, 512.0], 2, 2).unwrap();
         sip.set_a(2, 0, 1e-6).unwrap();
         sip.set_b(0, 2, 1e-6).unwrap();
 
@@ -231,7 +253,7 @@ mod tests {
     // comments give the exact inverse to 21 digits.
     #[test]
     fn test_newton_inverse_solves_to_rounding() {
-        let mut both = SipDistortion::new([256.0, 256.0], 2, 2);
+        let mut both = SipDistortion::new([256.0, 256.0], 2, 2).unwrap();
         for (p, q, a, b) in [(2, 0, 1e-6, 3e-7), (1, 1, -2e-7, 1e-6), (0, 2, 5e-7, -4e-7)] {
             both.set_a(p, q, a).unwrap();
             both.set_b(p, q, b).unwrap();
@@ -247,7 +269,7 @@ mod tests {
             (137.23596695644653, 211.741295722281)
         );
 
-        let mut x_only = SipDistortion::new([512.0, 512.0], 2, 2);
+        let mut x_only = SipDistortion::new([512.0, 512.0], 2, 2).unwrap();
         x_only.set_a(2, 0, 1e-6).unwrap();
         // (137.109457080829769790, 211.75)
         assert_eq!(
@@ -260,7 +282,7 @@ mod tests {
     // the fit error (1.4e-4 px in y at the far corner); the inverse is that root.
     #[test]
     fn test_inverse_with_ap_bp_is_the_root_of_a_b() {
-        let mut sip = SipDistortion::new([512.0, 512.0], 2, 2);
+        let mut sip = SipDistortion::new([512.0, 512.0], 2, 2).unwrap();
         sip.set_a(2, 0, 1e-6).unwrap();
         sip.set_a(0, 2, -5e-7).unwrap();
         sip.set_b(1, 1, 8e-7).unwrap();
@@ -287,7 +309,7 @@ mod tests {
 
     #[test]
     fn test_inverse_rejects_non_finite_points() {
-        let mut iterative = SipDistortion::new([512.0, 512.0], 2, 2);
+        let mut iterative = SipDistortion::new([512.0, 512.0], 2, 2).unwrap();
         iterative.set_a(2, 0, 1e-6).unwrap();
         let mut analytic = iterative.clone();
         analytic.set_inverse_order(2, 2).unwrap();
@@ -307,7 +329,7 @@ mod tests {
 
     #[test]
     fn test_large_pixel_offsets() {
-        let mut sip = SipDistortion::new([512.0, 512.0], 3, 3);
+        let mut sip = SipDistortion::new([512.0, 512.0], 3, 3).unwrap();
         sip.set_a(2, 0, 1e-7).unwrap();
         sip.set_a(0, 2, 1e-7).unwrap();
         sip.set_a(3, 0, 1e-10).unwrap();
@@ -329,7 +351,7 @@ mod tests {
     }
 
     fn cubic_survey() -> SipDistortion {
-        let mut sip = SipDistortion::new([1024.5, 768.25], 3, 3);
+        let mut sip = SipDistortion::new([1024.5, 768.25], 3, 3).unwrap();
         let terms = [
             (0, 2, 3.71e-6),
             (0, 3, -2.29e-10),
@@ -362,7 +384,7 @@ mod tests {
 
     #[test]
     fn test_setting_a_coefficient_to_zero_removes_it() {
-        let mut sip = SipDistortion::new([512.0, 512.0], 2, 2);
+        let mut sip = SipDistortion::new([512.0, 512.0], 2, 2).unwrap();
         sip.set_a(2, 0, 1e-6).unwrap();
         sip.set_a(2, 0, 0.0).unwrap();
         sip.set_b(0, 2, 1e-6).unwrap();
@@ -372,7 +394,7 @@ mod tests {
 
     #[test]
     fn test_set_a_stores_only_nonzero_terms() {
-        let mut sip = SipDistortion::new([512.0, 512.0], 2, 2);
+        let mut sip = SipDistortion::new([512.0, 512.0], 2, 2).unwrap();
         sip.set_a(2, 0, 0.0).unwrap();
         sip.set_a(1, 1, 1e-6).unwrap();
         assert_eq!(sip.a_coeffs, vec![((1, 1), 1e-6)]);
@@ -382,7 +404,7 @@ mod tests {
 
     #[test]
     fn test_setters_reject_terms_they_cannot_hold() {
-        let mut sip = SipDistortion::new([512.0, 512.0], 2, 2);
+        let mut sip = SipDistortion::new([512.0, 512.0], 2, 2).unwrap();
         let rejected = [
             sip.set_a(3, 0, 1e-6),
             sip.set_b(2, 1, 1e-6),
@@ -405,7 +427,7 @@ mod tests {
 
     #[test]
     fn test_inverse_order_cannot_drop_below_a_stored_term() {
-        let mut sip = SipDistortion::new([512.0, 512.0], 2, 2);
+        let mut sip = SipDistortion::new([512.0, 512.0], 2, 2).unwrap();
         sip.set_inverse_order(3, 3).unwrap();
         sip.set_ap(3, 0, 1e-9).unwrap();
         assert!(sip.set_inverse_order(2, 3).is_err());

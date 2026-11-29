@@ -7,6 +7,9 @@ pub enum WcsError {
     #[error("Missing required WCS keyword: {keyword}")]
     MissingKeyword { keyword: String },
 
+    #[error("WcsBuilder is missing {setter}")]
+    MissingBuilderField { setter: &'static str },
+
     #[error("Invalid WCS keyword '{keyword}': {message}")]
     InvalidKeyword { keyword: String, message: String },
 
@@ -34,6 +37,10 @@ impl WcsError {
         Self::MissingKeyword {
             keyword: keyword.into(),
         }
+    }
+
+    pub(crate) fn missing_builder_field(setter: &'static str) -> Self {
+        Self::MissingBuilderField { setter }
     }
 
     pub(crate) fn invalid_keyword(keyword: impl Into<String>, message: impl Into<String>) -> Self {

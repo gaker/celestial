@@ -179,7 +179,12 @@ impl SphericalRotation {
 
     // Eqs. 2 and 5 are the same rotation with the longitude origins swapped.
     fn rotate(&self, lon: f64, lat: f64, to_native: bool) -> WcsResult<(f64, f64)> {
-        require_on_sphere(lon, lat)?;
+        let input = if to_native {
+            "celestial coordinates"
+        } else {
+            "native coordinates"
+        };
+        require_on_sphere(lon, lat, input)?;
         let (lon, lat) = if self.delta_p.abs() == 90.0 {
             self.shift_about_shared_pole(lon, lat, to_native)
         } else {

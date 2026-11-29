@@ -70,7 +70,7 @@
 //! - IERS Conventions (2010): Chapter 5, Earth Rotation
 //! - USNO Earth Orientation Parameters
 
-use super::super::common::get_tai_utc_offset; // Direct import from common
+use super::super::common::{get_tai_utc_offset, tai_utc_offset_if_defined};
 use super::ut1_tai::ToUT1WithOffset;
 use super::utc_tai::{calendar_to_julian, julian_to_calendar};
 use super::ToTAI;
@@ -177,12 +177,11 @@ fn adjust_dut1_for_leap_second(jd_big: f64, jd_small: f64, dut1: f64) -> TimeRes
     for i in -1..=3 {
         let jd_frac = jd_small + i as f64;
         let (year, month, day, _) = julian_to_calendar(jd_big, jd_frac)?;
-        let curr_offset = get_tai_utc_offset(year, month, day, 0.0)?;
-
         if i == -1 {
-            prev_offset = curr_offset;
+            prev_offset = tai_utc_offset_if_defined(year, month, day, 0.0)?.unwrap_or(0.0);
             continue;
         }
+        let curr_offset = get_tai_utc_offset(year, month, day, 0.0)?;
 
         let delta = curr_offset - prev_offset;
         if libm::fabs(delta) < 0.5 {

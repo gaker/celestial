@@ -42,7 +42,7 @@ pub(crate) fn build_fits_wcs(
 }
 
 fn sip_distortion(sip: &SipSolution, crpix: (f64, f64)) -> Result<SipDistortion, SolveError> {
-    let mut distortion = SipDistortion::new([crpix.0, crpix.1], sip.a_order, sip.b_order);
+    let mut distortion = SipDistortion::new([crpix.0, crpix.1], sip.a_order, sip.b_order)?;
     for (&(p, q), &c) in &sip.a_coeffs {
         distortion.set_a(p, q, c)?;
     }

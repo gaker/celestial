@@ -21,6 +21,10 @@ pub(crate) fn project_bon(
     let y0 = y0.clone()?;
     let (phi, theta) = (native.phi_deg(), native.theta_deg());
     let r_theta = y0 - theta;
+    // With θ1 = ±90°, Y0 = θ1 and Rθ is 0 at that pole, the point (0, θ1).
+    if r_theta == 0.0 {
+        return Ok(IntermediateCoord::new(0.0, theta));
+    }
     let a_phi = to_degrees(phi * sincosd(theta).1 / r_theta);
     let sin_half_a = sind(a_phi / 2.0);
     Ok(IntermediateCoord::new(
@@ -61,8 +65,12 @@ pub(crate) fn project_pco(native: NativeCoord) -> WcsResult<IntermediateCoord> {
     if theta == 0.0 {
         return Ok(IntermediateCoord::new(phi, 0.0));
     }
+    let sin_theta = sind(theta);
+    if !sin_theta.is_normal() {
+        return Ok(pco_near_equator(phi, theta));
+    }
     let cot_theta = cotd(theta);
-    let e = phi * sind(theta);
+    let e = phi * sin_theta;
     let sin_half_e = sind(e / 2.0);
     let x = to_degrees(cot_theta * sind(e));
     let y = theta + to_degrees(cot_theta * 2.0 * sin_half_e * sin_half_e);
@@ -78,11 +86,23 @@ pub(crate) fn deproject_pco(inter: IntermediateCoord) -> WcsResult<NativeCoord> 
     // Eq. 158. Its arguments are cos E and sin E for E = φ sin θ, here scaled
     // by cos θ so that no tangent is needed near the pole.
     let (sin_theta, cos_theta) = sincosd(theta);
+    if !sin_theta.is_normal() {
+        return native_coord(x, theta);
+    }
     let e = atan2d(
         x * sin_theta,
         to_degrees(cos_theta) - (y - theta) * sin_theta,
     );
     native_coord(e / sin_theta, theta)
+}
+
+// Where sin θ is subnormal, E = φ sin θ has lost precision, and below
+// θ = 3.2e-307° cot θ overflows. There eqs. 155 and 156 are x = φ and
+// y = θ (1 + φ²/2), with φ in radians; the terms left out are smaller by a
+// factor θ², below 1e-600.
+fn pco_near_equator(phi: f64, theta: f64) -> IntermediateCoord {
+    let phi_rad = to_radians(phi);
+    IntermediateCoord::new(phi, theta + theta * (phi_rad * phi_rad / 2.0))
 }
 
 // Eq. 157 multiplied through by sin θ: k(θ) = (x² + w²) sin θ − (360°/π) w cos θ
@@ -341,6 +361,42 @@ mod tests {
         assert_eq!(
             (got.phi_deg(), got.theta_deg()),
             (expected.phi_deg(), expected.theta_deg())
+        );
+    }
+
+    // θ1 = ±90° is Werner's projection, with Y0 = θ1, so Rθ is 0 at that
+    // pole and A = φ cos θ / Rθ is 0/0. The pole is the point (0, θ1).
+    #[test]
+    fn test_bon_projects_the_pole_of_werner() {
+        for theta_1 in [90.0, -90.0] {
+            let bon = Projection::bon(theta_1);
+            let inter = bon.project(NativeCoord::new(30.0, theta_1)).unwrap();
+            assert_eq!((inter.x_deg(), inter.y_deg()), (0.0, theta_1), "{theta_1}");
+            let native = bon.deproject(inter).unwrap();
+            assert_eq!(native.theta_deg(), theta_1, "{theta_1}");
+        }
+    }
+
+    // Below θ = 1.27e-306° sin θ is subnormal, and below 3.2e-307° cot θ
+    // overflows. These match a 60-digit evaluation exactly.
+    #[test]
+    fn test_pco_tiny_latitudes() {
+        let pco = Projection::pco();
+        let cases = [
+            ((180.0, 5e-324), (180.0, 3e-323)),
+            ((30.0, 1e-310), (30.0, 1.137077838904e-310)),
+            ((-120.0, -1e-310), (-120.0, -3.1932454224643e-310)),
+        ];
+        for ((phi, theta), xy) in cases {
+            let inter = pco.project(NativeCoord::new(phi, theta)).unwrap();
+            assert_eq!((inter.x_deg(), inter.y_deg()), xy, "({phi}, {theta:e})");
+        }
+        // θ = y / (1 + φ²/2) is 8.7944726894323e-311 to 60 digits, 1.4 of
+        // the 5e-324 spacing away.
+        let native = pco.deproject(IntermediateCoord::new(30.0, 1e-310)).unwrap();
+        assert_eq!(
+            (native.phi_deg(), native.theta_deg()),
+            (30.0, 8.794472689433e-311)
         );
     }
 }

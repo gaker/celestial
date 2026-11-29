@@ -158,7 +158,7 @@ impl WcsSolution {
     /// Field rotation in degrees, in (-180, 180].
     ///
     /// The angle from image up to north, positive clockwise, with pixel y growing
-    /// downwards as PixInsight displays the image. At zero, north is up, and east is
+    /// downwards as an image viewer displays the image. At zero, north is up, and east is
     /// left when the image is not flipped and right when [`WcsSolution::is_flipped`]
     /// returns `true`. At +90 north points to +x in either parity: the north arrow
     /// turns clockwise on the display, and the camera frame turns counter-clockwise
@@ -174,7 +174,7 @@ impl WcsSolution {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn rotation_deg(&self) -> f64 {
-        // Pixel y grows downwards, as PixInsight displays it, so at zero rotation north
+        // Pixel y grows downwards, as an image viewer displays it, so at zero rotation north
         // is towards -y. Mirroring the image reverses the sign of the east axis.
         let rotation = if self.is_flipped() {
             libm::atan2(self.cd1_2, -self.cd2_2) * RAD_TO_DEG
@@ -297,16 +297,23 @@ impl InverseCd {
     }
 }
 
+// Degrees and arcminutes from 1 degree, otherwise arcminutes and arcseconds. The count
+// is rounded to tenths of the smaller unit before it is split, so that a rounded 60.0
+// carries into the larger unit.
 pub(crate) fn fmt_fov_component(arcmin: f64) -> String {
-    if arcmin >= 60.0 {
-        let deg = (arcmin / 60.0) as i32;
-        let rem = arcmin - deg as f64 * 60.0;
-        format!("{}d {:04.1}\"", deg, rem)
-    } else {
-        let whole = arcmin as i32;
-        let arcsec = (arcmin - whole as f64) * 60.0;
-        format!("{}' {:04.1}\"", whole, arcsec)
+    let arcsec_tenths = libm::round(arcmin * 600.0);
+    if arcsec_tenths < 36_000.0 {
+        let (whole, rest) = split_tenths(arcsec_tenths, 600.0);
+        return format!("{whole}' {rest:04.1}\"");
     }
+    let (deg, rest) = split_tenths(libm::round(arcmin * 10.0), 600.0);
+    format!("{deg}d {rest:04.1}'")
+}
+
+// `tenths` of a unit as whole units of `per_unit` tenths and the remainder in units.
+fn split_tenths(tenths: f64, per_unit: f64) -> (f64, f64) {
+    let whole = libm::floor(tenths / per_unit);
+    (whole, (tenths - whole * per_unit) / 10.0)
 }
 
 // A TAN WCS for tests of a `width` x `height` image: CRVAL `crval`, CRPIX at
@@ -587,18 +594,21 @@ mod tests {
         assert_eq!(ey, 6.0);
     }
 
+    // Below 1 degree the field is arcminutes and arcseconds; from 1 degree it is
+    // degrees and arcminutes. The last field rounds to a tenth and carries.
     #[test]
-    fn fmt_fov_component_small_uses_arcmin_arcsec() {
-        // < 60 arcmin: "X' YY.Y""
-        let s = fmt_fov_component(30.5);
-        assert!(s.contains("30'"));
-        assert!(s.contains("30.0\""));
-    }
-
-    #[test]
-    fn fmt_fov_component_large_uses_degrees() {
-        // >= 60 arcmin: "Xd YY.Y""
-        let s = fmt_fov_component(120.0);
-        assert!(s.contains("2d"));
+    fn fmt_fov_component_writes_each_unit_with_its_mark() {
+        for (arcmin, expected) in [
+            (118.1, "1d 58.1'"),
+            (30.5, "30' 30.0\""),
+            (0.25, "0' 15.0\""),
+            (30.9995, "31' 00.0\""),
+            (59.9999, "1d 00.0'"),
+            (60.0, "1d 00.0'"),
+            (120.0, "2d 00.0'"),
+            (119.97, "2d 00.0'"),
+        ] {
+            assert_eq!(fmt_fov_component(arcmin), expected, "{arcmin}");
+        }
     }
 }

@@ -300,7 +300,7 @@ impl Projection {
 
     pub fn project(&self, native: NativeCoord) -> WcsResult<IntermediateCoord> {
         self.check_parameters()?;
-        require_on_sphere(native.phi_deg(), native.theta_deg())?;
+        require_on_sphere(native.phi_deg(), native.theta_deg(), "native coordinates")?;
         let native = within_the_seam(native)?;
         match &self.kind {
             Kind::Tan => project_tan(native),

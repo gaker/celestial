@@ -192,7 +192,7 @@ pub struct SolveResult {
 /// use celestial_catalog::query::catalog::Catalog;
 ///
 /// let img = Image::open("m31.fits")?;
-/// let catalog = Catalog::open("celestial-37M.bin")?;
+/// let catalog = Catalog::open("catalog.bin")?;
 ///
 /// let result = celestial_solver::solve::solve(&img, &catalog).run()?;
 /// # Ok::<(), Box<dyn std::error::Error>>(())

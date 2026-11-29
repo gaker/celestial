@@ -38,9 +38,10 @@ impl PixelCoord {
     }
 }
 
-// FITS pixel n is centred on n and covers array index n − 1.
+// FITS pixel n is centred on n, covers [n − 0.5, n + 0.5) and is array
+// index n − 1.
 fn array_index(pixel: f64) -> WcsResult<usize> {
-    let index = libm::round(pixel - 1.0);
+    let index = libm::floor(pixel - 0.5);
     if !(0.0..usize::MAX as f64).contains(&index) {
         let message = format!("pixel {pixel} has no array index");
         return Err(WcsError::out_of_bounds(message));
@@ -224,5 +225,17 @@ mod tests {
         assert_eq!(c.delta_deg(), -45.0);
         assert_eq!(c.alpha(), Angle::from_degrees(123.456));
         assert_eq!(c.delta(), Angle::from_degrees(-45.0));
+    }
+
+    // FITS pixel n covers [n − 0.5, n + 0.5), so 0.5 is the first edge of
+    // array index 0 and 1.5 the first edge of index 1.
+    #[test]
+    fn test_array_index_edges() {
+        let index = |p: f64| PixelCoord::new(p, 1.0).to_array_index().map(|(_, col)| col);
+        assert_eq!(index(0.5).unwrap(), 0);
+        assert_eq!(index(1.5).unwrap(), 1);
+        assert_eq!(index(2.5).unwrap(), 2);
+        assert_eq!(index(2.4999999999999996).unwrap(), 1);
+        assert!(index(0.49999999999999994).is_err());
     }
 }

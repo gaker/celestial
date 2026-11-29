@@ -47,7 +47,7 @@ pub(crate) struct Cli {
     #[arg(
         long,
         value_name = "N",
-        help = "Override the brightest-star cap used for quad matching on both image and catalog sides. Default 100. Higher values try more candidate quads at quadratic cost; lower values speed match-up at the risk of missing the field."
+        help = "Override the cap on image stars used to build quads. Default 100. The catalog stars are taken at the same density over the whole search cone, so there are more than N of them when the cone is larger than the image. Higher values try more candidate quads at quadratic cost; lower values speed match-up at the risk of missing the field."
     )]
     pub(crate) max_stars: Option<usize>,
 

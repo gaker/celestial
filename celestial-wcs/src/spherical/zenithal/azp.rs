@@ -61,16 +61,21 @@ pub(crate) fn deproject_azp(
     if denom.abs() < ZERO_LIMIT * RAD_TO_DEG {
         return Err(outside_azp());
     }
-    native_coord(phi, azp_latitude(r / denom, mu)?)
+    let (psi, omega) = azp_angles(r / denom, mu)?;
+    // Eq. 24 has the two solutions ψ − ω and ψ + ω + 180°, and the valid one
+    // closer to 90° is the answer. The first exceeds the second, taken as
+    // ψ + ω − 180°, by 180° − 2ω ≥ 0, so the second is the answer only when
+    // the first is past the pole.
+    native_coord(phi, psi - omega).or_else(|_| native_coord(phi, psi + omega - 180.0))
 }
 
-// Eq. 24 as θ = ψ − ω, the planeward solution.
-fn azp_latitude(rho: f64, mu: f64) -> WcsResult<f64> {
+// Eq. 24's ψ and ω.
+fn azp_angles(rho: f64, mu: f64) -> WcsResult<(f64, f64)> {
     let s = rho * mu / libm::sqrt(rho * rho + 1.0);
     if s.abs() > 1.0 {
         return Err(outside_azp());
     }
-    Ok(atan2d(1.0, rho) - asind(s))
+    Ok((atan2d(1.0, rho), asind(s)))
 }
 
 fn outside_azp() -> WcsError {
@@ -203,5 +208,20 @@ mod tests {
                 "{label}"
             );
         }
+    }
+
+    // Eq. 24 has two solutions, θ = ψ − ω and θ = ψ + ω + 180°. Here ψ − ω
+    // is 140.6°, past the pole, so the point is the other one. Against a
+    // 60-digit evaluation θ is 6.2 ulp high; ρ = 2.1 puts ψ and ω within 8°
+    // of each other.
+    #[test]
+    fn test_azp_deprojects_the_second_root_of_eq_24() {
+        let azp = Projection::azp(-0.5, 66.85198602023229);
+        let inter = IntermediateCoord::new(107.23162336556364, -51.94429830938798);
+        let native = azp.deproject(inter).unwrap();
+        assert_eq!(
+            (native.phi_deg(), native.theta_deg()),
+            (79.21846725141995, 19.573210454904455)
+        );
     }
 }

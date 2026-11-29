@@ -14,7 +14,7 @@ use celestial_images::xisf::header::property::{XisfProperty, XisfPropertyValue};
 
 use crate::fit_wcs::solution::WcsSolution;
 use crate::match_field::StarPair;
-use crate::pixel_frame::{detection_to_pixinsight, pixinsight_linear_transformation};
+use crate::pixel_frame::{corner_origin_linear_transformation, detection_to_corner_origin};
 use crate::solve::SolveResult;
 
 const SOLUTION_PREFIX: &str = "PCL:AstrometricSolution:";
@@ -48,12 +48,12 @@ impl SolveResult {
             .collect()
     }
 
-    /// Builds the PixInsight spline-transformation XISF properties.
+    /// Builds the XISF spline-transformation properties of the astrometric solution.
     ///
     /// Returns an empty vector when there are fewer than 5 matched pairs (the minimum
     /// for a spline fit). Otherwise returns the 11 properties under
-    /// `PCL:AstrometricSolution:SplineWorldTransformation:*` that PixInsight reads for
-    /// its WCS overlay.
+    /// `PCL:AstrometricSolution:SplineWorldTransformation:*`, which XISF readers use for
+    /// a WCS overlay.
     ///
     /// # Examples
     ///
@@ -191,7 +191,7 @@ fn is_axis_pair(s: &str) -> bool {
 
 fn pcl_spline_properties(wcs: &WcsSolution, pairs: &[StarPair]) -> Vec<XisfProperty> {
     let (world, image) = build_control_points(wcs, pairs);
-    let linear_approx = pixinsight_linear_transformation(wcs).to_vec();
+    let linear_approx = corner_origin_linear_transformation(wcs).to_vec();
 
     vec![
         XisfProperty::string(format!("{SPLINE_PREFIX}Version"), "2.0"),
@@ -219,8 +219,8 @@ fn pcl_spline_properties(wcs: &WcsSolution, pairs: &[StarPair]) -> Vec<XisfPrope
     ]
 }
 
-// The pairs as PixInsight control points: tangent-plane positions about CRVAL in
-// degrees, and pixels in PixInsight's convention.
+// The pairs as spline control points: tangent-plane positions about CRVAL in degrees,
+// and pixels in the corner-origin frame.
 fn build_control_points(wcs: &WcsSolution, pairs: &[StarPair]) -> (Vec<f64>, Vec<f64>) {
     let mut world = Vec::with_capacity(pairs.len() * 2);
     let mut image = Vec::with_capacity(pairs.len() * 2);
@@ -230,7 +230,7 @@ fn build_control_points(wcs: &WcsSolution, pairs: &[StarPair]) -> (Vec<f64>, Vec
         {
             world.push(xi_rad * RAD_TO_DEG);
             world.push(eta_rad * RAD_TO_DEG);
-            let (x, y) = detection_to_pixinsight((p.px_x, p.px_y));
+            let (x, y) = detection_to_corner_origin((p.px_x, p.px_y));
             image.push(x);
             image.push(y);
         }
@@ -460,7 +460,7 @@ mod tests {
             assert_eq!(*rows, 2);
             assert_eq!(*cols, 3);
             assert_eq!(data.len(), 6);
-            // CD is diag(0.001, 0.001), and the PixInsight reference pixel is CRPIX + 0.5.
+            // CD is diag(0.001, 0.001), and the corner-origin reference pixel is CRPIX + 0.5.
             assert_eq!(data[0], 0.001);
             assert_eq!(data[1], 0.0);
             assert_eq!(data[2], -(0.001 * 1024.5 + 0.0 * 768.5));
@@ -515,7 +515,7 @@ mod tests {
             .find(|p| p.id.ends_with("LinearApproximation"))
             .unwrap();
         if let XisfPropertyValue::F64Matrix { data, .. } = &linear.value {
-            // The 2x2 part maps PixInsight pixels to the tangent plane: it is CD.
+            // The 2x2 part maps corner-origin pixels to the tangent plane: it is CD.
             assert_eq!(data[0], 0.0);
             assert_eq!(data[1], 0.001);
             assert_eq!(data[3], -0.001);
@@ -717,10 +717,10 @@ mod tests {
         assert_eq!(ids, expected);
     }
 
-    // PixInsight's control points are pixel coordinates whose pixel centres are at
+    // The spline control points are pixel coordinates whose pixel centres are at
     // integers plus one half.
     #[test]
-    fn xisf_control_points_use_the_pixinsight_pixel_frame() {
+    fn xisf_control_points_use_the_corner_origin_frame() {
         let result = build_result(sample_wcs(), None, five_pairs());
         let props = result.to_xisf_properties();
         let image = props
@@ -733,7 +733,7 @@ mod tests {
         assert_eq!(v[..4], [100.5, 200.5, 101.5, 201.5]);
     }
 
-    // PixInsight's LinearApproximation maps a PixInsight pixel to the tangent plane,
+    // LinearApproximation maps a corner-origin pixel to the tangent plane,
     // world = M * (pixel - reference), as [M | -M * reference].
     #[test]
     fn xisf_linear_approximation_maps_image_to_world() {
