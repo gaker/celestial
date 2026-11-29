@@ -104,8 +104,9 @@ jobs:
     needs: check
     runs-on: ubuntu-latest
     # crates.io allows one new version per minute after a burst of 30, and one
-    # new crate per 10 minutes after a burst of 5. release.sh waits 60 seconds
-    # between crates and waits out a 429 before retrying.
+    # new crate per 10 minutes after a burst of 5. This job publishes only new
+    # versions, so release.sh doesn't wait between crates. It waits out a 429
+    # before retrying.
     timeout-minutes: 180
     environment: crates-io
     permissions:

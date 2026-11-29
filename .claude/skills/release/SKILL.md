@@ -204,10 +204,10 @@ Watch the run from a background command:
 gh run watch <run id> --exit-status
 ```
 
-Publishing waits 60 seconds between crates, because crates.io limits how
-fast one account can publish. A 429 response makes the script wait until the
-time crates.io gives, then retry. Nine crates take about 15 minutes, or
-longer when crates.io rate-limits.
+Publishing runs the crates back to back. crates.io allows a burst of 30 new
+versions, so nine crates don't hit its rate limit. A 429 response makes the
+script wait until the time crates.io gives, then retry. The run takes about as
+long as building the nine crates.
 
 ### 10. Verify and clean up
 
@@ -258,7 +258,7 @@ been published.
 2. Greg runs `cargo login` with a crates.io token that has the
    publish-new and publish-update scopes.
 3. In that checkout, Greg runs `.github/scripts/release.sh publish`. It
-   publishes in dependency order with the same waits and retries as CI.
+   publishes in dependency order with the same retries as CI.
 4. Add trusted publishing for the new crate (setup step 2 below).
 5. Dispatch release.yml with `-f resume=true`. The run publishes nothing and
    creates the tag, the GitHub release and the book.
