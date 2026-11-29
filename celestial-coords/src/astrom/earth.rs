@@ -6,9 +6,9 @@ use crate::frames::itrs::ITRSPosition;
 use crate::frames::tirs::TIRSPosition;
 use crate::frames::topocentric::HourAnglePosition;
 use celestial_core::angle::{wrap_0_2pi, wrap_pm_pi, Angle};
-use celestial_core::constants::{ARCSEC_TO_RAD, MJD_ZERO_POINT};
+use celestial_core::constants::{ARCSEC_TO_RAD, MJD_ZERO_POINT, SECONDS_PER_DAY_F64, TWOPI};
 use celestial_core::location::Location;
-use celestial_core::matrix::RotationMatrix3;
+use celestial_core::matrix::{RotationMatrix3, Vector3};
 use celestial_core::utils::jd_to_centuries;
 use celestial_time::scales::conversions::utc_ut1::ToUT1WithDUT1;
 use celestial_time::scales::conversions::{ToTAI, ToUTC};
@@ -18,6 +18,10 @@ use celestial_time::transforms::rotation::earth_rotation_angle;
 // UT1-UTC changes by up to a few milliseconds a day, so a record more than a
 // day from the epoch is treated as missing rather than silently used.
 const MAX_EOP_AGE_DAYS: f64 = 1.0;
+
+// The Earth's rotation rate in radians per second of UT1: the rate of the
+// IERS 2003 Earth rotation angle, 1.00273781191135448 turns per UT1 day.
+const ROTATION_RATE: f64 = 1.002_737_811_911_354_6 * TWOPI / SECONDS_PER_DAY_F64;
 
 // The Earth's orientation at one epoch: the Earth rotation angle that turns
 // CIRS into TIRS, and the polar motion that turns TIRS into ITRS.
@@ -76,6 +80,23 @@ impl EarthRotation {
         check_epoch(self.epoch, itrs.epoch())?;
         let p = self.tirs_to_itrs.transpose() * itrs.position_vector();
         TIRSPosition::from_position_vector(p, self.epoch)
+    }
+
+    // The geocentric position (m) and velocity (m/s) of a site fixed to the
+    // ITRS, in CIRS axes: the WGS84 site vector turned back through polar
+    // motion and the Earth rotation angle, moving at the rotation rate about
+    // the CIRS pole.
+    pub(crate) fn site_motion(&self, site: &Location) -> CoordResult<(Vector3, Vector3)> {
+        let itrs = ITRSPosition::from_geodetic(
+            site.longitude_angle(),
+            site.latitude_angle(),
+            site.height(),
+            self.epoch,
+        )?;
+        let tirs = self.tirs_to_itrs.transpose() * itrs.position_vector();
+        let p = self.cirs_to_tirs.transpose() * tirs;
+        let v = Vector3::new(-p.y, p.x, 0.0) * ROTATION_RATE;
+        Ok((p, v))
     }
 
     // The hour angle is measured on the CIO-based equator from the observer's

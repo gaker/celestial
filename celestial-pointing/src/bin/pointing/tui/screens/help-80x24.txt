@@ -1,0 +1,24 @@
+┌ Session ─────────────────────────────────┐┌──────────────────────────────────┐
+│*US┌ Help: Esc closes, Up and Down scroll ────────────────────────────────┐  O│
+│*FI│Keys                                                                  │   │
+│   │                                                                      │   │
+│   │  F1, ? on an empty line       show or hide this help                 │   │
+│   │  Enter                        run the line                           │   │
+│  1│  Tab                          complete the word before the cursor    │   │
+│  2│  Up, Down                     previous and next history line         │   │
+│  3│  Ctrl-R                       search the history; Ctrl-R again for   │   │
+│  4│                               older matches                          │   │
+│  5│  Left, Right, Home, End       move the cursor; also Ctrl-A, Ctrl-E   │   │
+│   │  Ctrl-Left, Ctrl-Right        move by word; also Alt-B, Alt-F        │   │
+│Sky│  Ctrl-W, Ctrl-U, Ctrl-K       delete the word before, the line       │   │
+│Pop│                               before, the rest                       │   │
+│   │  PgUp, PgDn, mouse wheel      scroll the session                     │   │
+│Obs│  Ctrl-C                       clear the line                         │   │
+│   │  Esc, Ctrl-C while lines run  cancel: FAUTO stops its search and the │   │
+│Sky│                               lines not yet run are skipped          │   │
+│   │  Ctrl-D on an empty line      leave, as END does                     │   │
+├───│  F6                           move the focus between the input line  │   │
+│*  │                               and the sidebar                        │ ar│
+│F1 │  Esc                          back to the input line from the sidebar│t. │
+└───└──────────────────────────────────────────────────────────────────────┘───┘
+ probe: M… · 7 obs · 0 masked · 5 terms, 0 fixed · Sky 1.28 · PSD 2.39 · F1 help

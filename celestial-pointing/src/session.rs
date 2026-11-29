@@ -1,578 +1,279 @@
+use std::collections::BTreeSet;
+
+use crate::astrometry::{Refraction, RefractionModelKind};
+use crate::automodel::AutomodelResult;
 use crate::error::{Error, Result};
-use crate::model::PointingModel;
-use crate::observation::{IndatFile, IndatOption, MountType, Observation, SiteParams};
-use crate::solver::{self, FitResult};
-use celestial_core::angle::Angle;
-use celestial_time::julian::JulianDate;
+use crate::fit::FitOutcome;
+use crate::indat::IndatData;
+use crate::model::{Model, ModelTerm};
+use crate::observation::{ObsId, Observation, ObservationSet, ReducedSet};
+use crate::run_params::RunParams;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum AdjustDirection {
-    #[default]
-    TelescopeToStar,
-    StarToTelescope,
+// The observations INDAT read. `observations` holds those kept on reading,
+// in file order, and `rejected` the others.
+#[derive(Debug, Clone)]
+pub(crate) struct Run {
+    pub(crate) caption: String,
+    pub(crate) options: Vec<String>,
+    pub(crate) weather: RunParams,
+    pub(crate) observations: Vec<Observation>,
+    pub(crate) rejected: Vec<Observation>,
 }
 
+impl Run {
+    pub(crate) fn from_indat(data: IndatData) -> Result<Self> {
+        let (observations, rejected) = data.split_on_reading()?;
+        Ok(Self {
+            caption: data.caption,
+            options: data.options,
+            weather: data.run,
+            observations,
+            rejected,
+        })
+    }
+
+    // The highest observation id, kept or rejected, or 0 without any.
+    fn last_id(&self) -> usize {
+        self.observations
+            .iter()
+            .chain(&self.rejected)
+            .map(|obs| obs.id.0)
+            .max()
+            .unwrap_or(0)
+    }
+
+    // The run with every observation id raised by `offset`.
+    fn renumbered(mut self, offset: usize) -> Self {
+        for obs in self.observations.iter_mut().chain(&mut self.rejected) {
+            obs.id = ObsId(obs.id.0 + offset);
+        }
+        self
+    }
+}
+
+// The state the commands read and change. `mask` holds the ids of the masked
+// observations. `last_fit` is cleared whenever the observations, mask,
+// refraction or terms change, so it always belongs to the current state.
+// `explicit_refraction` holds the constants REFRACT set; without them, A and
+// B are computed from the INDAT weather with `refraction_model` each time
+// they are needed, so they always belong to the current observations and
+// model. With `append` armed, the next INDAT appends to the observations
+// instead of replacing them.
+#[derive(Debug, Clone, Default)]
 pub struct Session {
-    pub observations: Vec<Observation>,
-    pub model: PointingModel,
-    pub site: Option<SiteParams>,
-    pub mount_type: MountType,
-    pub last_fit: Option<FitResult>,
-    pub header_lines: Vec<String>,
-    pub date: Option<JulianDate>,
-    pub adjust_direction: AdjustDirection,
-    pub lst_override: Option<Angle>,
-    pub options: Vec<IndatOption>,
-    pub fit_tol: f64,
+    pub(crate) run: Option<Run>,
+    pub(crate) append: bool,
+    pub(crate) model: Model,
+    pub(crate) mask: BTreeSet<ObsId>,
+    pub(crate) explicit_refraction: Option<Refraction>,
+    pub(crate) refraction_model: RefractionModelKind,
+    pub(crate) last_fit: Option<FitOutcome>,
 }
 
-pub const DEFAULT_FIT_TOL: f64 = 1.0e-3;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RefractionSource {
+    Refract,
+    Weather(RefractionModelKind),
+}
 
-impl Default for Session {
-    fn default() -> Self {
-        Self {
-            observations: Vec::new(),
-            model: PointingModel::new(),
-            site: None,
-            mount_type: MountType::GermanEquatorial,
-            last_fit: None,
-            header_lines: Vec::new(),
-            date: None,
-            adjust_direction: AdjustDirection::default(),
-            lst_override: None,
-            options: Vec::new(),
-            fit_tol: DEFAULT_FIT_TOL,
+impl std::fmt::Display for RefractionSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Refract => write!(f, "REFRACT"),
+            Self::Weather(model) => write!(f, "INDAT weather, {} model", model.keyword()),
         }
     }
+}
+
+// The refraction constants in use and where they came from.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SessionRefraction {
+    pub constants: Refraction,
+    pub source: RefractionSource,
 }
 
 impl Session {
-    pub fn new() -> Self {
-        Self::default()
+    // The INDAT caption, when observations are loaded.
+    pub fn caption(&self) -> Option<&str> {
+        self.run.as_ref().map(|run| run.caption.as_str())
     }
 
-    pub fn load_indat(&mut self, indat: IndatFile) {
-        self.observations = indat.observations;
-        self.site = Some(indat.site);
-        self.mount_type = indat.mount_type;
-        self.header_lines = indat.header_lines;
-        self.date = Some(indat.date);
-        self.options = indat.options;
+    // The observations kept on reading, in file order.
+    pub fn observations(&self) -> Option<&[Observation]> {
+        self.run.as_ref().map(|run| run.observations.as_slice())
+    }
+
+    pub(crate) fn model(&self) -> &Model {
+        &self.model
+    }
+
+    pub fn terms(&self) -> &[ModelTerm] {
+        self.model.terms()
+    }
+
+    pub fn mask(&self) -> &BTreeSet<ObsId> {
+        &self.mask
+    }
+
+    // REFRACT's constants if set, otherwise those of the INDAT weather. None
+    // when neither exists; an error when the weather cannot be used.
+    pub fn refraction(&self) -> Result<Option<SessionRefraction>> {
+        if let Some(constants) = self.explicit_refraction {
+            return Ok(Some(SessionRefraction {
+                constants,
+                source: RefractionSource::Refract,
+            }));
+        }
+        let Some(run) = &self.run else {
+            return Ok(None);
+        };
+        let model = self.refraction_model;
+        Ok(
+            Refraction::from_run(&run.weather, model)?.map(|constants| SessionRefraction {
+                constants,
+                source: RefractionSource::Weather(model),
+            }),
+        )
+    }
+
+    pub(crate) fn refraction_model(&self) -> RefractionModelKind {
+        self.refraction_model
+    }
+
+    pub fn last_fit(&self) -> Option<&FitOutcome> {
+        self.last_fit.as_ref()
+    }
+
+    // Whether the next INDAT appends to the observations.
+    pub(crate) fn append_armed(&self) -> bool {
+        self.append
+    }
+
+    pub(crate) fn require_run(&self) -> Result<&Run> {
+        self.run.as_ref().ok_or(Error::NoObservations)
+    }
+
+    pub(crate) fn require_fit(&self) -> Result<&FitOutcome> {
+        self.last_fit.as_ref().ok_or(Error::NoFit)
+    }
+
+    pub(crate) fn require_refraction(&self) -> Result<Refraction> {
+        match self.refraction()? {
+            Some(refraction) => Ok(refraction.constants),
+            None => Err(Error::NoRefraction),
+        }
+    }
+
+    // The observations with the refraction in use.
+    pub(crate) fn observation_set(&self) -> Result<ObservationSet> {
+        let run = self.require_run()?;
+        Ok(ObservationSet {
+            caption: run.caption.clone(),
+            options: run.options.clone(),
+            run: run.weather.clone(),
+            refraction: self.require_refraction()?,
+            observations: run.observations.clone(),
+            rejected: run.rejected.clone(),
+        })
+    }
+
+    // Commands change the session through the methods below, and call one
+    // only after computing the new value succeeds, so a failed command
+    // leaves the session as it was.
+
+    // Replaces the observations and clears the mask, the last fit and the
+    // append request.
+    pub(crate) fn load_run(&mut self, run: Run) {
+        self.run = Some(run);
+        self.mask.clear();
         self.last_fit = None;
+        self.append = false;
     }
 
-    pub fn prepared_observations(&self) -> Result<Vec<Observation>> {
-        self.prepare_observations()
+    // Arms or cancels the append request. Arming needs observations.
+    pub(crate) fn set_append(&mut self, append: bool) -> Result<()> {
+        if append {
+            self.require_run()?;
+        }
+        self.append = append;
+        Ok(())
     }
 
-    pub fn fit(&mut self) -> Result<&FitResult> {
-        let lat = self.latitude();
-        let prepared = self.prepare_observations()?;
-        let active: Vec<&Observation> = prepared.iter().filter(|o| !o.masked).collect();
-        let fixed = self.model.fixed_flags();
-        let parallel = self.model.parallel_flags();
-        let coefficients = self.model.coefficients();
-        let options = solver::IterOptions::default();
-        let inputs = solver::FitInputs {
-            observations: &active,
-            terms: self.model.terms(),
-            fixed,
-            parallel,
-            coefficients,
-            latitude: lat,
-            fit_tol: self.fit_tol,
+    // `run` renumbered to follow the loaded observations' ids, as
+    // `append_run` stores it.
+    pub(crate) fn appendable(&self, run: Run) -> Result<Run> {
+        Ok(run.renumbered(self.require_run()?.last_id()))
+    }
+
+    // Appends the observations of `run`, which `appendable` renumbered, and
+    // clears the last fit and the append request. The caption and mount
+    // options stay; the run record of `run` replaces the loaded one, so its
+    // latitude and weather apply to every observation. The mask is kept.
+    pub(crate) fn append_run(&mut self, run: Run) -> Result<()> {
+        let Some(loaded) = self.run.as_mut() else {
+            return Err(Error::NoObservations);
         };
-        let result = solver::fit_model_iterated(&inputs, &options)?;
-        self.model.set_coefficients(&result.coefficients)?;
-        self.last_fit = Some(result);
-        Ok(self.last_fit.as_ref().unwrap())
+        loaded.weather = run.weather;
+        loaded.observations.extend(run.observations);
+        loaded.rejected.extend(run.rejected);
+        self.last_fit = None;
+        self.append = false;
+        Ok(())
     }
 
-    fn prepare_observations(&self) -> Result<Vec<Observation>> {
-        let Some(site) = self.site.as_ref() else {
-            return Ok(self.observations.clone());
-        };
-        let apply_diurnal = !self.options.contains(&IndatOption::NoDA);
-        let apply_refraction = site.pressure > 0.0;
-        if !apply_diurnal && !apply_refraction {
-            return Ok(self.observations.clone());
-        }
-        let lat = site.latitude;
-        let lon = site.longitude;
-        let height_m = site.elevation;
-        let location =
-            match celestial_core::location::Location::new(lat.radians(), lon.radians(), height_m) {
-                Ok(l) => l,
-                Err(_) => return Ok(self.observations.clone()),
-            };
-        self.observations
-            .iter()
-            .map(|obs| {
-                let mut cat_ra = obs.catalog_ra;
-                let mut cat_dec = obs.catalog_dec;
-                if apply_diurnal {
-                    let (ra, dec) = crate::diurnal::apply_diurnal(
-                        cat_ra, cat_dec, obs.lst, lat, lon, height_m,
-                    )?;
-                    cat_ra = ra;
-                    cat_dec = dec;
-                }
-                if apply_refraction {
-                    let (ra, dec) = crate::prepare::apply_refraction(
-                        cat_ra, cat_dec, obs.lst, &location, site,
-                    )?;
-                    cat_ra = ra;
-                    cat_dec = dec;
-                }
-                let commanded_ha = (obs.lst - cat_ra).wrapped()?;
-                Ok(Observation {
-                    catalog_ra: cat_ra,
-                    catalog_dec: cat_dec,
-                    commanded_ha,
-                    ..obs.clone()
-                })
-            })
-            .collect()
-    }
-
-    pub fn active_observation_count(&self) -> usize {
-        self.observations.iter().filter(|o| !o.masked).count()
-    }
-
-    pub fn masked_observation_count(&self) -> usize {
-        self.observations.iter().filter(|o| o.masked).count()
-    }
-
-    pub fn observation_count(&self) -> usize {
-        self.observations.len()
-    }
-
-    pub fn current_lst(&self) -> Result<Angle> {
-        if let Some(lst) = self.lst_override {
-            return Ok(lst);
-        }
-        Err(Error::NoLst)
-    }
-
-    pub fn latitude(&self) -> f64 {
-        self.site.as_ref().map_or(0.0, |s| s.latitude.radians())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::test_support::{obs_with_ha_offset as make_obs, FitResultBuilder, ObsBuilder};
-    use celestial_time::julian::JulianDate;
-
-    fn site(lat_deg: f64, pressure: f64) -> SiteParams {
-        SiteParams {
-            latitude: Angle::from_degrees(lat_deg),
-            longitude: Angle::from_degrees(0.0),
-            temperature: 10.0,
-            pressure,
-            elevation: 0.0,
-            humidity: 0.5,
-            wavelength: 0.55,
-            lapse_rate: 0.0065,
+    // Replaces the model, clearing the last fit when the model changes.
+    pub(crate) fn replace_model(&mut self, model: Model) {
+        if model != self.model {
+            self.model = model;
+            self.last_fit = None;
         }
     }
 
-    fn indat(observations: Vec<Observation>, options: Vec<IndatOption>) -> IndatFile {
-        IndatFile {
-            site: site(39.0, 987.0),
-            options,
-            observations,
-            mount_type: MountType::Altazimuth,
-            header_lines: vec!["!hdr".into()],
-            date: JulianDate::from_calendar(2024, 7, 14, 0, 0, 0.0).unwrap(),
+    // Replaces the mask, clearing the last fit when the mask changes.
+    pub(crate) fn replace_mask(&mut self, mask: BTreeSet<ObsId>) {
+        if mask != self.mask {
+            self.mask = mask;
+            self.last_fit = None;
         }
     }
 
-    fn fake_fit(coefs: Vec<f64>) -> FitResult {
-        FitResultBuilder::new()
-            .coefficients(coefs)
-            .sky_rms(1.0)
-            .popn_sd(1.0)
-            .build()
-    }
-
-    // --- constructor + defaults ---------------------------------------
-
-    #[test]
-    fn new_matches_default() {
-        let a = Session::new();
-        let b = Session::default();
-        assert_eq!(a.observation_count(), b.observation_count());
-        assert_eq!(a.mount_type, b.mount_type);
-        assert_eq!(a.fit_tol, b.fit_tol);
-    }
-
-    #[test]
-    fn default_session_is_empty_with_canonical_defaults() {
-        let s = Session::new();
-        assert_eq!(s.observation_count(), 0);
-        assert_eq!(s.active_observation_count(), 0);
-        assert_eq!(s.masked_observation_count(), 0);
-        assert_eq!(s.model.term_count(), 0);
-        assert!(s.site.is_none());
-        assert!(s.last_fit.is_none());
-        assert!(s.header_lines.is_empty());
-        assert!(s.date.is_none());
-        assert!(s.lst_override.is_none());
-        assert!(s.options.is_empty());
-        assert_eq!(s.mount_type, MountType::GermanEquatorial);
-        assert_eq!(s.adjust_direction, AdjustDirection::TelescopeToStar);
-        assert_eq!(s.fit_tol, DEFAULT_FIT_TOL);
-    }
-
-    #[test]
-    fn default_fit_tol_is_one_milliradian_scale() {
-        assert_eq!(DEFAULT_FIT_TOL, 1.0e-3);
-    }
-
-    #[test]
-    fn adjust_direction_default_is_telescope_to_star() {
-        assert_eq!(AdjustDirection::default(), AdjustDirection::TelescopeToStar);
-    }
-
-    // --- latitude / current_lst ---------------------------------------
-
-    #[test]
-    fn latitude_returns_zero_when_no_site() {
-        assert_eq!(Session::new().latitude(), 0.0);
-    }
-
-    #[test]
-    fn latitude_returns_site_value_in_radians() {
-        let mut s = Session::new();
-        s.site = Some(site(45.0, 0.0));
-        let expected = Angle::from_degrees(45.0).radians();
-        assert!((s.latitude() - expected).abs() < 1e-15);
-    }
-
-    #[test]
-    fn current_lst_returns_no_lst_when_unset() {
-        let s = Session::new();
-        match s.current_lst() {
-            Err(Error::NoLst) => {}
-            other => panic!("expected NoLst, got {:?}", other.map(|_| "Ok")),
+    // Sets the REFRACT constants, clearing the last fit when they change.
+    pub(crate) fn set_refraction(&mut self, refraction: Refraction) {
+        if self.explicit_refraction != Some(refraction) {
+            self.explicit_refraction = Some(refraction);
+            self.last_fit = None;
         }
     }
 
-    #[test]
-    fn current_lst_returns_override_when_set() {
-        let mut s = Session::new();
-        s.lst_override = Some(Angle::from_hours(14.5));
-        let got = s.current_lst().unwrap();
-        assert!((got.hours() - 14.5).abs() < 1e-12);
-    }
-
-    // --- observation counters -----------------------------------------
-
-    #[test]
-    fn observation_counts_partition_active_and_masked() {
-        let mut s = Session::new();
-        s.observations = vec![
-            make_obs(0.0, 30.0),
-            make_obs(0.0, 30.0),
-            make_obs(0.0, 30.0),
-        ];
-        s.observations[1].masked = true;
-        assert_eq!(s.observation_count(), 3);
-        assert_eq!(s.active_observation_count(), 2);
-        assert_eq!(s.masked_observation_count(), 1);
-        assert_eq!(
-            s.active_observation_count() + s.masked_observation_count(),
-            s.observation_count(),
-        );
-    }
-
-    #[test]
-    fn observation_counts_on_empty_session_are_zero() {
-        let s = Session::new();
-        assert_eq!(s.observation_count(), 0);
-        assert_eq!(s.active_observation_count(), 0);
-        assert_eq!(s.masked_observation_count(), 0);
-    }
-
-    // --- load_indat ---------------------------------------------------
-
-    #[test]
-    fn load_indat_replaces_observations_site_mount_options() {
-        let mut s = Session::new();
-        // Pre-existing state that should be replaced.
-        s.observations = vec![make_obs(0.0, 0.0)];
-        s.mount_type = MountType::ForkEquatorial;
-
-        let file = indat(
-            vec![make_obs(0.0, 30.0), make_obs(0.0, 45.0)],
-            vec![IndatOption::NoDA],
-        );
-        s.load_indat(file);
-
-        assert_eq!(s.observations.len(), 2);
-        assert!(s.site.is_some());
-        assert_eq!(s.mount_type, MountType::Altazimuth);
-        assert_eq!(s.header_lines, vec!["!hdr"]);
-        assert!(s.date.is_some());
-        assert_eq!(s.options, vec![IndatOption::NoDA]);
-    }
-
-    #[test]
-    fn load_indat_clears_previous_last_fit() {
-        let mut s = Session::new();
-        s.last_fit = Some(fake_fit(vec![1.0]));
-        s.load_indat(indat(vec![], vec![]));
-        assert!(s.last_fit.is_none());
-    }
-
-    // load_indat replaces observations/site/mount/options but does NOT touch
-    // the model, lst_override, adjust_direction, or fit_tol. Pinning this
-    // explicitly: a user loading new data shouldn't lose their model setup.
-    #[test]
-    fn load_indat_preserves_model_lst_override_and_user_settings() {
-        let mut s = Session::new();
-        s.model.add_term("IH").unwrap();
-        s.lst_override = Some(Angle::from_hours(12.0));
-        s.adjust_direction = AdjustDirection::StarToTelescope;
-        s.fit_tol = 1.0e-5;
-
-        s.load_indat(indat(vec![], vec![]));
-
-        assert_eq!(s.model.term_names(), vec!["IH"]);
-        assert!(s.lst_override.is_some());
-        assert_eq!(s.adjust_direction, AdjustDirection::StarToTelescope);
-        assert_eq!(s.fit_tol, 1.0e-5);
-    }
-
-    // --- prepared_observations ----------------------------------------
-
-    #[test]
-    fn prepared_observations_with_no_site_is_unchanged_clone() {
-        let mut s = Session::new();
-        s.observations = vec![ObsBuilder::new()
-            .commanded_ha_arcsec(100.0)
-            .actual_ha_arcsec(200.0)
-            .catalog_dec_deg(30.0)
-            .observed_dec_deg(30.0)
-            .build()];
-        let prepared = s.prepared_observations().unwrap();
-        assert_eq!(prepared.len(), 1);
-        assert_eq!(
-            prepared[0].catalog_dec.degrees(),
-            s.observations[0].catalog_dec.degrees(),
-        );
-    }
-
-    // With NoDA *and* pressure=0, both flags fire false → early return clone.
-    #[test]
-    fn prepared_observations_noda_and_zero_pressure_is_unchanged_clone() {
-        let mut s = Session::new();
-        s.site = Some(site(39.0, 0.0));
-        s.options = vec![IndatOption::NoDA];
-        let original = ObsBuilder::new()
-            .commanded_ha_arcsec(100.0)
-            .actual_ha_arcsec(200.0)
-            .catalog_dec_deg(30.0)
-            .observed_dec_deg(30.0)
-            .build();
-        s.observations = vec![original.clone()];
-        let prepared = s.prepared_observations().unwrap();
-        assert_eq!(prepared.len(), 1);
-        assert_eq!(
-            prepared[0].catalog_dec.degrees(),
-            original.catalog_dec.degrees(),
-        );
-        assert_eq!(prepared[0].catalog_ra.hours(), original.catalog_ra.hours(),);
-    }
-
-    // Pressure > 0 triggers refraction → catalog coords get nudged.
-    #[test]
-    fn prepared_observations_with_pressure_applies_refraction() {
-        let mut s = Session::new();
-        s.site = Some(site(39.0, 987.0));
-        s.options = vec![IndatOption::NoDA]; // disable diurnal so only refraction fires
-        let target_dec = 45.0_f64;
-        s.observations = vec![ObsBuilder::new()
-            .lst_hours(6.0)
-            .catalog_ra_hours(6.0) // HA = 0, near meridian
-            .catalog_dec_deg(target_dec)
-            .observed_dec_deg(target_dec)
-            .build()];
-        let prepared = s.prepared_observations().unwrap();
-        let diff_arcsec = (prepared[0].catalog_dec.degrees() - target_dec) * 3600.0;
-        assert!(
-            diff_arcsec.abs() > 0.1,
-            "refraction should shift dec by more than 0.1\"; got {}\"",
-            diff_arcsec,
-        );
-    }
-
-    // Diurnal aberration on by default (no :NODA) at the same site.
-    #[test]
-    fn prepared_observations_default_options_applies_diurnal() {
-        let mut s = Session::new();
-        s.site = Some(site(39.0, 0.0)); // pressure 0 → no refraction
-        let target_ra = 6.0;
-        s.observations = vec![ObsBuilder::new()
-            .lst_hours(6.0)
-            .catalog_ra_hours(target_ra)
-            .build()];
-        let prepared = s.prepared_observations().unwrap();
-        let diff_seconds = (prepared[0].catalog_ra.hours() - target_ra).abs() * 3600.0;
-        assert!(
-            diff_seconds < 1.0,
-            "diurnal aberration is sub-arcsec; got {} sec of HA",
-            diff_seconds,
-        );
-        // It still ran (commanded_ha was recomputed) — verify by checking
-        // commanded_ha matches (lst - cat_ra).wrapped().
-        let expected_ha = (prepared[0].lst - prepared[0].catalog_ra)
-            .wrapped()
-            .unwrap();
-        assert!((prepared[0].commanded_ha.arcseconds() - expected_ha.arcseconds()).abs() < 1e-6,);
-    }
-
-    // commanded_ha gets recomputed in the transform path, overriding whatever
-    // was on the original Observation. The non-transform clone path leaves
-    // commanded_ha alone — pinning the asymmetry.
-    #[test]
-    fn prepared_observations_recomputes_commanded_ha_in_transform_path() {
-        let mut s = Session::new();
-        s.site = Some(site(39.0, 987.0));
-        // commanded_ha=999" is bogus; prepared path should recompute.
-        s.observations = vec![ObsBuilder::new()
-            .lst_hours(6.0)
-            .catalog_ra_hours(6.0)
-            .catalog_dec_deg(45.0)
-            .observed_dec_deg(45.0)
-            .commanded_ha_arcsec(999.0)
-            .build()];
-        let prepared = s.prepared_observations().unwrap();
-        assert!(
-            (prepared[0].commanded_ha.arcseconds() - 999.0).abs() > 1.0,
-            "commanded_ha should be recomputed, not echoed from input",
-        );
-    }
-
-    #[test]
-    fn prepared_observations_preserves_input_order_and_count() {
-        let mut s = Session::new();
-        s.site = Some(site(39.0, 987.0));
-        s.observations = (0..5).map(|i| make_obs(0.0, 10.0 * i as f64)).collect();
-        let prepared = s.prepared_observations().unwrap();
-        assert_eq!(prepared.len(), 5);
-        for (i, p) in prepared.iter().enumerate().take(5) {
-            assert_eq!(
-                p.observed_dec.degrees(),
-                s.observations[i].observed_dec.degrees(),
-            );
+    // Sets the model that computes refraction from the INDAT weather. The
+    // last fit is cleared when the model changes and REFRACT has not set the
+    // constants, since only then does the refraction in use change.
+    pub(crate) fn set_refraction_model(&mut self, kind: RefractionModelKind) {
+        if self.refraction_model != kind {
+            self.refraction_model = kind;
+            if self.explicit_refraction.is_none() {
+                self.last_fit = None;
+            }
         }
     }
 
-    // --- fit ----------------------------------------------------------
-
-    #[test]
-    fn fit_with_no_observations_errors() {
-        let mut s = Session::new();
-        s.model.add_term("IH").unwrap();
-        assert!(s.fit().is_err());
+    // Keeps a fit of the current observations: its model replaces the
+    // session's.
+    pub(crate) fn record_fit(&mut self, fit: FitOutcome) {
+        self.model = fit.model.clone();
+        self.last_fit = Some(fit);
     }
 
-    #[test]
-    fn fit_with_no_terms_errors() {
-        let mut s = Session::new();
-        s.observations = vec![make_obs(100.0, 30.0)];
-        assert!(s.fit().is_err());
+    // Keeps an automodel result: its fit as with `record_fit`, and its masked
+    // observations added to the mask.
+    pub(crate) fn record_automodel(&mut self, result: &AutomodelResult) {
+        self.mask.extend(result.masked.iter().copied());
+        self.record_fit(result.fit.clone());
     }
 
-    #[test]
-    fn fit_recovers_ih_offset_and_stores_result() {
-        // Three observations all with actual_ha = +100" and commanded_ha = 0.
-        // An IH-only model should recover coefficient ≈ -100" because the
-        // residual convention is (commanded - actual).
-        let mut s = Session::new();
-        s.observations = vec![
-            make_obs(100.0, 30.0),
-            make_obs(100.0, 45.0),
-            make_obs(100.0, 60.0),
-        ];
-        s.model.add_term("IH").unwrap();
-
-        let coefficients;
-        let term_names;
-        {
-            let fit = s.fit().unwrap();
-            coefficients = fit.coefficients.clone();
-            term_names = fit.term_names.clone();
-        }
-        assert_eq!(term_names, vec!["IH"]);
-        assert!(
-            (coefficients[0] - (-100.0)).abs() < 1e-6,
-            "IH coefficient should recover -100, got {}",
-            coefficients[0],
-        );
-        assert!(s.last_fit.is_some());
-        assert_eq!(s.model.coefficients(), &coefficients[..]);
-    }
-
-    #[test]
-    fn fit_skips_masked_observations() {
-        let mut s = Session::new();
-        // Two normal obs at 100", one masked outlier at 9999".
-        s.observations = vec![
-            make_obs(100.0, 30.0),
-            make_obs(100.0, 60.0),
-            ObsBuilder::new()
-                .catalog_dec_deg(45.0)
-                .observed_dec_deg(45.0)
-                .actual_ha_arcsec(9999.0)
-                .masked(true)
-                .build(),
-        ];
-        s.model.add_term("IH").unwrap();
-        let result = s.fit().unwrap();
-        // If the masked obs had been included, the LS fit would have been
-        // pulled far away from -100".
-        assert!(
-            (result.coefficients[0] - (-100.0)).abs() < 1.0,
-            "masked obs should not influence fit; got {}",
-            result.coefficients[0],
-        );
-    }
-
-    #[test]
-    fn fit_overwrites_previous_last_fit() {
-        let mut s = Session::new();
-        s.last_fit = Some(fake_fit(vec![999.0]));
-        s.observations = vec![make_obs(100.0, 30.0), make_obs(100.0, 45.0)];
-        s.model.add_term("IH").unwrap();
-        s.fit().unwrap();
-        assert!(s.last_fit.is_some());
-        assert!((s.last_fit.as_ref().unwrap().coefficients[0] - (-100.0)).abs() < 1e-6,);
-    }
-
-    #[test]
-    fn fit_writes_coefficients_back_to_model() {
-        let mut s = Session::new();
-        s.observations = vec![make_obs(50.0, 30.0), make_obs(50.0, 45.0)];
-        s.model.add_term("IH").unwrap();
-        s.fit().unwrap();
-        // Model coefficients should match fit result, not the initial 0.0.
-        assert!((s.model.coefficients()[0] - (-50.0)).abs() < 1e-6);
-    }
-
-    #[test]
-    fn fit_with_all_observations_masked_errors() {
-        let mut s = Session::new();
-        s.observations = vec![ObsBuilder::new()
-            .catalog_dec_deg(30.0)
-            .observed_dec_deg(30.0)
-            .actual_ha_arcsec(100.0)
-            .masked(true)
-            .build()];
-        s.model.add_term("IH").unwrap();
-        assert!(s.fit().is_err());
+    // The reduced observations without the masked ones.
+    pub(crate) fn reduced(&self) -> Result<ReducedSet> {
+        let mask: Vec<ObsId> = self.mask.iter().copied().collect();
+        self.observation_set()?.reduce()?.masked(&mask)
     }
 }

@@ -17,3 +17,7 @@
 # Images
 
 - [SER Video Files](./images/ser.md)
+
+# Pointing
+
+- [The Command Shell](./pointing/shell.md)

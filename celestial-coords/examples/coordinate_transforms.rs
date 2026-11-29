@@ -3,6 +3,7 @@ use celestial_coords::eop::record::EopRecord;
 use celestial_coords::eop::EopProvider;
 use celestial_coords::frames::cirs::CIRSPosition;
 use celestial_coords::frames::icrs::ICRSPosition;
+use celestial_coords::frames::topocentric::refraction::weather::Weather;
 use celestial_coords::frames::topocentric::refraction::Refraction;
 use celestial_coords::transforms::CoordinateFrame;
 use celestial_core::constants::MJD_ZERO_POINT;
@@ -78,7 +79,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("       Air mass = {:.3}", topo.air_mass());
 
     // Atmospheric refraction at standard conditions
-    let refraction = topo.atmospheric_refraction(&Refraction::new(1013.25, 15.0, 0.3, 0.55)?);
+    let weather = Weather::new(1013.25, 15.0, 0.3, 0.55)?.with_location(&observer)?;
+    let refraction = topo.atmospheric_refraction(&Refraction::from_weather(&weather)?);
     println!("       Refraction = {:.2}\"", refraction.degrees() * 3600.0);
     println!();
 

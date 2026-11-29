@@ -1,0 +1,24 @@
+┌ Session ─────────────────────────────────┐┌──────────────────────────────────┐
+│*USE IH ID CH ME MA                       ││ GSCAT   G D H   GDIST   Model   O│
+│*FIT                                      ││No fit for the current            │
+│                                          ││observations and model: run FIT   │
+│       coeff       change     value    sig││first.                            │
+│                                          ││                                  │
+│  1     IH       +299.786   +299.79    0.7││                                  │
+│  2     ID       -200.299   -200.30    0.7││                                  │
+│  3     CH       +100.232   +100.23    0.5││                                  │
+│  4     ME        -79.899    -79.90    0.6││                                  │
+│  5     MA         +1.423     +1.42    0.9││                                  │
+│                                          ││                                  │
+│Sky RMS =   1.28                          ││                                  │
+│Popn SD =   2.39                          ││                                  │
+│                                          ││                                  │
+│Observation #1 is a very weak outlier cand││                                  │
+│                                          ││                                  │
+│Sky RMS 1.28                              ││                                  │
+│*USE TF                                   ││                                  │
+├──────────────────────────────────────────┤│                                  │
+│*                                         ││                                  │
+│F1 help · Tab completes · F6 sidebar      ││                                  │
+└──────────────────────────────────────────┘└──────────────────────────────────┘
+ probe: MA 1 arcsec, o… · 7 obs · 0 masked · 6 terms, 0 fixed · no fit · F1 help

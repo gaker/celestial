@@ -1,168 +1,270 @@
-pub mod adjust;
-pub mod apply;
-pub mod clist;
-pub mod correct;
-pub mod fauto;
-pub mod fit;
-pub mod fittol;
-pub mod fix;
-pub mod gdec;
-pub mod gdist;
-pub mod gha;
-pub mod ghyst;
-pub mod gmap;
-pub mod gscat;
-pub mod help;
-pub mod indat;
-pub mod inmod;
-pub mod lose;
-pub mod lst;
-pub mod mask;
-pub mod mvet;
-pub mod outl;
-pub mod outmod;
-pub mod parallel;
-pub mod predict;
-pub mod reset;
-pub mod show;
-pub mod slist;
-pub mod use_term;
+mod automodel;
+mod files;
+mod fitting;
+mod graphs;
+mod mask;
+mod terms;
 
-use crate::error::Result;
+use crate::automodel::AutomodelResult;
+use crate::error::{Error, Result};
+use crate::fit::FitOutcome;
+use crate::graphs::distribution::DistributionGraph;
+use crate::graphs::scatter::ScatterGraph;
+use crate::graphs::ResidualGraph;
+use crate::listing::Slist;
+use crate::progress::Progress;
+use crate::quality::{LeaveOneOut, OutlierCandidate};
 use crate::session::Session;
+use crate::vetting::MvetReport;
 
 #[derive(Debug, Clone)]
 pub enum CommandOutput {
-    Text(String),
-    Table {
-        headers: Vec<String>,
-        rows: Vec<Vec<String>>,
-    },
-    FitDisplay(FitDisplay),
     None,
+    Text(String),
+    // `lines` are the INDAT file's lines. `rejected` holds the ids of the
+    // observations rejected on reading, which are the INDAT numbers unless
+    // the file was appended to the observations already read.
+    Indat {
+        lines: Vec<String>,
+        rejected: Vec<usize>,
+    },
+    Fit(FitReport),
+    Mvet(MvetReport),
+    Slist(Slist),
+    LeaveOneOut {
+        residuals: Vec<LeaveOneOut>,
+        jackknife_psd: f64,
+    },
+    Automodel(AutomodelResult),
+    ResidualGraph(ResidualGraph),
+    Scatter(ScatterGraph),
+    Distributions(DistributionGraph),
 }
 
-#[derive(Debug, Clone)]
-pub struct FitDisplay {
-    pub term_names: Vec<String>,
-    pub coefficients: Vec<f64>,
-    pub change: Vec<f64>,
-    pub sigma: Vec<f64>,
-    pub fixed: Vec<bool>,
-    pub parallel: Vec<bool>,
-    pub sky_rms: f64,
-    pub popn_sd: f64,
-    pub note: Option<String>,
+// A FIT result. `changes` holds, per term, the fitted value minus the value
+// the fit started from, in arcseconds. `least_typical` is the observation
+// least typical of the fit, None without observations.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FitReport {
+    pub fit: FitOutcome,
+    pub changes: Vec<f64>,
+    pub least_typical: Option<OutlierCandidate>,
+}
+
+// What a command's arguments name, so that a shell can complete them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Arguments {
+    Terms,
+    Path,
+    Other,
 }
 
 pub trait Command {
     fn name(&self) -> &str;
     fn description(&self) -> &str;
     fn execute(&self, session: &mut Session, args: &[&str]) -> Result<CommandOutput>;
+
+    // Runs the command, reporting to `progress` when it runs a long search.
+    // Commands without one run `execute` and report nothing.
+    fn execute_with_progress(
+        &self,
+        session: &mut Session,
+        args: &[&str],
+        _progress: &mut dyn Progress,
+    ) -> Result<CommandOutput> {
+        self.execute(session, args)
+    }
+
+    fn arguments(&self) -> Arguments {
+        Arguments::Other
+    }
 }
 
-pub fn dispatch(session: &mut Session, input: &str) -> Result<CommandOutput> {
-    let parts: Vec<&str> = input.split_whitespace().collect();
-    if parts.is_empty() {
-        return Ok(CommandOutput::None);
+const COMMANDS: &[&dyn Command] = &[
+    &files::Indat,
+    &files::Append,
+    &files::Inmod,
+    &files::Outmod,
+    &files::Flist,
+    &terms::Use,
+    &terms::Lose,
+    &terms::Fix,
+    &terms::Unfix,
+    &mask::Mask,
+    &mask::Unmask,
+    &fitting::Refract,
+    &fitting::Refmodel,
+    &fitting::Fit,
+    &fitting::Mvet,
+    &fitting::Slist,
+    &fitting::Loo,
+    &automodel::Fauto,
+    &graphs::G,
+    &graphs::Gscat,
+    &graphs::Gdist,
+];
+
+// The session commands, in the order HELP lists them.
+pub fn commands() -> &'static [&'static dyn Command] {
+    COMMANDS
+}
+
+// Runs the command `name`, in any case, with arguments already split. A
+// command with a long search, such as FAUTO, reports to `progress`.
+pub fn execute(
+    session: &mut Session,
+    name: &str,
+    args: &[&str],
+    progress: &mut dyn Progress,
+) -> Result<CommandOutput> {
+    let upper = name.to_uppercase();
+    match COMMANDS.iter().find(|command| command.name() == upper) {
+        Some(command) => command.execute_with_progress(session, args, progress),
+        None => Err(Error::UnknownCommand(name.to_string())),
     }
-    let cmd_name = parts[0].to_uppercase();
-    let args = &parts[1..];
-    match cmd_name.as_str() {
-        "ADJUST" => adjust::Adjust.execute(session, args),
-        "APPLY" => apply::Apply.execute(session, args),
-        "CHAIN" => parallel::Chain.execute(session, args),
-        "CLIST" => clist::Clist.execute(session, args),
-        "CORRECT" => correct::Correct.execute(session, args),
-        "FAUTO" => fauto::Fauto.execute(session, args),
-        "FIT" => fit::Fit.execute(session, args),
-        "FITTOL" => fittol::Fittol.execute(session, args),
-        "FIX" => fix::Fix.execute(session, args),
-        "GDEC" => gdec::Gdec.execute(session, args),
-        "GDIST" => gdist::Gdist.execute(session, args),
-        "GHA" => gha::Gha.execute(session, args),
-        "GHYST" => ghyst::Ghyst.execute(session, args),
-        "GMAP" => gmap::Gmap.execute(session, args),
-        "GSCAT" => gscat::Gscat.execute(session, args),
-        "HELP" => help::Help.execute(session, args),
-        "INDAT" => indat::Indat.execute(session, args),
-        "INMOD" => inmod::Inmod.execute(session, args),
-        "LOSE" => lose::Lose.execute(session, args),
-        "LST" => lst::Lst.execute(session, args),
-        "MASK" => mask::Mask.execute(session, args),
-        "MVET" => mvet::Mvet.execute(session, args),
-        "OUTL" => outl::Outl.execute(session, args),
-        "OUTMOD" => outmod::Outmod.execute(session, args),
-        "PARAL" => parallel::Parallel.execute(session, args),
-        "PREDICT" => predict::Predict.execute(session, args),
-        "QUIT" => Ok(CommandOutput::Text("Use Ctrl-D to exit".to_string())),
-        "RESET" => reset::Reset.execute(session, args),
-        "SHOW" => show::Show.execute(session, args),
-        "SLIST" => slist::Slist.execute(session, args),
-        "UNFIX" => fix::Unfix.execute(session, args),
-        "UNMASK" => mask::Unmask.execute(session, args),
-        "USE" => use_term::Use.execute(session, args),
-        _ => Err(crate::error::Error::Parse(format!(
-            "unknown command: {}",
-            parts[0]
-        ))),
+}
+
+fn arguments_error(command: &str, reason: &str) -> Error {
+    Error::Arguments {
+        command: command.to_string(),
+        reason: reason.to_string(),
+    }
+}
+
+fn single_argument<'a>(command: &str, args: &[&'a str]) -> Result<&'a str> {
+    match args {
+        [only] => Ok(only),
+        _ => Err(arguments_error(command, "takes exactly one argument")),
+    }
+}
+
+fn no_arguments(command: &str, args: &[&str]) -> Result<()> {
+    if !args.is_empty() {
+        return Err(arguments_error(command, "takes no arguments"));
+    }
+    Ok(())
+}
+
+fn some_arguments(command: &str, args: &[&str]) -> Result<()> {
+    if args.is_empty() {
+        return Err(arguments_error(command, "needs at least one argument"));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+pub(super) mod fixtures {
+    use std::ops::Deref;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+    use crate::progress::NoProgress;
+
+    // Observations 1-5 of cgx-l-data.dat.
+    pub(crate) const CGXL_EXCERPT: &str = "ASCOM Mount
+:NODA
+:EQUAT
++39 00 26 2024 7 14 29.20 987.00 231.65  0.94 0.5500 0.0065
+21 43 18.4460 +72 29 08.368 09 28 59.9527 +109 20 06.469  16 23.130
+23 46 02.2988 +77 38 38.725 11 26 17.6308 +104 03 28.734  16 24.711
+23 10 44.0556 +75 30 19.237 10 52 51.6674 +106 15 10.121  16 26.000
+09 58 30.6194 +81 07 54.001 09 23 55.5985 +82 59 13.276  16 27.253
+11 34 22.1631 +80 08 32.927 11 09 23.9204 +81 53 51.875  16 28.403
+";
+
+    // The first terms of outmods/cgxl-outmod.dat.
+    pub(crate) const CGXL_OUTMOD: &str = "ASCOM Mount
+T  148 237.2068   52.838  -0.0635
+  IH      -18808.9061    27.00196
+  ID      -3443.4889    38.03379
+END
+";
+
+    // A path in the system temp directory, unique to this process and call.
+    // Dropping it removes the file, also when a test panics.
+    pub(crate) struct TempPath(PathBuf);
+
+    impl Deref for TempPath {
+        type Target = Path;
+
+        fn deref(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TempPath {
+        fn drop(&mut self) {
+            match std::fs::remove_file(&self.0) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => eprintln!("removing {}: {e}", self.0.display()),
+            }
+        }
+    }
+
+    pub(crate) fn temp_path(name: &str) -> TempPath {
+        static COUNTER: AtomicUsize = AtomicUsize::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        TempPath(std::env::temp_dir().join(format!(
+            "celestial-pointing-{}-{n}-{name}",
+            std::process::id()
+        )))
+    }
+
+    pub(crate) fn temp_file(name: &str, contents: &str) -> TempPath {
+        let path = temp_path(name);
+        std::fs::write(&*path, contents).unwrap();
+        path
+    }
+
+    // Splits `line` at whitespace and runs the command its first word names.
+    pub(crate) fn run(session: &mut Session, line: &str) -> Result<CommandOutput> {
+        let mut words = line.split_whitespace();
+        let Some(first) = words.next() else {
+            return Ok(CommandOutput::None);
+        };
+        let args: Vec<&str> = words.collect();
+        execute(session, first, &args, &mut NoProgress)
+    }
+
+    // A session with the excerpt and the two-term model loaded.
+    pub(crate) fn loaded_session() -> Session {
+        let mut session = Session::default();
+        let indat = temp_file("excerpt.dat", CGXL_EXCERPT);
+        let outmod = temp_file("outmod.dat", CGXL_OUTMOD);
+        run(&mut session, &format!("INDAT {}", indat.display())).unwrap();
+        run(&mut session, &format!("INMOD {}", outmod.display())).unwrap();
+        session
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::session::Session;
+    use crate::progress::NoProgress;
 
     #[test]
-    fn dispatch_use_adds_terms() {
-        let mut session = Session::new();
-        let result = dispatch(&mut session, "USE IH ID").unwrap();
-        assert_eq!(session.model.term_count(), 2);
-        assert_eq!(session.model.term_names(), vec!["IH", "ID"]);
-        match result {
-            CommandOutput::Text(s) => assert!(s.contains("IH")),
-            _ => panic!("expected Text output"),
+    fn execute_rejects_unknown_command() {
+        let mut session = Session::default();
+        let result = execute(&mut session, "frobnicate", &["1", "2"], &mut NoProgress);
+        assert!(matches!(result, Err(Error::UnknownCommand(name)) if name == "frobnicate"));
+    }
+
+    // A command declares the arguments its description shows, so a shell
+    // completes what the command takes.
+    #[test]
+    fn arguments_match_the_descriptions() {
+        for command in commands() {
+            let description = command.description();
+            let expected = if description.contains("<path>") {
+                Arguments::Path
+            } else if description.contains("<term>") {
+                Arguments::Terms
+            } else {
+                Arguments::Other
+            };
+            assert_eq!(command.arguments(), expected, "{}", command.name());
         }
-    }
-
-    #[test]
-    fn dispatch_lose_removes_term() {
-        let mut session = Session::new();
-        session.model.add_term("IH").unwrap();
-        session.model.add_term("ID").unwrap();
-        dispatch(&mut session, "LOSE IH").unwrap();
-        assert_eq!(session.model.term_count(), 1);
-        assert_eq!(session.model.term_names(), vec!["ID"]);
-    }
-
-    #[test]
-    fn dispatch_unknown_command_errors() {
-        let mut session = Session::new();
-        let result = dispatch(&mut session, "ZZZNOTACMD");
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn dispatch_fit_no_observations_errors() {
-        let mut session = Session::new();
-        session.model.add_term("IH").unwrap();
-        let result = dispatch(&mut session, "FIT");
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn dispatch_empty_input_returns_none() {
-        let mut session = Session::new();
-        let result = dispatch(&mut session, "").unwrap();
-        matches!(result, CommandOutput::None);
-    }
-
-    #[test]
-    fn dispatch_case_insensitive() {
-        let mut session = Session::new();
-        let result = dispatch(&mut session, "use IH");
-        assert!(result.is_ok());
-        assert_eq!(session.model.term_count(), 1);
     }
 }

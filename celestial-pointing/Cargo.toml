@@ -5,28 +5,34 @@ authors.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Telescope pointing model fitting and correction"
-keywords = ["astronomy", "telescope", "pointing", "tpoint", "astrometry"]
+description = "Telescope pointing model fitting from INDAT observation files"
+keywords = ["astronomy", "telescope", "pointing", "mount", "indat"]
 categories = ["science"]
+exclude = ["tests/data"]
+
+[[bin]]
+name = "pointing"
+path = "src/bin/pointing/main.rs"
+required-features = ["cli"]
 
 [dependencies]
 celestial-core.workspace = true
 celestial-coords.workspace = true
 celestial-time.workspace = true
 libm.workspace = true
+ratatui = { workspace = true, optional = true }
+rustyline = { workspace = true, optional = true, features = ["with-file-history"] }
+serde = { workspace = true, optional = true }
 thiserror.workspace = true
-regex.workspace = true
-rayon.workspace = true
-nalgebra.workspace = true
-bitflags.workspace = true
-rustyline.workspace = true
-dirs.workspace = true
-plotters = { workspace = true, features = ["svg_backend"] }
-textplots.workspace = true
-
-[[bin]]
-name = "pointing"
-path = "src/bin/pointing.rs"
 
 [dev-dependencies]
-approx.workspace = true
+# Turns on test-support for this crate's own end-to-end tests.
+celestial-pointing = { path = ".", features = ["test-support"] }
+
+[features]
+default = []
+# The `pointing` command shell
+cli = ["dep:rustyline", "dep:ratatui"]
+# Exposes kernel quantities that the end-to-end tests compare with reference files
+test-support = []
+serde = ["dep:serde", "celestial-core/serde", "celestial-coords/serde", "celestial-time/serde"]
