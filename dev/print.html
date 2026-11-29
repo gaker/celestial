@@ -37,10 +37,10 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-cebb8c4f.js";
+            window.path_to_searchindex_js = "searchindex-66c769db.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-d7d96910.js"></script>
+        <script src="toc-60aac280.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -6381,7 +6381,7 @@ catalog epoch, J2016.0, unless you ask for another date.</p>
 <li><strong>Searches that read only what they need.</strong> The file is memory-mapped,
 and <code>Catalog::stars_in_pixel</code> hands back a slice that points into the
 map. Nothing is parsed per star, so a 1° search around the Trapezium
-returns 7,669 stars from the 6.2 GB file in under a millisecond once
+returns 7,668 stars from the 6.2 GB file in under a millisecond once
 the pages are in memory.</li>
 <li><strong>Proper motion to your date.</strong> Give a search an epoch and it moves each
 star from J2016.0 to that date before it measures the distance. Barnard’s
@@ -6456,9 +6456,9 @@ of sky keeps:</p>
 <tr><th>File</th><th>HEALPix order</th><th>Stars per cell</th><th>Stars</th><th>Size</th></tr>
 </thead>
 <tbody>
-<tr><td><code>catalog-small.bin</code></td><td>6</td><td>100</td><td>4,914,821</td><td>276 MB</td></tr>
-<tr><td><code>catalog-standard.bin</code></td><td>8</td><td>50</td><td>38,837,585</td><td>2.2 GB</td></tr>
-<tr><td><code>catalog-full.bin</code></td><td>8</td><td>200</td><td>111,056,812</td><td>6.2 GB</td></tr>
+<tr><td><code>catalog-small.bin</code></td><td>6</td><td>100</td><td>4,915,200</td><td>276 MB</td></tr>
+<tr><td><code>catalog-standard.bin</code></td><td>8</td><td>50</td><td>38,841,656</td><td>2.2 GB</td></tr>
+<tr><td><code>catalog-full.bin</code></td><td>8</td><td>200</td><td>111,072,265</td><td>6.2 GB</td></tr>
 </tbody>
 </table>
 </div>
@@ -6486,11 +6486,11 @@ download fails here:</p>
 <pre><code class="language-text">HEALPix order: 6
 nside: 64
 npix: 49152
-Total stars: 4914821
+Total stars: 4915200
 Epoch: J2016.0
 Magnitude limit: 18.50
 Average stars per pixel: 100.0
-File size: 276016472 bytes (263.23 MB)
+File size: 276037696 bytes (263.25 MB)
 </code></pre>
 <p>The star count and file size should match the table above. “Pixel” and
 “cell” mean the same thing: one patch of sky in the HEALPix grid. <a href="#the-query-catalog-command">The
@@ -6584,11 +6584,11 @@ runs a cone search.</p>
 <pre><code class="language-text">HEALPix order: 6
 nside: 64
 npix: 49152
-Total stars: 4914821
+Total stars: 4915200
 Epoch: J2016.0
 Magnitude limit: 18.50
 Average stars per pixel: 100.0
-File size: 276016472 bytes (263.23 MB)
+File size: 276037696 bytes (263.25 MB)
 </code></pre>
 <p><code>npix</code> is the number of HEALPix cells, 12 × nside², and the epoch is the
 date of every position in the file. The standard and full files print
@@ -6902,8 +6902,8 @@ moved place is still an ICRS catalog place. To get where the star appears
 from your site, pass it to <code>celestial-coords</code>, as <a href="#find-the-altitude-and-azimuth-of-a-star">Find the Altitude and
 Azimuth of a Star</a> does.</p>
 <p>Moving a star costs more than reading it. A 1° search around the
-Trapezium returns 7,669 stars from the full file, and once the file’s
-pages were in memory it took 0.6 ms without an epoch and 3.4 ms with
+Trapezium returns 7,668 stars from the full file, and once the file’s
+pages were in memory it took 0.6 ms without an epoch and 3.6 ms with
 one.</p>
 <h2 id="read-a-cell-directly"><a class="header" href="#read-a-cell-directly">Read a cell directly</a></h2>
 <p>A cone search is built on two lower-level calls. <code>ang2pix_nest</code> gives the
@@ -6926,10 +6926,10 @@ fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
     Ok(())
 }</code></pre>
 <pre><code class="language-text">pixel 463: 100 stars
-brightest mag 3.70, faintest mag 12.57
+brightest mag 3.70, faintest mag 12.65
 </code></pre>
 <p>This is the small file’s cap at work: the cell is 55′ across, and it keeps
-its 100 brightest stars, down to magnitude 12.57. Use the order from the
+its 100 brightest stars, down to magnitude 12.65. Use the order from the
 file’s header, because the cell numbers depend on it. A pixel number past
 the end of the grid returns an empty slice.</p>
 <p>Reading cells is useful when you want to walk the whole sky, such as
@@ -6949,9 +6949,9 @@ fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
     Ok(())
 }</code></pre>
 <pre><code class="language-text">order 6, 49152 pixels
-4914821 stars to magnitude 18.5
+4915200 stars to magnitude 18.5
 positions at J2016.0
-276016472 bytes
+276037696 bytes
 </code></pre>
 <p><code>epoch</code> is a Julian year. <code>CatalogHeader</code> also implements <code>Display</code>, which
 prints the block that <code>query-catalog info</code> shows.</p>
@@ -7021,7 +7021,7 @@ of that size while it sorts.</li>
 parsing about 1.8 billion rows. It uses every core by default.</li>
 </ul>
 <p>Once the merged file exists, the last step is quick. Building each of the
-three pre-built files from it took 72 to 97 seconds on a 16-core Mac.
+three pre-built files from it took 74 to 89 seconds on a 16-core Mac.
 You can try several orders and caps without repeating the slow steps.</p>
 <h2 id="the-steps"><a class="header" href="#the-steps">The steps</a></h2>
 <p>Install <code>forge</code> with the <code>cli</code> feature, as <a href="#install-the-command-line-tools">Get a Catalog
@@ -7161,14 +7161,14 @@ nside: 64
 npix: 49152
 Epoch: J2016
 Magnitude limit: 18.50
-Total stars before cap: 419182417
-Total stars after cap: 4914821
-Stars removed by cap: 414267596
-Cells at cap: 49148 / 49152 non-empty (100.0%)
+Total stars before cap: 419445381
+Total stars after cap: 4915200
+Stars removed by cap: 414530181
+Cells at cap: 49152 / 49152 non-empty (100.0%)
 Empty pixels: 0
-Stars per pixel (non-empty): min=3, max=100, mean=100.0, median=100
-Output file size: 276016472 bytes (0.26 GB)
-Elapsed time: 86.19s
+Stars per pixel (non-empty): min=100, max=100, mean=100.0, median=100
+Output file size: 276037696 bytes (0.26 GB)
+Elapsed time: 88.64s
 
 Validating output...
   Pixel 0: 100 stars verified
@@ -7178,7 +7178,7 @@ Validation passed.
 Written "catalog-small.bin"
 </code></pre>
 <p>“Cells at cap” is the share of cells where the cap cut stars. In those
-cells the catalog is shallower than the magnitude limit. Here almost every
+cells the catalog is shallower than the magnitude limit. Here every
 cell was cut. The full file’s build reports 46.1%, so more than half of
 its cells keep every star to 18.5.</p>
 <p>The command builds into a temporary file beside <code>--output</code>, opens it with
@@ -7243,7 +7243,7 @@ and at order 6 it’s 786 KB.</li>
 first within each cell.</li>
 </ol>
 <p>You can check the arithmetic on the small file: 64 bytes, plus 49,152
-cells at 16 bytes, plus 4,914,821 stars at 56 bytes, is 276,016,472
+cells at 16 bytes, plus 4,915,200 stars at 56 bytes, is 276,037,696
 bytes, the size that <code>query-catalog info</code> prints.</p>
 <p>Everything is little-endian, and each record has the same layout as the
 <code>StarRecord</code> struct in memory. The library maps the file into memory and
@@ -7378,11 +7378,11 @@ SCT. Point <code>image-solver</code> at the image and the catalog:</p>
 <pre><code class="language-sh">image-solver --image m106.fit --catalog catalog-standard.bin
 </code></pre>
 <pre><code class="language-text">================================================================================
-Creation time ............ 2026-11-29 04:54:44 UTC
+Creation time ............ 2026-11-29 17:42:41 UTC
 Creation software ........ Celestial Image Solver v0.1.1-alpha.2
 Reference catalog ........ Gaia DR3 - Celestial Catalog v0.1.1-alpha.2
 Linear transformation matrix (sky = matrix * pixel):
- -1.17033238e-5  +1.59491498e-4  -1.26803744e-1
+ -1.17033237e-5  +1.59491498e-4  -1.26803744e-1
  -1.59558955e-4  -1.18413163e-5  +1.96232683e-1
 Projection ............... Gnomonic (TAN-SIP)
 Projection origin ........ [1164.500000 880.500000] px -&gt; [RA: 12 18 54.266  Dec: +47 18 38.81]
@@ -7402,19 +7402,19 @@ Image bounds:
    bottom-right      RA: 12 19 38.740  Dec: +47 06 55.42  ex: +0.002875 px  ey: -0.030406 px
 SIP distortion order ..... A=3, B=3
   A_2_0  +7.960367e-7
-  A_1_1  -6.321853e-7
+  A_1_1  -6.321852e-7
   A_0_2  +1.379057e-7
   A_3_0  -1.541029e-9
-  A_2_1  -4.614311e-10
+  A_2_1  -4.614312e-10
   A_1_2  -2.109124e-9
-  A_0_3  -7.964576e-10
-  B_2_0  -1.469284e-7
+  A_0_3  -7.964577e-10
+  B_2_0  -1.469285e-7
   B_1_1  +4.951556e-7
   B_0_2  -5.844659e-7
-  B_3_0  -5.513421e-10
+  B_3_0  -5.513422e-10
   B_2_1  -1.434648e-9
   B_1_2  -5.377468e-10
-  B_0_3  -8.729532e-10
+  B_0_3  -8.729534e-10
 Control points ........... 24
 Linear RMS ............... 0.5607 px
 SIP RMS .................. 0.2055 px
@@ -7422,10 +7422,10 @@ Weighted SIP RMS ......... 0.2056 px
 Improvement .............. 63.3%
 ================================================================================
 --- timings ---
-  open file:   2.4ms
-  solve:       48.2ms
-  save files:  2.7us
-  total:       50.6ms
+  open file:   2.5ms
+  solve:       50.6ms
+  save files:  2.4us
+  total:       53.0ms
 </code></pre>
 <p>The lines to read first:</p>
 <ul>
@@ -7824,7 +7824,8 @@ cover.</p>
 <h2 id="what-the-catalog-holds"><a class="header" href="#what-the-catalog-holds">What the catalog holds</a></h2>
 <p>Each catalog is built from Gaia DR3, with Hipparcos stars merged in.
 Where Gaia’s cross-match table links a Hipparcos star to its Gaia record,
-the file keeps one copy. About 3,500 bright stars have no link and appear
+the file keeps one copy. <code>forge</code> pairs most stars without a link by
+position and magnitude, and about a dozen bright stars still appear
 twice; <a href="#where-the-stars-come-from">Where the stars come from</a> has the details. Every
 file holds stars down to Gaia G magnitude 18.5, with positions and proper
 motions at epoch J2016.0. The solver moves each star to the date of your
@@ -7849,9 +7850,9 @@ folder</a>.</p>
 <tr><th>File</th><th>HEALPix order</th><th>Cell size</th><th>Stars per cell</th><th>Stars</th><th>Size</th><th>Most stars per square degree</th></tr>
 </thead>
 <tbody>
-<tr><td><code>catalog-full.bin</code></td><td>8</td><td>13.7’</td><td>200</td><td>111,056,812</td><td>6.2 GB</td><td>3,812</td></tr>
-<tr><td><code>catalog-standard.bin</code></td><td>8</td><td>13.7’</td><td>50</td><td>38,837,585</td><td>2.2 GB</td><td>953</td></tr>
-<tr><td><code>catalog-small.bin</code></td><td>6</td><td>55’</td><td>100</td><td>4,914,821</td><td>276 MB</td><td>119</td></tr>
+<tr><td><code>catalog-full.bin</code></td><td>8</td><td>13.7’</td><td>200</td><td>111,072,265</td><td>6.2 GB</td><td>3,812</td></tr>
+<tr><td><code>catalog-standard.bin</code></td><td>8</td><td>13.7’</td><td>50</td><td>38,841,656</td><td>2.2 GB</td><td>953</td></tr>
+<tr><td><code>catalog-small.bin</code></td><td>6</td><td>55’</td><td>100</td><td>4,915,200</td><td>276 MB</td><td>119</td></tr>
 </tbody>
 </table>
 </div>
@@ -7861,8 +7862,8 @@ area to see how many catalog stars the solver has to work with. The M106
 frame on the <a href="#solve-your-first-image">first page</a> covers 22’ x 17’, or 0.10
 square degrees: about 400 stars from the full catalog, 100 from standard
 and 12 from small.</p>
-<p>Nearly every cell of the small catalog is full, so its density is close
-to the same everywhere on the sky.</p>
+<p>Every cell of the small catalog is full, so its density is close to the
+same everywhere on the sky.</p>
 <h2 id="how-each-size-did-on-the-test-images"><a class="header" href="#how-each-size-did-on-the-test-images">How each size did on the test images</a></h2>
 <p>These are the test images this crate is developed against, solved with
 <code>image-solver</code> and each catalog. Control points are the stars the final
@@ -7876,7 +7877,7 @@ it was solved with <code>--focal-length 2900</code>.</p>
 <tbody>
 <tr><td>M106</td><td>22’ x 17’</td><td>24</td><td>24</td><td>10, no SIP</td></tr>
 <tr><td>Jellyfish nebula</td><td>42’ x 28’</td><td>197</td><td>128</td><td>41</td></tr>
-<tr><td>Cygnus Wall</td><td>2.0° x 1.3°</td><td>520</td><td>520</td><td>179</td></tr>
+<tr><td>Cygnus Wall</td><td>2.0° x 1.3°</td><td>520</td><td>520</td><td>180</td></tr>
 <tr><td>Elephant’s Trunk</td><td>2.0° x 1.3°</td><td>560</td><td>560</td><td>171</td></tr>
 <tr><td>Rosette nebula</td><td>2.3° x 1.7°</td><td>733</td><td>733</td><td>403</td></tr>
 <tr><td>Bode’s galaxies, L</td><td>4.1° x 3.1°</td><td>844</td><td>844</td><td>844</td></tr>
@@ -7884,7 +7885,7 @@ it was solved with <code>--focal-length 2900</code>.</p>
 </tbody>
 </table>
 </div>
-<p>Every image solved with every catalog. Solve times were 50 to 240 ms per
+<p>Every image solved with every catalog. Solve times were 50 to 200 ms per
 image, and the catalog made no consistent difference: on the Rosette
 frame, star detection took 156 ms of a 190 ms solve. The first solve after
 opening a catalog can take longer, while the operating system reads its
@@ -9814,6 +9815,10 @@ observation number as a tooltip. <code>GC</code> or <code>GC C</code> forgets th
 *GC P scatter.svg
 Graph written to scatter.svg
 </code></pre>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="changelog"><a class="header" href="#changelog">Changelog</a></h1>
+<p>Changes in each release, newest first. Every crate in the workspace shares one
+version, so one entry covers all of them.</p>
 
                     </main>
 

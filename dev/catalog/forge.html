@@ -36,10 +36,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-cebb8c4f.js";
+            window.path_to_searchindex_js = "../searchindex-66c769db.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-d7d96910.js"></script>
+        <script src="../toc-60aac280.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -193,7 +193,7 @@ of that size while it sorts.</li>
 parsing about 1.8 billion rows. It uses every core by default.</li>
 </ul>
 <p>Once the merged file exists, the last step is quick. Building each of the
-three pre-built files from it took 72 to 97 seconds on a 16-core Mac.
+three pre-built files from it took 74 to 89 seconds on a 16-core Mac.
 You can try several orders and caps without repeating the slow steps.</p>
 <h2 id="the-steps"><a class="header" href="#the-steps">The steps</a></h2>
 <p>Install <code>forge</code> with the <code>cli</code> feature, as <a href="./get-a-catalog.html#install-the-command-line-tools">Get a Catalog
@@ -333,14 +333,14 @@ nside: 64
 npix: 49152
 Epoch: J2016
 Magnitude limit: 18.50
-Total stars before cap: 419182417
-Total stars after cap: 4914821
-Stars removed by cap: 414267596
-Cells at cap: 49148 / 49152 non-empty (100.0%)
+Total stars before cap: 419445381
+Total stars after cap: 4915200
+Stars removed by cap: 414530181
+Cells at cap: 49152 / 49152 non-empty (100.0%)
 Empty pixels: 0
-Stars per pixel (non-empty): min=3, max=100, mean=100.0, median=100
-Output file size: 276016472 bytes (0.26 GB)
-Elapsed time: 86.19s
+Stars per pixel (non-empty): min=100, max=100, mean=100.0, median=100
+Output file size: 276037696 bytes (0.26 GB)
+Elapsed time: 88.64s
 
 Validating output...
   Pixel 0: 100 stars verified
@@ -350,7 +350,7 @@ Validation passed.
 Written "catalog-small.bin"
 </code></pre>
 <p>“Cells at cap” is the share of cells where the cap cut stars. In those
-cells the catalog is shallower than the magnitude limit. Here almost every
+cells the catalog is shallower than the magnitude limit. Here every
 cell was cut. The full file’s build reports 46.1%, so more than half of
 its cells keep every star to 18.5.</p>
 <p>The command builds into a temporary file beside <code>--output</code>, opens it with

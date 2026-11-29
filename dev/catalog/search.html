@@ -36,10 +36,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-cebb8c4f.js";
+            window.path_to_searchindex_js = "../searchindex-66c769db.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-d7d96910.js"></script>
+        <script src="../toc-60aac280.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -373,8 +373,8 @@ moved place is still an ICRS catalog place. To get where the star appears
 from your site, pass it to <code>celestial-coords</code>, as <a href="../coords/star-altaz.html">Find the Altitude and
 Azimuth of a Star</a> does.</p>
 <p>Moving a star costs more than reading it. A 1° search around the
-Trapezium returns 7,669 stars from the full file, and once the file’s
-pages were in memory it took 0.6 ms without an epoch and 3.4 ms with
+Trapezium returns 7,668 stars from the full file, and once the file’s
+pages were in memory it took 0.6 ms without an epoch and 3.6 ms with
 one.</p>
 <h2 id="read-a-cell-directly"><a class="header" href="#read-a-cell-directly">Read a cell directly</a></h2>
 <p>A cone search is built on two lower-level calls. <code>ang2pix_nest</code> gives the
@@ -397,10 +397,10 @@ fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
     Ok(())
 }</code></pre>
 <pre><code class="language-text">pixel 463: 100 stars
-brightest mag 3.70, faintest mag 12.57
+brightest mag 3.70, faintest mag 12.65
 </code></pre>
 <p>This is the small file’s cap at work: the cell is 55′ across, and it keeps
-its 100 brightest stars, down to magnitude 12.57. Use the order from the
+its 100 brightest stars, down to magnitude 12.65. Use the order from the
 file’s header, because the cell numbers depend on it. A pixel number past
 the end of the grid returns an empty slice.</p>
 <p>Reading cells is useful when you want to walk the whole sky, such as
@@ -420,9 +420,9 @@ fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
     Ok(())
 }</code></pre>
 <pre><code class="language-text">order 6, 49152 pixels
-4914821 stars to magnitude 18.5
+4915200 stars to magnitude 18.5
 positions at J2016.0
-276016472 bytes
+276037696 bytes
 </code></pre>
 <p><code>epoch</code> is a Julian year. <code>CatalogHeader</code> also implements <code>Display</code>, which
 prints the block that <code>query-catalog info</code> shows.</p>

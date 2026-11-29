@@ -36,10 +36,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-cebb8c4f.js";
+            window.path_to_searchindex_js = "../searchindex-66c769db.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-d7d96910.js"></script>
+        <script src="../toc-60aac280.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -183,7 +183,8 @@ cover.</p>
 <h2 id="what-the-catalog-holds"><a class="header" href="#what-the-catalog-holds">What the catalog holds</a></h2>
 <p>Each catalog is built from Gaia DR3, with Hipparcos stars merged in.
 Where Gaia’s cross-match table links a Hipparcos star to its Gaia record,
-the file keeps one copy. About 3,500 bright stars have no link and appear
+the file keeps one copy. <code>forge</code> pairs most stars without a link by
+position and magnitude, and about a dozen bright stars still appear
 twice; <a href="../catalog/how-it-works.html#where-the-stars-come-from">Where the stars come from</a> has the details. Every
 file holds stars down to Gaia G magnitude 18.5, with positions and proper
 motions at epoch J2016.0. The solver moves each star to the date of your
@@ -208,9 +209,9 @@ folder</a>.</p>
 <tr><th>File</th><th>HEALPix order</th><th>Cell size</th><th>Stars per cell</th><th>Stars</th><th>Size</th><th>Most stars per square degree</th></tr>
 </thead>
 <tbody>
-<tr><td><code>catalog-full.bin</code></td><td>8</td><td>13.7’</td><td>200</td><td>111,056,812</td><td>6.2 GB</td><td>3,812</td></tr>
-<tr><td><code>catalog-standard.bin</code></td><td>8</td><td>13.7’</td><td>50</td><td>38,837,585</td><td>2.2 GB</td><td>953</td></tr>
-<tr><td><code>catalog-small.bin</code></td><td>6</td><td>55’</td><td>100</td><td>4,914,821</td><td>276 MB</td><td>119</td></tr>
+<tr><td><code>catalog-full.bin</code></td><td>8</td><td>13.7’</td><td>200</td><td>111,072,265</td><td>6.2 GB</td><td>3,812</td></tr>
+<tr><td><code>catalog-standard.bin</code></td><td>8</td><td>13.7’</td><td>50</td><td>38,841,656</td><td>2.2 GB</td><td>953</td></tr>
+<tr><td><code>catalog-small.bin</code></td><td>6</td><td>55’</td><td>100</td><td>4,915,200</td><td>276 MB</td><td>119</td></tr>
 </tbody>
 </table>
 </div>
@@ -220,8 +221,8 @@ area to see how many catalog stars the solver has to work with. The M106
 frame on the <a href="./first-solve.html">first page</a> covers 22’ x 17’, or 0.10
 square degrees: about 400 stars from the full catalog, 100 from standard
 and 12 from small.</p>
-<p>Nearly every cell of the small catalog is full, so its density is close
-to the same everywhere on the sky.</p>
+<p>Every cell of the small catalog is full, so its density is close to the
+same everywhere on the sky.</p>
 <h2 id="how-each-size-did-on-the-test-images"><a class="header" href="#how-each-size-did-on-the-test-images">How each size did on the test images</a></h2>
 <p>These are the test images this crate is developed against, solved with
 <code>image-solver</code> and each catalog. Control points are the stars the final
@@ -235,7 +236,7 @@ it was solved with <code>--focal-length 2900</code>.</p>
 <tbody>
 <tr><td>M106</td><td>22’ x 17’</td><td>24</td><td>24</td><td>10, no SIP</td></tr>
 <tr><td>Jellyfish nebula</td><td>42’ x 28’</td><td>197</td><td>128</td><td>41</td></tr>
-<tr><td>Cygnus Wall</td><td>2.0° x 1.3°</td><td>520</td><td>520</td><td>179</td></tr>
+<tr><td>Cygnus Wall</td><td>2.0° x 1.3°</td><td>520</td><td>520</td><td>180</td></tr>
 <tr><td>Elephant’s Trunk</td><td>2.0° x 1.3°</td><td>560</td><td>560</td><td>171</td></tr>
 <tr><td>Rosette nebula</td><td>2.3° x 1.7°</td><td>733</td><td>733</td><td>403</td></tr>
 <tr><td>Bode’s galaxies, L</td><td>4.1° x 3.1°</td><td>844</td><td>844</td><td>844</td></tr>
@@ -243,7 +244,7 @@ it was solved with <code>--focal-length 2900</code>.</p>
 </tbody>
 </table>
 </div>
-<p>Every image solved with every catalog. Solve times were 50 to 240 ms per
+<p>Every image solved with every catalog. Solve times were 50 to 200 ms per
 image, and the catalog made no consistent difference: on the Rosette
 frame, star detection took 156 ms of a 190 ms solve. The first solve after
 opening a catalog can take longer, while the operating system reads its
