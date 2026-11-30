@@ -1,4 +1,5 @@
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum FitsError {
     #[error("Invalid FITS format: {0}")]
     InvalidFormat(String),

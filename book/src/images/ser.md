@@ -37,6 +37,40 @@ For a part of the capture, `iter_frames_range(start, count)` iterates over
 with a pixel depth of 9 to 16 bits store two bytes per sample.
 `read_frame_u16` decodes them in the byte order the header gives.
 
+## Read a large capture quickly
+
+A borrowed frame costs nothing when the file is already in the page cache.
+When it isn't, every page of the frame waits on its own page fault, and that
+is far slower than the disk. On an internal SSD, reading a 15 GB capture
+through the mapping took 19.6 s with one thread. Reading it with
+`read_frame_into` took 2.3 s.
+
+If you make several passes over a capture, or read it right after copying it
+off a camera, read frames into a buffer you own:
+
+```rust,ignore
+use celestial_images::ser::reader::SerReader;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let reader = SerReader::open("sun.ser")?;
+    let mut frame = vec![0u8; usize::try_from(reader.header().frame_size()?)?];
+    for id in 0..reader.frame_count() {
+        reader.read_frame_into(id, &mut frame)?;
+        // process `frame`
+    }
+    Ok(())
+}
+```
+
+`read_frame_into` copies the frame with one positioned read, `pread` on
+Linux and macOS, and the loop reuses one buffer. The buffer must be exactly
+one frame long. The read still goes through the page cache, so a second
+pass reads from memory.
+
+To read a band of a frame, `read_rows_into(id, rows, &mut buf)` reads rows
+`rows.start..rows.end`. A row is `image_width * bytes_per_pixel()` bytes.
+`read_frame_data`, `read_frame_u16` and `read_timestamp` read the same way.
+
 ## Write a capture
 
 `SerWriter` takes a header and then one frame at a time:
@@ -99,20 +133,24 @@ refuses.
 Because `SerReader` memory-maps the file, another program that changes the
 file while the reader has it open affects the reader:
 
-- If it truncates the file, the next read of a removed page makes the
-  kernel stop the process with `SIGBUS` on Linux and macOS. That read can be
-  a new frame read or a frame you already hold. Rust cannot turn this into
-  an error.
+- If it truncates the file, the next read of a removed page through the
+  mapping makes the kernel stop the process with `SIGBUS` on Linux and
+  macOS. That read can be a new frame from `read_frame`, `frame_slice`,
+  `frame_slices` or `iter_frames`, or a frame you already hold. Rust cannot
+  turn this into an error. `read_frame_into`, `read_rows_into`,
+  `read_frame_data`, `read_frame_u16` and `read_timestamp` don't read
+  through the mapping, so they return an I/O error instead.
 - If it writes over the file in place, nothing reports it. Frames from
   `read_frame`, `frame_slice`, `frame_slices` and `iter_frames` borrow the
-  mapped file, so frames already returned change under you.
-  `read_frame_data` and `read_frame_u16` return copies, which do not change.
+  mapped file, so frames already returned change under you. The methods
+  that copy into a buffer don't change what they already returned.
 - If it replaces the file by renaming a new one over it, the reader is
   unaffected. It keeps reading the file it opened.
 
-Open a SER file only after the capture program has finished writing it. To
-work on a file that may be truncated or rewritten in place, copy it first and
-open the copy.
+Open a SER file only after the capture program has finished writing it. If
+the file sits on a drive that may be unplugged while you read, use only the
+methods that copy, so a lost drive is an error and not a crash. To work on a
+file that may be rewritten in place, copy it first and open the copy.
 
 ## Where next
 

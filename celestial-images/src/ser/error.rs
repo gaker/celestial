@@ -3,6 +3,7 @@ use std::io;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum SerError {
     #[error("Invalid SER header: {0}")]
     InvalidHeader(String),
@@ -18,6 +19,9 @@ pub enum SerError {
 
     #[error("Frame index {frame} out of bounds (total frames: {total})")]
     FrameOutOfBounds { frame: u32, total: u32 },
+
+    #[error("Rows {start}..{end} out of bounds (frame height: {height})")]
+    RowsOutOfBounds { start: u32, end: u32, height: u32 },
 
     #[error("Invalid frame dimensions: {width}x{height}")]
     InvalidDimensions { width: u32, height: u32 },
@@ -108,6 +112,19 @@ mod tests {
         };
         let display = format!("{}", err);
         assert_eq!(display, "Frame index 10 out of bounds (total frames: 5)");
+    }
+
+    #[test]
+    fn rows_out_of_bounds_display() {
+        let err = SerError::RowsOutOfBounds {
+            start: 5,
+            end: 11,
+            height: 10,
+        };
+        assert_eq!(
+            err.to_string(),
+            "Rows 5..11 out of bounds (frame height: 10)"
+        );
     }
 
     #[test]

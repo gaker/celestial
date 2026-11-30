@@ -1,4 +1,5 @@
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum XisfError {
     #[error("Invalid XISF format: {0}")]
     InvalidFormat(String),

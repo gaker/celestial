@@ -5,11 +5,13 @@ use crate::ser::timestamp::SerTimestamp;
 use crate::ser::types::{SerFrame, SerFrameId};
 use memmap2::Mmap;
 use std::fs::File;
+use std::io;
 use std::ops::Range;
 use std::path::Path;
 
 pub struct SerReader {
     header: SerHeader,
+    file: File,
     mmap: Mmap,
     has_trailer: bool,
 }
@@ -32,6 +34,7 @@ impl SerReader {
 
         Ok(Self {
             header,
+            file,
             mmap,
             has_trailer,
         })
@@ -70,7 +73,47 @@ impl SerReader {
     }
 
     pub fn read_frame_data(&self, frame_id: SerFrameId) -> Result<Vec<u8>> {
-        Ok(self.frame_slice(frame_id)?.to_vec())
+        self.check_frame_id(frame_id)?;
+        let mut data = vec![0; buffer_len(self.header.frame_size()?)?];
+        self.read_frame_into(frame_id, &mut data)?;
+        Ok(data)
+    }
+
+    pub fn read_frame_into(&self, frame_id: SerFrameId, buf: &mut [u8]) -> Result<()> {
+        self.read_rows_into(frame_id, 0..self.header.image_height, buf)
+    }
+
+    // Reads with pread rather than through the mapping, so a file truncated
+    // after `open` returns an I/O error instead of raising SIGBUS.
+    pub fn read_rows_into(
+        &self,
+        frame_id: SerFrameId,
+        rows: Range<u32>,
+        buf: &mut [u8],
+    ) -> Result<()> {
+        self.check_frame_id(frame_id)?;
+        let height = self.header.image_height;
+        if rows.start > rows.end || rows.end > height {
+            return Err(SerError::RowsOutOfBounds {
+                start: rows.start,
+                end: rows.end,
+                height,
+            });
+        }
+        // `open` checked that every frame lies within the file, so these
+        // offsets fit in a u64.
+        let row_size =
+            u64::from(self.header.image_width) * u64::from(self.header.bytes_per_pixel());
+        let start = self.header.frame_offset(frame_id)? + u64::from(rows.start) * row_size;
+        let expected = buffer_len(u64::from(rows.end - rows.start) * row_size)?;
+        if buf.len() != expected {
+            return Err(SerError::BufferSizeMismatch {
+                expected,
+                actual: buf.len(),
+            });
+        }
+        read_exact_at(&self.file, buf, start)?;
+        Ok(())
     }
 
     // Samples of depth 9 to 15 are returned as stored, in the low bits.
@@ -79,7 +122,8 @@ impl SerReader {
         if depth <= 8 {
             return Err(SerError::NotSixteenBit { depth });
         }
-        let (samples, _) = self.frame_slice(frame_id)?.as_chunks::<2>();
+        let data = self.read_frame_data(frame_id)?;
+        let (samples, _) = data.as_chunks::<2>();
         let decode = match self.header.byte_order {
             ByteOrder::LittleEndian => u16::from_le_bytes,
             ByteOrder::BigEndian => u16::from_be_bytes,
@@ -93,9 +137,8 @@ impl SerReader {
             return Ok(None);
         }
         let start = self.header.timestamp_offset(frame_id)?;
-        let bytes = self.mapped_bytes(start, TIMESTAMP_SIZE)?;
-        let mut ticks = [0u8; 8];
-        ticks.copy_from_slice(bytes);
+        let mut ticks = [0u8; TIMESTAMP_SIZE as usize];
+        read_exact_at(&self.file, &mut ticks, start)?;
         Ok(Some(SerTimestamp::from_le_bytes(ticks)))
     }
 
@@ -158,6 +201,33 @@ impl SerReader {
             _ => Err(truncated),
         }
     }
+}
+
+// A frame that does not fit in memory cannot be read into a buffer.
+fn buffer_len(bytes: u64) -> Result<usize> {
+    usize::try_from(bytes).map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory).into())
+}
+
+#[cfg(unix)]
+fn read_exact_at(file: &File, buf: &mut [u8], offset: u64) -> io::Result<()> {
+    std::os::unix::fs::FileExt::read_exact_at(file, buf, offset)
+}
+
+#[cfg(windows)]
+fn read_exact_at(file: &File, mut buf: &mut [u8], mut offset: u64) -> io::Result<()> {
+    use std::os::windows::fs::FileExt;
+    while !buf.is_empty() {
+        match file.seek_read(buf, offset) {
+            Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+            Ok(n) => {
+                buf = &mut buf[n..];
+                offset += n as u64;
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
 }
 
 // The frames must all be present. A trailer is read only when it holds a
@@ -506,6 +576,90 @@ mod tests {
             shown(reader.read_frame_data(0)),
             Ok(data[178..378].to_vec())
         );
+    }
+
+    #[test]
+    fn read_frame_into_fills_the_buffer() {
+        let data = create_test_ser_file();
+        let reader = open_bytes(&data).unwrap();
+        let mut buf = [0u8; 200];
+        reader.read_frame_into(1, &mut buf).unwrap();
+        assert_eq!(buf, data[378..578]);
+        assert_eq!(
+            error_text(reader.read_frame_into(2, &mut buf)),
+            Some("Frame index 2 out of bounds (total frames: 2)".to_string())
+        );
+    }
+
+    #[test]
+    fn read_frame_into_rejects_a_wrong_buffer_length() {
+        let reader = open_bytes(&create_test_ser_file()).unwrap();
+        for len in [0, 199, 201] {
+            let mut buf = vec![0u8; len];
+            assert!(matches!(
+                reader.read_frame_into(0, &mut buf),
+                Err(SerError::BufferSizeMismatch { expected: 200, actual }) if actual == len
+            ));
+        }
+    }
+
+    // Rows of the 10x10 16-bit test frames are 20 bytes.
+    #[test]
+    fn read_rows_into_reads_a_band() {
+        let data = create_test_ser_file();
+        let reader = open_bytes(&data).unwrap();
+        let mut band = [0u8; 60];
+        reader.read_rows_into(1, 2..5, &mut band).unwrap();
+        assert_eq!(band, data[378 + 40..378 + 100]);
+
+        let mut last = [0u8; 20];
+        reader.read_rows_into(0, 9..10, &mut last).unwrap();
+        assert_eq!(last, data[358..378]);
+
+        reader.read_rows_into(0, 3..3, &mut []).unwrap();
+    }
+
+    #[test]
+    fn read_rows_into_rejects_rows_outside_the_frame() {
+        let reader = open_bytes(&create_test_ser_file()).unwrap();
+        let mut buf = [0u8; 120];
+        let out_of_bounds = |start, end| {
+            Some(format!(
+                "Rows {start}..{end} out of bounds (frame height: 10)"
+            ))
+        };
+        assert_eq!(
+            error_text(reader.read_rows_into(0, 5..11, &mut buf)),
+            out_of_bounds(5, 11)
+        );
+        let reversed = Range { start: 6, end: 5 };
+        assert_eq!(
+            error_text(reader.read_rows_into(0, reversed, &mut buf)),
+            out_of_bounds(6, 5)
+        );
+        assert!(matches!(
+            reader.read_rows_into(0, 0..5, &mut buf),
+            Err(SerError::BufferSizeMismatch {
+                expected: 100,
+                actual: 120
+            })
+        ));
+    }
+
+    #[test]
+    fn pread_after_truncation_is_an_io_error() {
+        let data = create_test_ser_file();
+        let file = write_temp(&data);
+        let reader = SerReader::open(file.path()).unwrap();
+        file.as_file().set_len(300).unwrap();
+
+        let mut buf = [0u8; 200];
+        assert!(matches!(
+            reader.read_frame_into(1, &mut buf),
+            Err(SerError::Io(e)) if e.kind() == io::ErrorKind::UnexpectedEof
+        ));
+        assert!(matches!(reader.read_timestamp(1), Err(SerError::Io(_))));
+        assert!(matches!(reader.read_frame_data(1), Err(SerError::Io(_))));
     }
 
     #[test]
