@@ -3,13 +3,16 @@
 Changes in each release, newest first. Every crate in the workspace shares one
 version, so one entry covers all of them.
 
-## [Unreleased]
+## [0.3.0] - 2026-11-30
+
+This release speeds up SER frame reads on captures that aren't in the page cache yet. Only celestial-images changed. The other crates move to 0.3.0 because every crate shares one version.
 
 ### celestial-images
 
-- `SerReader::read_frame_into` and `SerReader::read_rows_into` read a frame, or a band of rows from one, into a buffer the caller owns. They use a positioned read (`pread` on Linux and macOS) rather than the memory map. A cold 15 GB capture reads in 2.3 s instead of 19.6 s on one thread, and a file truncated while open returns an I/O error instead of raising `SIGBUS`.
-- `read_frame_data`, `read_frame_u16` and `read_timestamp` now read the same way.
-- **Breaking:** `SerError` has a new variant, `RowsOutOfBounds`. `ImageError`, `FitsError`, `XisfError` and `SerError` are now `#[non_exhaustive]`, so a `match` on them needs a wildcard arm, and later variants won't break callers.
+- **Breaking:** `ImageError`, `FitsError`, `XisfError` and `SerError` are `#[non_exhaustive]`, so a `match` on them needs a wildcard arm. Later variants won't break callers.
+- **Breaking:** `SerError` has a new variant, `RowsOutOfBounds`, returned when a row range is reversed or ends past the frame height.
+- `SerReader::read_frame_into` reads a frame into a buffer the caller owns, and `SerReader::read_rows_into` reads a band of rows from one. Both use a positioned read (`pread` on Linux and macOS) instead of the memory map. A 15 GB capture that isn't in the page cache reads in 2.3 s instead of 19.6 s on one thread.
+- `read_frame_data`, `read_frame_u16` and `read_timestamp` read the same way. If the file is truncated while it's open, these methods and the two new ones return an I/O error instead of raising `SIGBUS`. `read_frame`, `frame_slice`, `frame_slices` and `iter_frames` still borrow the memory map.
 
 ## [0.2.0] - 2026-11-29
 

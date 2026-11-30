@@ -232,7 +232,7 @@ dependencies = [
 
 [[package]]
 name = "celestial-catalog"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -256,7 +256,7 @@ dependencies = [
 
 [[package]]
 name = "celestial-coords"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "celestial-core",
  "celestial-eop-data",
@@ -270,7 +270,7 @@ dependencies = [
 
 [[package]]
 name = "celestial-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "criterion",
  "libm",
@@ -292,7 +292,7 @@ dependencies = [
 
 [[package]]
 name = "celestial-ephemeris"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "celestial-core",
  "celestial-time",
@@ -306,7 +306,7 @@ dependencies = [
 
 [[package]]
 name = "celestial-images"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "byteorder",
  "celestial-core",
@@ -328,7 +328,7 @@ dependencies = [
 
 [[package]]
 name = "celestial-pointing"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "celestial-coords",
  "celestial-core",
@@ -343,7 +343,7 @@ dependencies = [
 
 [[package]]
 name = "celestial-solver"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "celestial-catalog",
@@ -363,7 +363,7 @@ dependencies = [
 
 [[package]]
 name = "celestial-time"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "celestial-core",
  "libm",
@@ -374,7 +374,7 @@ dependencies = [
 
 [[package]]
 name = "celestial-wcs"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "celestial-core",
  "libm",
