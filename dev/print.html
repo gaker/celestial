@@ -37,7 +37,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-e040d174.js";
+            window.path_to_searchindex_js = "searchindex-1bd31dd2.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-60aac280.js"></script>
@@ -6256,6 +6256,32 @@ first frame read.</p>
 <code>count</code> frames from <code>start</code>, and <code>read_frame(id)</code> returns one frame. Frames
 with a pixel depth of 9 to 16 bits store two bytes per sample.
 <code>read_frame_u16</code> decodes them in the byte order the header gives.</p>
+<h2 id="read-a-large-capture-quickly"><a class="header" href="#read-a-large-capture-quickly">Read a large capture quickly</a></h2>
+<p>A borrowed frame costs nothing when the file is already in the page cache.
+When it isn’t, every page of the frame waits on its own page fault, and that
+is far slower than the disk. On an internal SSD, reading a 15 GB capture
+through the mapping took 19.6 s with one thread. Reading it with
+<code>read_frame_into</code> took 2.3 s.</p>
+<p>If you make several passes over a capture, or read it right after copying it
+off a camera, read frames into a buffer you own:</p>
+<pre><code class="language-rust ignore">use celestial_images::ser::reader::SerReader;
+
+fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
+    let reader = SerReader::open("sun.ser")?;
+    let mut frame = vec![0u8; usize::try_from(reader.header().frame_size()?)?];
+    for id in 0..reader.frame_count() {
+        reader.read_frame_into(id, &amp;mut frame)?;
+        // process `frame`
+    }
+    Ok(())
+}</code></pre>
+<p><code>read_frame_into</code> copies the frame with one positioned read, <code>pread</code> on
+Linux and macOS, and the loop reuses one buffer. The buffer must be exactly
+one frame long. The read still goes through the page cache, so a second
+pass reads from memory.</p>
+<p>To read a band of a frame, <code>read_rows_into(id, rows, &amp;mut buf)</code> reads rows
+<code>rows.start..rows.end</code>. A row is <code>image_width * bytes_per_pixel()</code> bytes.
+<code>read_frame_data</code>, <code>read_frame_u16</code> and <code>read_timestamp</code> read the same way.</p>
 <h2 id="write-a-capture"><a class="header" href="#write-a-capture">Write a capture</a></h2>
 <p><code>SerWriter</code> takes a header and then one frame at a time:</p>
 <pre><code class="language-rust ignore">use celestial_images::ser::header::SerHeader;
@@ -6306,20 +6332,24 @@ refuses.</p>
 <p>Because <code>SerReader</code> memory-maps the file, another program that changes the
 file while the reader has it open affects the reader:</p>
 <ul>
-<li>If it truncates the file, the next read of a removed page makes the
-kernel stop the process with <code>SIGBUS</code> on Linux and macOS. That read can be
-a new frame read or a frame you already hold. Rust cannot turn this into
-an error.</li>
+<li>If it truncates the file, the next read of a removed page through the
+mapping makes the kernel stop the process with <code>SIGBUS</code> on Linux and
+macOS. That read can be a new frame from <code>read_frame</code>, <code>frame_slice</code>,
+<code>frame_slices</code> or <code>iter_frames</code>, or a frame you already hold. Rust cannot
+turn this into an error. <code>read_frame_into</code>, <code>read_rows_into</code>,
+<code>read_frame_data</code>, <code>read_frame_u16</code> and <code>read_timestamp</code> don’t read
+through the mapping, so they return an I/O error instead.</li>
 <li>If it writes over the file in place, nothing reports it. Frames from
 <code>read_frame</code>, <code>frame_slice</code>, <code>frame_slices</code> and <code>iter_frames</code> borrow the
-mapped file, so frames already returned change under you.
-<code>read_frame_data</code> and <code>read_frame_u16</code> return copies, which do not change.</li>
+mapped file, so frames already returned change under you. The methods
+that copy into a buffer don’t change what they already returned.</li>
 <li>If it replaces the file by renaming a new one over it, the reader is
 unaffected. It keeps reading the file it opened.</li>
 </ul>
-<p>Open a SER file only after the capture program has finished writing it. To
-work on a file that may be truncated or rewritten in place, copy it first and
-open the copy.</p>
+<p>Open a SER file only after the capture program has finished writing it. If
+the file sits on a drive that may be unplugged while you read, use only the
+methods that copy, so a lost drive is an error and not a crash. To work on a
+file that may be rewritten in place, copy it first and open the copy.</p>
 <h2 id="where-next-31"><a class="header" href="#where-next-31">Where next</a></h2>
 <ul>
 <li><a href="#debayering">Debayering</a>: turn the frames of a color capture into RGB.</li>
@@ -9819,6 +9849,13 @@ Graph written to scatter.svg
 <h1 id="changelog"><a class="header" href="#changelog">Changelog</a></h1>
 <p>Changes in each release, newest first. Every crate in the workspace shares one
 version, so one entry covers all of them.</p>
+<h2 id="unreleased"><a class="header" href="#unreleased">[Unreleased]</a></h2>
+<h3 id="celestial-images"><a class="header" href="#celestial-images">celestial-images</a></h3>
+<ul>
+<li><code>SerReader::read_frame_into</code> and <code>SerReader::read_rows_into</code> read a frame, or a band of rows from one, into a buffer the caller owns. They use a positioned read (<code>pread</code> on Linux and macOS) rather than the memory map. A cold 15 GB capture reads in 2.3 s instead of 19.6 s on one thread, and a file truncated while open returns an I/O error instead of raising <code>SIGBUS</code>.</li>
+<li><code>read_frame_data</code>, <code>read_frame_u16</code> and <code>read_timestamp</code> now read the same way.</li>
+<li><strong>Breaking:</strong> <code>SerError</code> has a new variant, <code>RowsOutOfBounds</code>. <code>ImageError</code>, <code>FitsError</code>, <code>XisfError</code> and <code>SerError</code> are now <code>#[non_exhaustive]</code>, so a <code>match</code> on them needs a wildcard arm, and later variants won’t break callers.</li>
+</ul>
 <h2 id="020---2026-11-29"><a class="header" href="#020---2026-11-29">[0.2.0] - 2026-11-29</a></h2>
 <p>This release changes the public API of every crate. Crate roots no longer re-export types, so imports come from the defining module. Functions that receive NaN, infinite or out-of-range input return errors. celestial-solver is published for the first time.</p>
 <h3 id="celestial-core"><a class="header" href="#celestial-core">celestial-core</a></h3>
@@ -10118,7 +10155,7 @@ version, so one entry covers all of them.</p>
 <li>In a terminal, the <code>pointing</code> binary opens a full-screen UI with residual graphs, model and observation tabs, point masking, and a cancellable <code>FAUTO</code>. <code>--plain</code> gives a line editor, and a script path or stdin runs a script. The shell adds <code>APPEND</code>, <code>FLIST</code>, <code>LOO</code>, <code>G</code>, <code>INPRO</code>/<code>CALL</code> procedures and <code>GC</code> (SVG output). It drops <code>ADJUST</code>, <code>APPLY</code>, <code>CHAIN</code>, <code>CLIST</code>, <code>CORRECT</code>, <code>GDEC</code>, <code>GHA</code>, <code>GHYST</code>, <code>GMAP</code>, <code>LST</code>, <code>OPTIMAL</code>, <code>OUTL</code>, <code>PARALLEL</code>, <code>PREDICT</code>, <code>RESET</code> and <code>SHOW</code>.</li>
 <li>Add a <code>serde</code> feature. Drop the dependencies on <code>nalgebra</code>, <code>regex</code>, <code>rayon</code>, <code>bitflags</code>, <code>dirs</code>, <code>plotters</code> and <code>textplots</code>. Without <code>cli</code>, the library depends only on the celestial crates, <code>libm</code> and <code>thiserror</code>.</li>
 </ul>
-<h3 id="celestial-images"><a class="header" href="#celestial-images">celestial-images</a></h3>
+<h3 id="celestial-images-1"><a class="header" href="#celestial-images-1">celestial-images</a></h3>
 <ul>
 <li><strong>Breaking:</strong> The crate root and the module files no longer re-export anything. Import each type from the module that defines it, for example <code>celestial_images::formats::image::Image</code>, <code>celestial_images::fits::io::reader::FitsFile</code> or <code>celestial_images::xisf::reader::XisfFile</code>. <code>formats::unified</code> is split into <code>formats::{image, astro_image, pixel_data, format, kind}</code>.</li>
 <li><strong>Breaking:</strong> Removed <code>ImageWriter</code>, <code>TelescopeParams</code>, <code>formats::ImageInfo</code>, <code>FitsWriter</code>, <code>KeywordBuilder</code>, <code>FrameType</code>, <code>FitsImage</code>, <code>WcsInfo</code>, <code>HeaderParser</code>, <code>HeaderCard</code> and <code>Header::get_keyword_value</code>. Also removed: the <code>ricecomp</code> and <code>fits::util</code> modules, <code>compress_tile</code>, <code>decompress_tile</code>, the typed <code>read_column_*</code> table readers, <code>XisfFile::header</code>, <code>XisfFile::read_image_data</code>, <code>XisfFile::fits_keywords</code>, <code>XisfWriter::set_fits_keyword</code> and <code>wcs_to_xisf_properties</code>. Write files with <code>Image::save</code>, <code>Image::save_fits_compressed</code> or <code>AstroImage</code>. Set capture metadata with their <code>exposure</code>, <code>gain</code>, <code>filter</code>, <code>object</code> and <code>date_obs</code> setters. Read values with <code>Header::get</code>, table columns with <code>get_column_values</code>, and XISF pixels with <code>read_image_data_typed</code>. The <code>simd</code> feature is removed.</li>

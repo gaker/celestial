@@ -36,7 +36,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-e040d174.js";
+            window.path_to_searchindex_js = "searchindex-1bd31dd2.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-60aac280.js"></script>
@@ -178,6 +178,13 @@
                         <h1 id="changelog"><a class="header" href="#changelog">Changelog</a></h1>
 <p>Changes in each release, newest first. Every crate in the workspace shares one
 version, so one entry covers all of them.</p>
+<h2 id="unreleased"><a class="header" href="#unreleased">[Unreleased]</a></h2>
+<h3 id="celestial-images"><a class="header" href="#celestial-images">celestial-images</a></h3>
+<ul>
+<li><code>SerReader::read_frame_into</code> and <code>SerReader::read_rows_into</code> read a frame, or a band of rows from one, into a buffer the caller owns. They use a positioned read (<code>pread</code> on Linux and macOS) rather than the memory map. A cold 15 GB capture reads in 2.3 s instead of 19.6 s on one thread, and a file truncated while open returns an I/O error instead of raising <code>SIGBUS</code>.</li>
+<li><code>read_frame_data</code>, <code>read_frame_u16</code> and <code>read_timestamp</code> now read the same way.</li>
+<li><strong>Breaking:</strong> <code>SerError</code> has a new variant, <code>RowsOutOfBounds</code>. <code>ImageError</code>, <code>FitsError</code>, <code>XisfError</code> and <code>SerError</code> are now <code>#[non_exhaustive]</code>, so a <code>match</code> on them needs a wildcard arm, and later variants won’t break callers.</li>
+</ul>
 <h2 id="020---2026-11-29"><a class="header" href="#020---2026-11-29">[0.2.0] - 2026-11-29</a></h2>
 <p>This release changes the public API of every crate. Crate roots no longer re-export types, so imports come from the defining module. Functions that receive NaN, infinite or out-of-range input return errors. celestial-solver is published for the first time.</p>
 <h3 id="celestial-core"><a class="header" href="#celestial-core">celestial-core</a></h3>
@@ -477,7 +484,7 @@ version, so one entry covers all of them.</p>
 <li>In a terminal, the <code>pointing</code> binary opens a full-screen UI with residual graphs, model and observation tabs, point masking, and a cancellable <code>FAUTO</code>. <code>--plain</code> gives a line editor, and a script path or stdin runs a script. The shell adds <code>APPEND</code>, <code>FLIST</code>, <code>LOO</code>, <code>G</code>, <code>INPRO</code>/<code>CALL</code> procedures and <code>GC</code> (SVG output). It drops <code>ADJUST</code>, <code>APPLY</code>, <code>CHAIN</code>, <code>CLIST</code>, <code>CORRECT</code>, <code>GDEC</code>, <code>GHA</code>, <code>GHYST</code>, <code>GMAP</code>, <code>LST</code>, <code>OPTIMAL</code>, <code>OUTL</code>, <code>PARALLEL</code>, <code>PREDICT</code>, <code>RESET</code> and <code>SHOW</code>.</li>
 <li>Add a <code>serde</code> feature. Drop the dependencies on <code>nalgebra</code>, <code>regex</code>, <code>rayon</code>, <code>bitflags</code>, <code>dirs</code>, <code>plotters</code> and <code>textplots</code>. Without <code>cli</code>, the library depends only on the celestial crates, <code>libm</code> and <code>thiserror</code>.</li>
 </ul>
-<h3 id="celestial-images"><a class="header" href="#celestial-images">celestial-images</a></h3>
+<h3 id="celestial-images-1"><a class="header" href="#celestial-images-1">celestial-images</a></h3>
 <ul>
 <li><strong>Breaking:</strong> The crate root and the module files no longer re-export anything. Import each type from the module that defines it, for example <code>celestial_images::formats::image::Image</code>, <code>celestial_images::fits::io::reader::FitsFile</code> or <code>celestial_images::xisf::reader::XisfFile</code>. <code>formats::unified</code> is split into <code>formats::{image, astro_image, pixel_data, format, kind}</code>.</li>
 <li><strong>Breaking:</strong> Removed <code>ImageWriter</code>, <code>TelescopeParams</code>, <code>formats::ImageInfo</code>, <code>FitsWriter</code>, <code>KeywordBuilder</code>, <code>FrameType</code>, <code>FitsImage</code>, <code>WcsInfo</code>, <code>HeaderParser</code>, <code>HeaderCard</code> and <code>Header::get_keyword_value</code>. Also removed: the <code>ricecomp</code> and <code>fits::util</code> modules, <code>compress_tile</code>, <code>decompress_tile</code>, the typed <code>read_column_*</code> table readers, <code>XisfFile::header</code>, <code>XisfFile::read_image_data</code>, <code>XisfFile::fits_keywords</code>, <code>XisfWriter::set_fits_keyword</code> and <code>wcs_to_xisf_properties</code>. Write files with <code>Image::save</code>, <code>Image::save_fits_compressed</code> or <code>AstroImage</code>. Set capture metadata with their <code>exposure</code>, <code>gain</code>, <code>filter</code>, <code>object</code> and <code>date_obs</code> setters. Read values with <code>Header::get</code>, table columns with <code>get_column_values</code>, and XISF pixels with <code>read_image_data_typed</code>. The <code>simd</code> feature is removed.</li>
