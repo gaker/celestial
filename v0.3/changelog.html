@@ -1,0 +1,617 @@
+<!DOCTYPE HTML>
+<html lang="en" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>Changelog - Celestial</title>
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="favicon-8114d1fc.png">
+        <link rel="stylesheet" href="css/variables-8adf115d.css">
+        <link rel="stylesheet" href="css/general-2459343d.css">
+        <link rel="stylesheet" href="css/chrome-ae938929.css">
+        <link rel="stylesheet" href="css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+        <link rel="stylesheet" href="version-menu-9fbd947c.css">
+
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "";
+            const default_light_theme = "light";
+            const default_dark_theme = "navy";
+            window.path_to_searchindex_js = "searchindex-d431efd1.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="toc-60aac280.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">Celestial</h1>
+
+                    <div class="right-buttons">
+                        <a href="print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="changelog"><a class="header" href="#changelog">Changelog</a></h1>
+<p>Changes in each release, newest first. Every crate in the workspace shares one
+version, so one entry covers all of them.</p>
+<h2 id="030---2026-11-30"><a class="header" href="#030---2026-11-30">[0.3.0] - 2026-11-30</a></h2>
+<p>This release speeds up SER frame reads on captures that aren’t in the page cache yet. Only celestial-images changed. The other crates move to 0.3.0 because every crate shares one version.</p>
+<h3 id="celestial-images"><a class="header" href="#celestial-images">celestial-images</a></h3>
+<ul>
+<li><strong>Breaking:</strong> <code>ImageError</code>, <code>FitsError</code>, <code>XisfError</code> and <code>SerError</code> are <code>#[non_exhaustive]</code>, so a <code>match</code> on them needs a wildcard arm. Later variants won’t break callers.</li>
+<li><strong>Breaking:</strong> <code>SerError</code> has a new variant, <code>RowsOutOfBounds</code>, returned when a row range is reversed or ends past the frame height.</li>
+<li><code>SerReader::read_frame_into</code> reads a frame into a buffer the caller owns, and <code>SerReader::read_rows_into</code> reads a band of rows from one. Both use a positioned read (<code>pread</code> on Linux and macOS) instead of the memory map. A 15 GB capture that isn’t in the page cache reads in 2.3 s instead of 19.6 s on one thread.</li>
+<li><code>read_frame_data</code>, <code>read_frame_u16</code> and <code>read_timestamp</code> read the same way. If the file is truncated while it’s open, these methods and the two new ones return an I/O error instead of raising <code>SIGBUS</code>. <code>read_frame</code>, <code>frame_slice</code>, <code>frame_slices</code> and <code>iter_frames</code> still borrow the memory map.</li>
+</ul>
+<h2 id="020---2026-11-29"><a class="header" href="#020---2026-11-29">[0.2.0] - 2026-11-29</a></h2>
+<p>This release changes the public API of every crate. Crate roots no longer re-export types, so imports come from the defining module. Functions that receive NaN, infinite or out-of-range input return errors. celestial-solver is published for the first time.</p>
+<h3 id="celestial-core"><a class="header" href="#celestial-core">celestial-core</a></h3>
+<ul>
+<li><strong>Breaking:</strong> The crate root no longer re-exports anything. Import from the module that defines the item, for example <code>celestial_core::angle::Angle</code>, <code>celestial_core::matrix::{RotationMatrix3, Vector3}</code>, <code>celestial_core::location::Location</code> and <code>celestial_core::errors::{AstroError, AstroResult, MathErrorKind}</code>. The submodules of <code>nutation</code>, <code>precession</code>, <code>cio</code> and <code>location</code> are now private, so <code>celestial_core::precession::iau2006::PrecessionIAU2006</code> becomes <code>celestial_core::precession::PrecessionIAU2006</code>.</li>
+<li><strong>Breaking:</strong> Functions that can receive non-finite or undefined input now return <code>AstroResult</code> and need a <code>?</code>. This covers <code>wrap_pm_pi</code>, <code>wrap_0_2pi</code>, <code>Angle::wrapped</code>, <code>Angle::normalized</code>, <code>gcrs_to_cirs_matrix</code>, <code>iau_2006_mean_obliquity</code>, <code>iau_1980_mean_obliquity</code>, <code>PrecessionIAU2006::npb_matrix_iau2006a</code> and <code>PrecessionIAU2006::fukushima_williams_angles</code>.</li>
+<li><strong>Breaking:</strong> The nutation models, <code>PrecessionIAU2000::compute</code>, <code>PrecessionIAU2006::compute</code> and both mean obliquity functions return an error for a non-finite date. They also return an error for a date more than <code>MAX_CENTURIES_FROM_J2000</code> (20 Julian centuries) from J2000.0. In 0.1.1-alpha.2 they returned a value, NaN for NaN input.</li>
+<li><strong>Breaking:</strong> <code>PrecessionIAU2000::compute</code> takes a two-part Julian Date <code>(date1, date2)</code> instead of TT centuries, the same as <code>PrecessionIAU2006::compute</code>. <code>fukushima_williams_angles</code> returns a <code>FukushimaWilliamsAngles</code> struct with fields <code>gamma_bar</code>, <code>phi_bar</code>, <code>psi_bar</code> and <code>epsilon_a</code> instead of a 4-tuple. <code>fw_angles_to_matrix</code>, the <code>PrecessionCalculator</code> trait and the <code>BiasMatrix</code>, <code>PrecessionMatrix</code> and <code>BiasPrecessionMatrix</code> aliases are removed. Use <code>RotationMatrix3</code> in place of the aliases.</li>
+<li><strong>Breaking:</strong> <code>Location</code> fields are private. Read them with <code>latitude()</code>, <code>longitude()</code> and <code>height()</code>. <code>to_geocentric_km</code> and <code>to_geocentric_meters</code> return <code>(f64, f64)</code> instead of a <code>Result</code>. <code>Location::from_degrees</code> accepts east longitudes in (180°, 360°] and stores the [-180°, 180°] equivalent. Validation errors report <code>MathErrorKind::NotFinite</code> or <code>OutOfRange</code> instead of <code>InvalidInput</code>.</li>
+<li><strong>Breaking:</strong> <code>RotationMatrix3::from_array</code> returns <code>AstroResult</code>. It rejects non-finite elements and any matrix that is not a proper rotation, with a tolerance of 1e-12. <code>RotationMatrix3::get</code>, <code>set</code>, <code>Index</code> and <code>IndexMut</code> are removed, so read elements with <code>elements()</code>. <code>Vector3</code> no longer implements <code>Index</code> or <code>IndexMut</code>, so use the <code>x</code>, <code>y</code> and <code>z</code> fields or the fallible <code>get</code> and <code>set</code>. <code>Vector3::normalize</code> returns <code>AstroResult</code> and fails on a zero-length vector instead of returning it unchanged.</li>
+<li><strong>Breaking:</strong> <code>AstroError</code> and <code>MathErrorKind</code> are <code>#[non_exhaustive]</code>, so <code>match</code> needs a wildcard arm. <code>AstroError::ExternalLibraryError</code> and <code>external_library_error</code> are removed. <code>MathErrorKind::Overflow</code>, <code>Underflow</code> and <code>PrecisionLoss</code> are removed. <code>MathErrorKind</code> now implements <code>Copy</code>, <code>Eq</code> and <code>Display</code>, and error messages print the kind in words, for example “(division by zero)”.</li>
+<li><strong>Breaking:</strong> These items are removed:
+<ul>
+<li><code>NutationModel</code>. Use <code>NutationIAU2000A</code> directly.</li>
+<li><code>EquationOfOrigins</code>. Use the function <code>cio::equation_of_origins(npb, s)</code>.</li>
+<li><code>NormalizeMode</code> and <code>clamp_dec</code>.</li>
+<li><code>validate_longitude</code>, both the free function and the <code>Angle</code> method.</li>
+<li>The angle helpers in <code>utils</code>: <code>normalize_longitude</code>, <code>normalize_latitude</code>, <code>normalize_angle_rad</code>, <code>normalize_angle_to_positive</code> and <code>angular_difference</code>.</li>
+<li><code>math::vincenty_angular_separation</code>. It is replaced by <code>math::angular_separation(lon1, lat1, lon2, lat2)</code>, which matches ERFA <code>eraSeps</code>.</li>
+</ul>
+</li>
+<li><strong>Breaking:</strong> These constants are renamed:
+<ul>
+<li><code>MICROARCSEC_TO_RAD</code> to <code>TENTH_MICROARCSEC_TO_RAD</code>. Its value was always 0.1 µas.</li>
+<li><code>MOON_EARTH_MASS_RATIO</code> to <code>MOON_EMB_MASS_RATIO</code>.</li>
+<li><code>J2000_OBLIQUITY_RAD</code> to <code>VSOP2013_OBLIQUITY_RAD</code>.</li>
+<li><code>FRAME_BIAS_PHI_RAD</code> to <code>VSOP2013_PHI_RAD</code>.</li>
+</ul>
+</li>
+<li><strong>Breaking:</strong> The <code>erfa-tests</code> feature is renamed <code>test-support</code>. <code>test_helpers</code>, the nutation term tables and the fundamental-argument traits (<code>IERS2010FundamentalArgs</code>, <code>MHB2000FundamentalArgs</code>) are public only with that feature.</li>
+<li>Add <code>ecliptic::vsop2013_to_icrs</code> and <code>ecliptic::icrs_to_vsop2013</code>. Add <code>constants::SPEED_OF_LIGHT_M_PER_S</code> and <code>constants::MAX_CENTURIES_FROM_J2000</code>.</li>
+<li>Fix <code>parse_angle</code>, which read a bare number such as <code>"45.5"</code> as hours (682.5°). It now reads degrees, as <code>ParseAngle::to_angle</code> does. Sexagesimal parsing returns an error for non-ASCII digits such as <code>"１２:３４:５６"</code> instead of panicking.</li>
+<li>Fix <code>SPEED_OF_LIGHT_AU_PER_DAY</code>. It is now 173.1446326742403, ERFA’s <code>DC</code>. Before, it was 173.1446326846693.</li>
+<li><code>Angle</code> unit conversions are now correctly rounded, so results can differ from 0.1.1-alpha.2 by 1 ulp. With the <code>serde</code> feature, <code>Angle</code> rejects NaN and infinity when it serializes and deserializes. <code>Location</code> and <code>RotationMatrix3</code> run their constructor validation when they deserialize.</li>
+</ul>
+<h3 id="celestial-wcs"><a class="header" href="#celestial-wcs">celestial-wcs</a></h3>
+<ul>
+<li><strong>Breaking:</strong> The crate root no longer re-exports types. Import each type from its module, for example <code>celestial_wcs::builder::{Wcs, WcsBuilder}</code>, <code>celestial_wcs::coordinate::{CelestialCoord, PixelCoord}</code>, <code>celestial_wcs::spherical::Projection</code> and <code>celestial_wcs::error::WcsError</code>.</li>
+<li><strong>Breaking:</strong> Native and celestial coordinates hold <code>f64</code> degrees. <code>CelestialCoord::new(alpha_deg, delta_deg)</code> and <code>NativeCoord::new(phi_deg, theta_deg)</code> take degrees in place of <code>Angle</code>. The new <code>alpha_deg()</code>, <code>delta_deg()</code>, <code>phi_deg()</code> and <code>theta_deg()</code> return degrees, and <code>alpha()</code>, <code>delta()</code>, <code>phi()</code> and <code>theta()</code> still return <code>Angle</code>. <code>SphericalRotation::new</code> and <code>SphericalRotation::from_crval</code> also take degrees, and <code>from_crval</code> takes a <code>phi_0</code> argument before <code>theta_0</code>. <code>phi_p_degrees()</code> and <code>delta_p_degrees()</code> are renamed <code>phi_p_deg()</code> and <code>delta_p_deg()</code>. <code>IntermediateCoord::x_rad()</code> and <code>y_rad()</code> are removed.</li>
+<li><strong>Breaking:</strong> <code>Projection</code> is an opaque struct, so callers can no longer match on its variants. Build one with its constructor, such as <code>Projection::tan()</code> or <code>Projection::zpn(coeffs)</code>. <code>Projection::cop</code>, <code>coe</code>, <code>cod</code> and <code>coo</code> take a second argument, <code>eta</code> (PV2_2). Pass <code>0.0</code> to get the old behavior.</li>
+<li><strong>Breaking:</strong> <code>Wcs::pixel_to_celestial</code> returns celestial longitude in [0, 360] when CRVAL1 &gt;= 0, and in [-360, 0] when CRVAL1 &lt; 0. It used to return (-180, 180], so a field at CRVAL1 = 350 mapped its reference pixel to -10.</li>
+<li><strong>Breaking:</strong> <code>Wcs::pix2world</code> and <code>Wcs::world2pix</code> are removed. Use <code>pixel_to_celestial</code> and <code>celestial_to_pixel</code>. <code>Wcs::crval()</code> returns <code>[f64; 2]</code> in place of a tuple, and <code>Wcs::projection_code()</code> returns <code>&amp;'static str</code>. <code>Wcs::new</code>, <code>Wcs::linear()</code>, <code>CoordType::from_ctype_prefix</code> and the <code>WcsError</code> constructor functions are no longer public. <code>Wcs::cd_matrix()</code> and <code>Wcs::native_reference()</code> are new.</li>
+<li><strong>Breaking:</strong> TNX distortion is removed: <code>TnxDistortion</code>, <code>TnxSurface</code>, <code>SurfaceType</code> and <code>CrossTerms</code>. The <code>Distortion</code> trait is also removed, and the <code>distortion::polynomial</code> module is now private. <code>DistortionModel</code> has two variants, <code>Sip</code> and <code>Tpv</code>.</li>
+<li><strong>Breaking:</strong> <code>SipDistortion::new</code>, <code>set_a</code>, <code>set_b</code>, <code>set_ap</code>, <code>set_bp</code> and <code>set_inverse_order</code> return <code>WcsResult</code>. They reject orders outside 2 to 9 for A and B, and outside 0 to 9 for AP and BP. They also reject a term above its order and a non-finite value. The old setters dropped these without an error. <code>apply_inverse</code> always solves A and B by Newton’s method and uses AP and BP only as the starting point.</li>
+<li><strong>Breaking:</strong> <code>TpvDistortion::set_pv(axis, index, value)</code> and <code>pv(axis, index)</code> replace <code>set_pv1</code>, <code>set_pv2</code>, <code>get_pv1</code> and <code>get_pv2</code>. <code>TpvDistortion::new()</code> returns the identity (PV1_1 = PV2_1 = 1), and <code>identity()</code> is removed. Axis 2 now swaps ξ and η, as the TPV convention requires. Code that set PV2_2 = 1 for the η term must set PV2_1 instead.</li>
+<li><strong>Breaking:</strong> <code>WcsError::CoordinateError</code> is removed, and the crate no longer depends on <code>celestial-coords</code>. The new <code>WcsError::MissingBuilderField</code> names the <code>WcsBuilder</code> setter that was not called, and <code>WcsError</code> derives <code>Clone</code>. Every entry point returns <code>InvalidParameter</code> for NaN or infinite input. <code>PixelCoord::to_array_index</code> returns <code>WcsResult&lt;(usize, usize)&gt;</code>, with <code>OutOfBounds</code> for a non-finite pixel or one below 0.5.</li>
+<li><strong>Breaking:</strong> <code>WcsBuilder::build</code> rejects more input. It rejects PV2_m values set beside an explicit <code>projection()</code>, and projection parameters outside Paper II’s ranges, such as AZP with mu = -1. <code>WcsBuilder::from_header</code> rejects a CTYPE1/CTYPE2 pair that is not a celestial pair. A CYP header without PV2_1 now uses Paper II’s default mu = 1. The old default was 0.</li>
+<li><code>WcsBuilder::from_header</code> reads more headers:
+<ul>
+<li>TAN-SIP and TPV headers, which used to fail with <code>UnsupportedProjection</code>.</li>
+<li><code>CROTA2</code>.</li>
+<li><code>CUNIT</code> in arcmin, arcsec, mas or rad.</li>
+<li>Headers that list latitude first.</li>
+<li>PV2_0 to PV2_29 (up to PV2_20 before), and PV1_0 to PV1_4 for the fiducial point, LONPOLE and LATPOLE.</li>
+<li>Absent CRPIX and CRVAL now default to 0 and absent CDELT to 1, as Paper I specifies.</li>
+</ul>
+</li>
+<li><code>Wcs::to_keywords</code> writes CUNIT1 and CUNIT2, the SIP or TPV terms, PV1_m and the header’s own generic CTYPE prefixes. This lets a header read back as the same WCS. It leaves out PV2_m values that are at their Paper II defaults.</li>
+<li>Fix three projection bugs:
+<ul>
+<li>The pole longitude in <code>SphericalRotation::from_crval</code> was wrong when CRVAL2 &lt; 0 for projections whose fiducial point is on the native equator (CAR, MER, CEA, CYP, SFL, PAR, MOL, AIT, BON, PCO, TSC, CSC, QSC). Their reference pixel mapped 180 degrees away in RA.</li>
+<li>Conic projections with a southern standard parallel flipped the sign of native longitude.</li>
+<li>The ZPN inverse could return a root past the first turning point.</li>
+</ul>
+</li>
+</ul>
+<h3 id="celestial-time"><a class="header" href="#celestial-time">celestial-time</a></h3>
+<ul>
+<li>
+<p><strong>Breaking:</strong> Nothing is re-exported from the crate root or from the <code>scales</code>, <code>sidereal</code>, <code>transforms</code> and <code>scales::conversions</code> module roots. Import from the defining module, for example <code>celestial_time::julian::JulianDate</code>, <code>celestial_time::scales::tt::TT</code>, <code>celestial_time::scales::conversions::tt_tdb::ToTDB</code> and <code>celestial_time::sidereal::gmst::GMST</code>. The <code>parsing</code> module is private, so <code>parse_iso8601</code> and <code>ParsedDateTime</code> are gone. Parse with <code>FromStr</code> on a scale type instead, for example <code>"2000-01-01T12:00:00".parse::&lt;TT&gt;()</code>.</p>
+</li>
+<li>
+<p><strong>Breaking:</strong> Constructors and conversions that can fail now return <code>TimeResult</code>. This covers:</p>
+<ul>
+<li><code>JulianDate::from_calendar</code> and every <code>*_from_calendar</code> function.</li>
+<li><code>UTC::new</code>, <code>UTC::now</code> and <code>UTC::to_iso8601</code>.</li>
+<li><code>TT::centuries_since_j2000</code>, <code>get_tai_utc_offset</code> and <code>calendar_to_julian</code>.</li>
+<li><code>from_hours</code>, <code>from_degrees</code> and <code>from_radians</code> on <code>SiderealAngle</code>, <code>GMST</code>, <code>GAST</code>, <code>LMST</code> and <code>LAST</code>.</li>
+<li><code>hour_angle_to_target</code>, <code>GMST::to_lmst</code>, <code>GAST::to_last</code>, <code>LMST::to_gmst</code> and <code>LAST::to_gast</code>.</li>
+</ul>
+<p>These functions reject dates that do not exist, out-of-range times of day and non-finite values.</p>
+</li>
+<li>
+<p><strong>Breaking:</strong> <code>JulianDate</code>:</p>
+<ul>
+<li>The fields are private. Read them with <code>jd1()</code> and <code>jd2()</code>.</li>
+<li><code>Add</code> and <code>From&lt;f64&gt;</code> are removed. Use <code>add_days</code> and <code>from_f64</code>.</li>
+<li><code>Sub</code> returns the difference in days as an <code>f64</code>.</li>
+<li><code>==</code> compares the date value, so <code>JulianDate::new(2451545.0, 0.5) == JulianDate::new(2451545.5, 0.0)</code>.</li>
+<li><code>Display</code> prints both parts, for example <code>JD 2451545 + 0.5</code>. Before, it printed the sum to nine decimals.</li>
+</ul>
+</li>
+<li>
+<p><strong>Breaking:</strong> <code>TimeError::InvalidDate</code> carries a <code>String</code> message.</p>
+</li>
+<li>
+<p><strong>Breaking:</strong> UTC is undefined before 1960-01-01. <code>utc_from_calendar</code>, <code>UTC::new</code>, <code>UTC::from_str</code>, <code>get_tai_utc_offset</code> and the UTC conversions return <code>TimeError::InvalidDate</code> for those dates. Before, they used TAI-UTC = 0.</p>
+</li>
+<li>
+<p><strong>Breaking:</strong> <code>TT::centuries_since_j2000</code> returns <code>TimeError::InvalidEpoch</code> more than 20 centuries from J2000.0. Nutation, precession, <code>GMST</code> and <code>GAST</code> use it, so they fail for the same dates. <code>earth_rotation_angle</code> fails for a non-finite date or one more than 1e12 days from J2000.0.</p>
+</li>
+<li>
+<p><strong>Breaking:</strong> These conversion items are removed:</p>
+<ul>
+<li>The traits <code>ToUT1</code>, <code>ToTCB</code>, <code>ToTCGFromTCB</code> and <code>ToUTCViaTAI</code>, with the direct TCG-TCB conversion.</li>
+<li>The identity conversions such as <code>TT::to_tt()</code>.</li>
+<li><code>ToTT for TDB</code>. Use <code>ToTTFromTDB</code>.</li>
+<li>The free functions <code>utc_to_tai</code> and <code>tai_to_utc</code>. Use <code>to_tai()</code> and <code>to_utc()</code>.</li>
+</ul>
+</li>
+<li>
+<p><strong>Breaking:</strong> These other items are removed:</p>
+<ul>
+<li><code>TT::from_jd</code> and <code>from_julian_date_raw</code> on <code>TT</code>, <code>TAI</code> and <code>GPS</code>. Use <code>from_julian_date(JulianDate::new(jd1, jd2))</code>.</li>
+<li><code>ObservatoryContext</code> and the sidereal <code>j2000()</code> constructors.</li>
+<li><code>LAST::from_lmst_and_equation_of_equinoxes</code>.</li>
+<li><code>From&lt;LMST&gt; for GMST</code> and <code>From&lt;LAST&gt; for GAST</code>.</li>
+<li><code>scales::common::is_leap_year</code> and <code>scales::common::next_calendar_day</code>.</li>
+<li>Every public constant in <code>celestial_time::constants</code> except <code>UNIX_EPOCH_JD</code>.</li>
+</ul>
+</li>
+<li>
+<p><code>UTC::new</code> handles leap seconds the same way <code>utc_from_calendar</code> does. A day that ends in a leap second is 86,401 s long. Add <code>UTC::to_unix</code> as its inverse. <code>UTC::from_str</code> accepts a trailing <code>Z</code>, and the other scales return <code>ParseError</code> for it. ISO 8601 parsing accepts expanded years such as <code>+10000</code> and a lowercase <code>t</code> separator.</p>
+</li>
+<li>
+<p>Fix TT-to-TDB with a location. The diurnal terms read the TT day fraction counted from noon, so they ran 12 hours off. They now read the UT1 fraction from midnight. <code>to_tdb_with_location*</code> and <code>to_tt_with_location*</code> match the ERFA <code>eraDtdb</code> chain bit-for-bit. TDB-to-TT evaluates the series once at TDB instead of three times. The UT1 offset parameter is renamed <code>ut1_minus_tt_seconds</code>.</p>
+</li>
+<li>
+<p>Fix <code>UTC::to_iso8601</code>. It truncated, so it could print <code>60.000</code> seconds outside a leap second. It now rounds to the millisecond and carries into the minute. It prints <code>:60</code> only during a leap second. Fix <code>UTC::now</code>, which returned the Unix epoch when the system clock read before 1970.</p>
+</li>
+<li>
+<p>UTC-to-UT1 reads TAI-UTC at 0h on the UTC date, as <code>eraUtcut1</code> does, which changes results before 1972. <code>SiderealAngle</code> <code>Display</code> never shows <code>24.000000h</code>. With <code>serde</code>, <code>SiderealAngle</code> wraps a stored angle into range and rejects non-finite values.</p>
+</li>
+</ul>
+<h3 id="celestial-coords"><a class="header" href="#celestial-coords">celestial-coords</a></h3>
+<ul>
+<li>
+<p><strong>Breaking:</strong> The crate root re-exports nothing, and <code>frames</code>, <code>eop</code> and <code>transforms</code> no longer re-export their types. Import each type from the module that defines it, for example <code>celestial_coords::frames::icrs::ICRSPosition</code>, <code>celestial_coords::eop::record::EopParameters</code>, <code>celestial_coords::errors::CoordError</code> and <code>celestial_coords::transforms::cartesian::CartesianFrame</code>. Import <code>Angle</code>, <code>Location</code>, <code>Vector3</code> and <code>TT</code> from <code>celestial_core</code> and <code>celestial_time</code>.</p>
+</li>
+<li>
+<p><strong>Breaking:</strong> Conversions that depend on the Earth’s rotation take <code>&amp;EopParameters</code> in place of a delta-T in seconds or a second epoch. The new signatures are <code>CIRSPosition::to_hour_angle(&amp;observer, &amp;eop)</code>, <code>HourAnglePosition::to_cirs(&amp;eop)</code>, <code>TopocentricPosition::to_cirs(&amp;eop)</code>, <code>ITRSPosition::to_tirs(&amp;eop)</code> and <code>TIRSPosition::to_itrs(&amp;eop)</code>. <code>TIRSPosition::from_cirs</code>, <code>from_itrs</code> and <code>compute_delta_t</code> are removed. Use <code>CIRSPosition::to_tirs</code>, <code>ITRSPosition::to_tirs</code> or <code>astrom::earth::EarthRotation</code> instead. These calls return an error when the EOP record is more than one day from the position’s epoch.</p>
+</li>
+<li>
+<p><strong>Breaking:</strong> <code>TopocentricPosition::atmospheric_refraction</code>, <code>with_refraction</code> and <code>without_refraction</code> take a <code>&amp;Refraction</code> in place of four weather numbers. <code>Refraction::new(pressure_hpa, temperature_c, relative_humidity, wavelength_um)?</code> gives the closed-form constants. <code>Refraction::from_weather(&amp;weather)?</code> gives ray-traced constants. Both return an error for non-finite input.</p>
+</li>
+<li>
+<p><strong>Breaking:</strong> These functions now return <code>CoordResult</code>, so callers add <code>?</code>:</p>
+<ul>
+<li><code>solar::compute_solar_orientation</code> and <code>solar::sun_earth_distance</code></li>
+<li><code>lunar::compute_lunar_orientation</code>, <code>compute_optical_libration</code> and <code>compute_sub_earth_point</code></li>
+<li><code>HeliographicStonyhurst::disk_center</code> and <code>SelenographicPosition::is_visible_from_earth</code></li>
+<li><code>EclipticPosition::mean_obliquity</code></li>
+<li>the four diurnal parallax methods on <code>TopocentricPosition</code></li>
+<li><code>ITRSPosition::new</code>, <code>TIRSPosition::new</code> and both types’ <code>from_position_vector</code></li>
+<li><code>aberration::remove_aberration</code> and <code>aberration::remove_light_deflection</code></li>
+</ul>
+<p>NaN or infinite input returns an error where it used to produce NaN output.</p>
+</li>
+<li>
+<p><strong>Breaking:</strong> EOP API changes:</p>
+<ul>
+<li><code>EopRecord::new</code> no longer takes <code>lod_sec</code>. Add LOD with <code>.with_lod(lod_sec)?</code>.</li>
+<li><code>EopParameters::lod</code> is <code>Option&lt;f64&gt;</code>.</li>
+<li><code>EopParameters::s_prime</code>, <code>compute_s_prime</code>, <code>compute_s_prime_jd</code>, <code>compute_era</code>, <code>corrected_cip_x</code> and <code>corrected_cip_y</code> are removed from the public API.</li>
+<li><code>EopRecord</code> fields, <code>EopRecord::with_flags</code>, <code>eop::parse</code> and <code>bundled::load_bundled_combined</code> are crate-private. Use <code>EopProvider::from_finals_str</code> or <code>from_finals_file</code> to parse finals data.</li>
+<li><code>EopProvider::time_span</code> and <code>EopInterpolator::time_span</code> return <code>(f64, f64)</code> in place of an <code>Option</code>.</li>
+<li><code>EopInterpolator::new</code> and <code>with_max_gap</code> return <code>CoordResult</code>, and <code>EopInterpolator::extend</code> is no longer public.</li>
+<li><code>EopSource::IersPrediction</code>, <code>EopSource::Interpolated</code> and <code>EopQuality::LowPrecision</code> are removed.</li>
+</ul>
+</li>
+<li>
+<p><strong>Breaking:</strong> <code>CoordError</code> constructors are crate-private. <code>EpochError</code> and <code>CoreError</code> are tuple variants that wrap the source error, so <code>CoreError(AstroError)</code> replaces <code>CoreError { message }</code>. <code>MissingObserver</code> and <code>ExternalError</code> are removed. File reads return <code>Io { context, source }</code>. <code>CoordError</code> no longer implements <code>Serialize</code> or <code>Deserialize</code>.</p>
+</li>
+<li>
+<p><strong>Breaking:</strong> These items are removed:</p>
+<ul>
+<li>the <code>lighttime</code> module and <code>LightTimeCorrection</code></li>
+<li><code>ICRSPosition::position_uncertainty_arcsec</code></li>
+<li><code>solar::compute_b0</code>, <code>compute_l0</code>, <code>compute_p</code>, <code>CARRINGTON_EPOCH_JD</code> and <code>CARRINGTON_SYNODIC_PERIOD</code>. Read B0, L0 and P from <code>compute_solar_orientation</code>.</li>
+<li><code>HeliographicCarrington::carrington_rotation_number</code></li>
+</ul>
+<p><code>solar::carrington_rotation_number</code> returns a fractional <code>f64</code>, where it used to return a <code>u32</code> count. <code>TopocentricPosition::parallactic_angle(ha, dec)</code> is now <code>HourAnglePosition::parallactic_angle()</code>. <code>set_radius</code> on the heliographic and selenographic types is crate-private.</p>
+</li>
+<li>
+<p><strong>Breaking:</strong> <code>HourAnglePosition::new</code> folds a declination past a pole back over the pole and adds 12 h to the hour angle, so <code>declination()</code> stays within ±90°. Callers that stored pier-flipped declinations must track the flip themselves.</p>
+</li>
+<li>
+<p>Add <code>astrom::Astrom</code>. It computes the Earth’s position, velocity and GCRS-to-CIRS matrix once per epoch and converts positions between ICRS, GCRS and CIRS. <code>Astrom::with_eop</code> applies the observed CIP offsets dX and dY. <code>Astrom::for_site</code> uses the site’s position and velocity, which adds up to 0.32“ of diurnal aberration. Add <code>astrom::earth::EarthRotation</code> for CIRS, TIRS, ITRS and hour angle.</p>
+</li>
+<li>
+<p>Add <code>proper_motion::CatalogStar::propagate</code>. It propagates a star with parallax and radial velocity, following SOFA’s <code>pmsafe</code>. Add <code>aberration::apply_annual_aberration</code> and <code>remove_annual_aberration</code> for RA/Dec pairs.</p>
+</li>
+<li>
+<p>Add selectable refraction models: the <code>RefractionModel</code> trait, <code>refraction::weather::Weather</code>, <code>ray_trace::RayTrace</code> and <code>closed_form::ClosedForm</code>. <code>RayTrace</code> uses Ciddor refractivity for optical wavelengths by default, or Hohenkerk and Sinclair, and Rueger refractivity above 100 µm. <code>Refraction::from_model</code> selects a model. <code>RefractionModel::refraction_at</code> and <code>observed_zenith_distance</code> give the refraction at a zenith distance and its inverse.</p>
+</li>
+<li>
+<p>Fix the Earth-rotation chain:</p>
+<ul>
+<li>CIRS to TIRS rotated by minus the Earth rotation angle (ERA) and now rotates by plus the ERA.</li>
+<li>Hour angle subtracted the CIRS right ascension from apparent sidereal time, which is wrong by the equation of the origins, about 19’ in 2025. It now uses the ERA and applies polar motion, matching <code>eraApco13</code> with <code>eraAtioq</code>.</li>
+</ul>
+</li>
+<li>
+<p>Fix ICRS to GCRS. It applied aberration only and now also applies light deflection by the Sun, as ICRS to CIRS already did. ICRS to GCRS and ICRS to CIRS apply annual parallax when the position has a distance, matching <code>eraAtciq</code>. ICRS, GCRS and CIRS conversions no longer reject epochs outside 1900 to 2100.</p>
+</li>
+<li>
+<p>Fix refraction near the horizon. <code>A tan z + B tan³ z</code> had no limit and diverged near the horizon. <code>with_refraction</code> evaluated it at the true place rather than the observed place. All three methods now use ERFA’s horizon limits.</p>
+</li>
+<li>
+<p>Fix four EOP bugs:</p>
+<ul>
+<li>UT1-UTC interpolation across a leap second used to jump by one second.</li>
+<li>CIP offsets beyond ±3.2767 mas were clipped.</li>
+<li><code>EopProvider::bundled_with_update</code> kept the bundled rows on days the update file covered. It now uses the update file’s rows.</li>
+<li>Bundled rows with no LOD are flagged <code>Predicted</code>.</li>
+</ul>
+<p>Duplicate MJDs and non-finite values return errors.</p>
+</li>
+<li>
+<p>Fix solar and lunar orientation:</p>
+<ul>
+<li>B0, L0, P and the Carrington frame now follow Meeus chapter 29.</li>
+<li>Lunar libration and position angle follow Meeus chapter 53.</li>
+<li><code>compute_sub_earth_point</code> includes physical libration. It used to return the optical libration.</li>
+</ul>
+</li>
+<li>
+<p>Fix five topocentric bugs:</p>
+<ul>
+<li>The parallactic angle formula dropped a cos(latitude) factor.</li>
+<li><code>is_circumpolar</code> and <code>never_rises</code> were wrong in the southern hemisphere.</li>
+<li>Diurnal parallax ignored the observer’s height and the Earth’s flattening, and it now updates the distance. An object inside the Earth returns an error, where it used to return 90°.</li>
+<li><code>EclipticPosition::to_icrs</code> uses the position’s own epoch rather than the argument.</li>
+<li><code>air_mass_pickering</code> returns infinity below -1.115°. It used to return negative values between -2° and -1.115°.</li>
+</ul>
+</li>
+</ul>
+<h3 id="celestial-catalog"><a class="header" href="#celestial-catalog">celestial-catalog</a></h3>
+<ul>
+<li><strong>Breaking:</strong> The catalog file format is now version 2, and <code>Catalog::open</code> rejects version 1 files with a message to rebuild. Version 1 put stars at RA 270 to 360 in the equatorial belt (|Dec| &lt;= 41.8 degrees) under the wrong HEALPix base pixel. The forge intermediate files changed format too, so rebuild with all four stages: <code>ingest-gaia</code>, <code>ingest-hipparcos</code>, <code>merge</code> and <code>build-index</code>.</li>
+<li><strong>Breaking:</strong> <code>query</code> no longer re-exports types. Import from <code>query::catalog::{Catalog, CatalogHeader, StarRecord}</code> and <code>query::cone::{cone_search, ConeSearchParams, ConeSearchResult}</code>. <code>cone_search_at_epoch</code> is removed. Set <code>ConeSearchParams::epoch</code> and call <code>cone_search</code> instead.</li>
+<li><strong>Breaking:</strong> Library functions return <code>celestial_catalog::error::CatalogError</code> in place of <code>anyhow::Error</code>, and <code>anyhow</code> is now a dependency of the <code>cli</code> feature only. <code>Catalog::open</code> returns <code>CatalogResult&lt;Catalog&gt;</code>. <code>cone_search</code> returns <code>CatalogResult&lt;Vec&lt;ConeSearchResult&gt;&gt;</code>. It rejects non-finite input, Dec outside [-90, 90], a negative radius and a non-finite epoch. <code>ang2pix_nest</code> returns <code>CatalogResult&lt;u64&gt;</code> and rejects an order above 29 or an invalid position.</li>
+<li><strong>Breaking:</strong> <code>cone_search</code> propagates each star with full space motion, including parallax, using <code>celestial_coords::proper_motion::CatalogStar::propagate</code>. It starts from the epoch in the catalog header and reads <code>ConeSearchParams::epoch</code> as TT. It used to apply proper motion linearly from a fixed J2016.0. It skips records with a non-finite place or a motion that cannot be propagated.</li>
+<li><strong>Breaking:</strong> A Hipparcos record with no Gaia cross-match has the negated HIP number as its <code>source_id</code>. It used to be <code>0x4000_0000_0000_0000 | HIP</code>.</li>
+<li>Catalogs built by forge have different contents:
+<ul>
+<li>A cross-matched star keeps the Gaia record when Gaia has a 5- or 6-parameter solution, and keeps the Hipparcos record otherwise. The new <code>FLAG_5_OR_6_PARAM</code> marks these Gaia solutions.</li>
+<li>A Hipparcos star with no Gaia ID link is paired with a Gaia record within 2“ whose Hp - G is in [-1.0, +2.0].</li>
+<li>Gaia duplicated sources are kept and marked with the new <code>FLAG_DUPLICATED_SOURCE</code>.</li>
+<li><code>FLAG_BP_RP_EXCESS_SUSPECT</code> uses the corrected excess factor C* from Riello et al. 2021.</li>
+<li>Hipparcos positions are propagated to J2016.0 with parallax, which moves them by up to 0.058“.</li>
+</ul>
+</li>
+<li>Fix cone search pixel selection. It descends the HEALPix NEST hierarchy and keeps every pixel that a point of the cone falls in. The old code sampled a grid of points and could miss pixels. A disc that covers more than 12 * 4^10 pixels returns an error.</li>
+<li><code>Catalog::open</code> checks more of the file:
+<ul>
+<li>The header’s epoch must be within 20 centuries of J2000.</li>
+<li>The file length must match the header exactly.</li>
+<li>Every pixel table entry must point at its own run of records.</li>
+<li>Star records are read with <code>bytemuck</code>, and <code>StarRecord</code> derives <code>bytemuck::Pod</code> and <code>bytemuck::Zeroable</code>.</li>
+</ul>
+</li>
+<li>Add <code>query::quad</code> with <code>tan_project_star</code>, <code>tan_deproject_star</code>, <code>neighbor_quads</code>, <code>relabelled_quads</code>, <code>discrete_hash_key</code>, <code>discrete_hash_key_neighbors</code>, <code>Quad</code> and <code>QuadStar</code>, which celestial-solver uses to match quads. Each quad’s star labels and hash code are the same at any rotation of the field.</li>
+<li>Add helpers for writing catalog files:
+<ul>
+<li><code>CatalogHeader::to_bytes</code>, <code>StarRecord::to_le_bytes</code>, <code>StarRecord::from_le_bytes</code> and <code>query::catalog::pixel_entry_bytes</code>.</li>
+<li><code>query::healpix::nside_and_npix</code>, <code>query::healpix::reduce_ra_deg</code> and <code>query::validate::check_epoch</code>.</li>
+<li><code>celestial_catalog::VERSION</code>.</li>
+<li>A <code>test-support</code> feature that exposes <code>query::test_support</code>.</li>
+</ul>
+</li>
+<li><code>forge</code> changes:
+<ul>
+<li><code>download-gaia</code> resumes from a manifest and connects with a 30 s timeout. It retries with backoff and writes each file through a temporary file.</li>
+<li><code>download-gaia</code> skips a local file whose MD5 matches ESA’s <code>_MD5SUM.txt</code>. This adds <code>md-5</code> to the <code>cli</code> feature.</li>
+<li><code>download-gaia</code> and <code>ingest-gaia</code> check that the Gaia files cover every level-8 HEALPix pixel exactly once. <code>--allow-partial-sky</code> turns that check into a warning.</li>
+<li><code>ingest-gaia</code> requires a <code>bp_rp</code> column and skips malformed rows.</li>
+<li><code>build-index</code> accepts <code>--healpix-order</code> up to 10. It reads the epoch and magnitude limit from the merged data and replaces the output file only after the new file opens.</li>
+</ul>
+</li>
+<li><code>query-catalog --date</code> converts 00:00:00 UTC on the date to TT. It used to pass the UTC date as TT, which was 69.184 s off. Its help text now names the program <code>query-catalog</code>.</li>
+</ul>
+<h3 id="celestial-pointing"><a class="header" href="#celestial-pointing">celestial-pointing</a></h3>
+<ul>
+<li><strong>Breaking:</strong> The crate is rewritten, and the 0.1 API is gone: <code>PointingModel</code>, <code>solver::fit_model</code>, <code>terms::create_term</code>, <code>IndatFile</code>, the <code>parser</code> and <code>plot</code> modules, and the <code>celestial_pointing::Error</code> re-export. The new entry points are <code>observation::ObservationSet::read_indat</code> and <code>ObservationSet::reduce</code>, <code>model::Model::new</code> with <code>model::model_from_names</code>, <code>fit::fit</code> with <code>FitOptions</code> and <code>FitOutcome</code>, and the frame types in <code>frames</code>. Code can also drive a <code>session::Session</code> through <code>commands::execute</code>, the same commands the shell runs.</li>
+<li><strong>Breaking:</strong> The <code>pointing</code> binary builds only with the <code>cli</code> feature. Install it with <code>cargo install celestial-pointing --features cli</code>.</li>
+<li><strong>Breaking:</strong> Remove alt-azimuth support. INDAT files marked <code>:ALTAZ</code> or <code>:GIMBAL</code> return <code>Error::Indat</code>, and the alt-az terms <code>IA</code>, <code>IE</code>, <code>CA</code>, <code>NPAE</code>, <code>AN</code> and <code>AW</code> no longer exist. Harmonic terms with result codes S, A and E return <code>Error::UnsupportedTerm</code>.</li>
+<li><code>fit::fit</code> fits the model as a nonlinear problem. Each Gauss-Newton step is solved by truncated SVD. Singular values below <code>FitOptions::fittol</code> times the largest are dropped from the step and from the sigmas, so models with dependent terms still fit. <code>FitOutcome</code> returns the coefficients with sigmas, the per-observation residuals, the sky RMS, the PSD and the singular values.</li>
+<li>Terms are evaluated in chain order. Each term is evaluated at a working place that the earlier terms have moved. A term with <code>ModelTerm::parallel</code> set uses the same place as the term before it. <code>FLOP</code> is applied as a vertical shift. <code>Model::mount_to_sky</code> applies the model, and <code>Model::sky_to_mount</code> inverts it by Newton iteration.</li>
+<li>Add the terms <code>FLOP</code>, <code>TX10</code>, <code>X2HC</code> and <code>DNP</code>, alongside <code>IH</code>, <code>ID</code>, <code>CH</code>, <code>NP</code>, <code>MA</code>, <code>ME</code>, <code>TF</code>, <code>TX</code>, <code>FO</code>, <code>HCES</code>, <code>HCEC</code>, <code>DCES</code>, <code>DCEC</code> and <code>DAF</code>. Generic harmonic terms such as <code>HDSH</code>, <code>HXCH2SD</code> and <code>HHSH%</code> accept the angles H, D, A, Z, E and Q, whole multiples, and half-angle (<code>%</code>) multiples.</li>
+<li>Apply refraction when reducing star places. <code>RunRefraction</code> holds either fixed <code>Refraction</code> constants or a <code>RefractionModelKind</code> that computes them from the INDAT run record’s weather. The kinds are <code>Ciddor</code> (ray trace, the default), <code>HohenkerkSinclair</code> and <code>ClosedForm</code>. The shell sets refraction with <code>REFRACT &lt;A&gt; &lt;B&gt;</code> and <code>REFMODEL [CIDDOR | HS | CLOSED]</code>.</li>
+<li>Reject stars on reading when they are at or below 10 degrees unrefracted elevation, or within 0.2 degrees of the zenith or a celestial pole. The INDAT option <code>ALLSKY</code> keeps every star.</li>
+<li>Read and write INDAT Format 1 with <code>ObservationSet::from_indat</code> and <code>ObservationSet::to_indat</code>. Read and write OUTMOD with <code>outmod::parse_outmod</code> and <code>outmod::format_outmod</code>, including the <code>&amp;</code> (parallel) and <code>=</code> (fixed) flags. INDAT Format 2, subsets and catalog-star records return <code>Error::Indat</code>.</li>
+<li>Add <code>automodel::automodel</code>, which the shell runs as <code>FAUTO [&lt;max harmonic&gt; [&lt;significance&gt;]] [CROSS]</code>. It starts from a basic model sized to the observation count. It then adds significant <code>TF</code>, <code>TX10</code>, <code>DAF</code> and harmonic sine/cosine pairs, removes weak terms, and masks outliers by leave-one-out residual. A <code>progress::Progress</code> implementation receives each log line and can cancel the search. <code>vetting</code> (<code>MVET</code>) ranks the floating terms and removes weak ones. <code>quality::leave_one_out_residuals</code> and <code>quality::jackknife_psd</code> (<code>LOO</code>) report the leave-one-out residuals and the jackknife PSD.</li>
+<li>Add <code>pointer::Pointer</code> for applying a fitted model at a site. <code>Pointer::mount_for</code> returns the mount reading for an ICRS target, and <code>Pointer::sky_for</code> returns the ICRS direction for a mount reading. Both use EOP data when it is supplied. <code>Observation::from_icrs</code> builds an observation from an ICRS star and the raw encoder reading.</li>
+<li>Add <code>pointing_run::PointingRun</code>, which refits the model after each star is added. The basic terms grow from <code>IH ID</code> to <code>IH ID NP CH ME MA</code> as stars arrive. Add <code>polar_alignment::PolarAlignment::from_fit</code>, which converts the fitted <code>ME</code> and <code>MA</code> into polar axis adjustments with sigmas.</li>
+<li>In a terminal, the <code>pointing</code> binary opens a full-screen UI with residual graphs, model and observation tabs, point masking, and a cancellable <code>FAUTO</code>. <code>--plain</code> gives a line editor, and a script path or stdin runs a script. The shell adds <code>APPEND</code>, <code>FLIST</code>, <code>LOO</code>, <code>G</code>, <code>INPRO</code>/<code>CALL</code> procedures and <code>GC</code> (SVG output). It drops <code>ADJUST</code>, <code>APPLY</code>, <code>CHAIN</code>, <code>CLIST</code>, <code>CORRECT</code>, <code>GDEC</code>, <code>GHA</code>, <code>GHYST</code>, <code>GMAP</code>, <code>LST</code>, <code>OPTIMAL</code>, <code>OUTL</code>, <code>PARALLEL</code>, <code>PREDICT</code>, <code>RESET</code> and <code>SHOW</code>.</li>
+<li>Add a <code>serde</code> feature. Drop the dependencies on <code>nalgebra</code>, <code>regex</code>, <code>rayon</code>, <code>bitflags</code>, <code>dirs</code>, <code>plotters</code> and <code>textplots</code>. Without <code>cli</code>, the library depends only on the celestial crates, <code>libm</code> and <code>thiserror</code>.</li>
+</ul>
+<h3 id="celestial-images-1"><a class="header" href="#celestial-images-1">celestial-images</a></h3>
+<ul>
+<li><strong>Breaking:</strong> The crate root and the module files no longer re-export anything. Import each type from the module that defines it, for example <code>celestial_images::formats::image::Image</code>, <code>celestial_images::fits::io::reader::FitsFile</code> or <code>celestial_images::xisf::reader::XisfFile</code>. <code>formats::unified</code> is split into <code>formats::{image, astro_image, pixel_data, format, kind}</code>.</li>
+<li><strong>Breaking:</strong> Removed <code>ImageWriter</code>, <code>TelescopeParams</code>, <code>formats::ImageInfo</code>, <code>FitsWriter</code>, <code>KeywordBuilder</code>, <code>FrameType</code>, <code>FitsImage</code>, <code>WcsInfo</code>, <code>HeaderParser</code>, <code>HeaderCard</code> and <code>Header::get_keyword_value</code>. Also removed: the <code>ricecomp</code> and <code>fits::util</code> modules, <code>compress_tile</code>, <code>decompress_tile</code>, the typed <code>read_column_*</code> table readers, <code>XisfFile::header</code>, <code>XisfFile::read_image_data</code>, <code>XisfFile::fits_keywords</code>, <code>XisfWriter::set_fits_keyword</code> and <code>wcs_to_xisf_properties</code>. Write files with <code>Image::save</code>, <code>Image::save_fits_compressed</code> or <code>AstroImage</code>. Set capture metadata with their <code>exposure</code>, <code>gain</code>, <code>filter</code>, <code>object</code> and <code>date_obs</code> setters. Read values with <code>Header::get</code>, table columns with <code>get_column_values</code>, and XISF pixels with <code>read_image_data_typed</code>. The <code>simd</code> feature is removed.</li>
+<li><strong>Breaking:</strong> <code>PixelData</code> gains <code>I8</code>, <code>U32</code>, <code>I64</code> and <code>U64</code>. <code>TableValue</code> gains <code>I8</code>, <code>U16</code>, <code>U32</code>, <code>U64</code>, <code>Bits</code> and <code>Array</code>. <code>XisfPropertyValue</code> gains <code>Boolean</code>, <code>Other</code> and <code>OtherArray</code>, and <code>CompressionAlgorithm</code> gains <code>Gzip2</code>. <code>ImageError</code>, <code>FitsError</code>, <code>XisfError</code> and <code>SerError</code> have new and removed variants. Update exhaustive <code>match</code> expressions.</li>
+<li><strong>Breaking:</strong> <code>Image</code> has a new public field, <code>xisf_properties</code>. <code>Keyword</code> has a new private field, so build keywords with <code>Keyword::new</code> or a typed constructor such as <code>Keyword::real</code> instead of a struct literal.</li>
+<li><strong>Breaking:</strong> <code>Image::debayer</code>, <code>debayer_bilinear_u8</code> and <code>debayer_bilinear_u16</code> return <code>Result</code>. <code>Image::debayer</code> accepts every sample type, mirrors the edges and removes <code>BAYERPAT</code>, <code>XBAYROFF</code> and <code>YBAYROFF</code>. A non-mono image, or one smaller than 2x2, returns <code>InvalidDimensions</code>. 0.1 left those images unchanged without an error.</li>
+<li><strong>Breaking:</strong> <code>Image::normalize</code> converts integer pixels to <code>F64</code>. 0.1 kept the integer type, which rounded every value to 0 or 1.</li>
+<li><strong>Breaking:</strong> <code>AstroImage</code> writes uncompressed FITS by default. 0.1 wrote Rice-compressed tiles. <code>compressed()</code> takes a <code>CompressionAlgorithm</code> instead of a <code>bool</code>. <code>AstroImage::keyword</code> replaces an earlier card with the same name. 0.1 added a second card.</li>
+<li><strong>Breaking:</strong> Saving signed integer pixels to XISF returns an error. 0.1 wrapped negative values to large unsigned ones. Convert first with <code>PixelData::signed_to_offset_unsigned</code> or <code>PixelData::signed_to_float</code>. XISF files that 0.1 wrote with LZ4 compression no longer open. 0.1 prefixed each LZ4 block with its length, and the XISF spec does not define that prefix.</li>
+<li><strong>Breaking:</strong> In SER, <code>SerHeader.byte_order: ByteOrder</code> replaces <code>SerHeader.little_endian</code>. <code>SerHeader.file_id</code> and <code>SerReader::from_reader</code> are removed. <code>SerTimestamp</code> fields are private: use <code>ticks()</code>, <code>to_unix()</code> or <code>to_utc()</code>. <code>SerHeader::frame_size</code> and <code>SerReader::iter_frames_range</code> return <code>Result</code>. A byte-order flag of 0 now reads as little-endian, which is how capture programs write it. 0.1 wrote 1 for little-endian, so 16-bit SER files from 0.1 now decode as big-endian. <code>SerReader::read_frame_u16</code> and <code>SerReader::has_timestamps</code> are new.</li>
+<li>Add the <code>stretch</code> module. Its <code>Stretch</code> trait on <code>Image</code> provides three methods: <code>stf</code> (an automatic midtones stretch set by <code>StfParams</code>), <code>mad_normalized</code> and <code>to_u8</code>. Each returns a new <code>Image</code> with the source’s keywords and XISF properties.</li>
+<li>Fix FITS reading:
+<ul>
+<li><code>Image::open</code> reads the first HDU that holds an image. This includes <code>RICE_1</code>, <code>GZIP_1</code> and <code>GZIP_2</code> tile-compressed images and quantized float images. 0.1 read only the primary HDU.</li>
+<li><code>Image::open</code> applies <code>BSCALE</code> and <code>BZERO</code>. The standard unsigned offsets load as <code>U16</code>, <code>U32</code> or <code>U64</code>. Other scaling loads as <code>F64</code>, and <code>BLANK</code> pixels in scaled data load as NaN. 0.1 applied no scaling and read <code>BITPIX = 64</code> as 32-bit.</li>
+<li><code>FitsFile::get_image_info</code> and <code>FitsFile::read_hdu_with_data</code> decode compressed HDUs.</li>
+<li>The header parser reads <code>CONTINUE</code> long strings, doubled quotes and <code>HIERARCH</code> names. <code>FitsFile::get_header_value</code> returns strings without the FITS quotes.</li>
+<li><code>Header::get_last</code> and <code>Image::get_last</code> return the last card of a repeated keyword. Scaling and WCS cards use the last card.</li>
+<li>A truncated file keeps the HDUs before the damage, and <code>FitsFile::scan_error</code> reports the problem.</li>
+</ul>
+</li>
+<li>Fix FITS writing:
+<ul>
+<li><code>Image::save</code> writes <code>I8</code>, <code>U16</code>, <code>U32</code> and <code>U64</code> pixels with the standard <code>BZERO</code>. 0.1 cast <code>U16</code> to <code>i16</code> without an offset, so values above 32767 read back negative.</li>
+<li>Real values round-trip exactly, quotes in strings are escaped, long strings use <code>CONTINUE</code>, and long keyword names use <code>HIERARCH</code>.</li>
+<li><code>Image::save</code> and compressed writes emit correct <code>DATASUM</code> and <code>CHECKSUM</code> cards.</li>
+<li>Every <code>Image</code> and <code>AstroImage</code> save writes a temporary file and then renames it, so a failed save leaves the target file unchanged.</li>
+<li>Add <code>Image::save_fits_compressed</code>. <code>AstroImage::write_fits</code> accepts <code>i8</code>, <code>u16</code>, <code>u32</code> and <code>u64</code> samples.</li>
+</ul>
+</li>
+<li>Fix XISF reading and writing:
+<ul>
+<li>Reading verifies SHA-1, SHA-256 and SHA-512 block checksums. It decodes byte-shuffled codecs such as <code>lz4+sh</code>, and inline and embedded data blocks.</li>
+<li><code>UInt32</code> images load as <code>U32</code>. 0.1 loaded them as wrapped <code>I32</code>.</li>
+<li><code>Image.xisf_properties</code> and <code>XisfFile::properties</code> return an image’s properties. Property types the crate does not decode are written back unchanged.</li>
+<li>A FITS WCS is saved as XISF astrometric solution properties, and those properties load back as FITS WCS keywords.</li>
+<li>Written files include the <code>Metadata</code> element that the spec requires.</li>
+<li>Add <code>XisfFile::image_keywords</code> and <code>XisfWriter::sha1_checksums</code>.</li>
+</ul>
+</li>
+<li>Fix FITS tables: column scaling, <code>TNULL</code> nulls and variable-length arrays now read correctly. Read random-groups HDUs with <code>RandomGroupsHdu::read_groups</code>. <code>Image::open_png</code> reads palette images and 1-, 2- and 4-bit images, drops the alpha channel, and limits memory use to a bound set by the file length.</li>
+</ul>
+<h3 id="celestial-ephemeris"><a class="header" href="#celestial-ephemeris">celestial-ephemeris</a></h3>
+<ul>
+<li><strong>Breaking:</strong> <code>ElpMpp02Moon::geocentric_position</code> and <code>geocentric_state</code> return <code>Vector3</code> and <code>(Vector3, Vector3)</code> in ICRS, in AU and AU/day. They used to return <code>[f64; 3]</code> and <code>[f64; 6]</code> in km and km/day in the mean ecliptic of J2000. <code>geocentric_position_icrs</code> and <code>geocentric_state_icrs</code> are removed. Multiply by <code>celestial_core::constants::AU_KM</code> for kilometres.</li>
+<li><strong>Breaking:</strong> The geocentric methods on the planets and <code>Vsop2013Sun</code> take the Earth’s heliocentric place as a parameter: <code>geocentric_position(&amp;tdb, &amp;earth_position)</code> and <code>geocentric_state(&amp;tdb, &amp;earth_state)</code>. Compute <code>Vsop2013Earth::new().heliocentric_state(&amp;tdb)?</code> once per epoch and pass it to each call.</li>
+<li><strong>Breaking:</strong> The crate root no longer re-exports <code>Vsop2013Earth</code> and <code>Vsop2013Sun</code>, and <code>jpl</code> no longer re-exports <code>SpkFile</code> and <code>SpkSegment</code>. Import from <code>earth</code>, <code>sun</code> and <code>jpl::spk</code>.</li>
+<li><strong>Breaking:</strong> <code>SpkFile::compute_position</code> and <code>compute_state</code> take <code>&amp;TDB</code> in place of a Julian date <code>f64</code> and return <code>Vector3</code> and <code>(Vector3, Vector3)</code> in km and km/s. <code>SpkSegment</code> fields are private. Read them with <code>body()</code>, <code>center()</code>, <code>frame()</code>, <code>data_type()</code>, <code>start()</code> and <code>end()</code>, where the last two return <code>TDB</code>. <code>SpkSegment::from_summary</code>, <code>contains_epoch</code>, <code>start_jd</code>, <code>end_jd</code> and <code>SpkFile::find_segment</code> are removed.</li>
+<li><strong>Breaking:</strong> <code>SpkError</code> is <code>#[non_exhaustive]</code> and no longer implements <code>Clone</code> or <code>PartialEq</code>. <code>Io</code> wraps <code>std::io::Error</code>. The <code>SegmentNotFound</code> field <code>epoch</code> is renamed <code>jd</code>. The new variants are <code>InvalidEpoch</code>, <code>UnsupportedType</code> and <code>UnsupportedFrame</code>. <code>SpkError</code> converts into <code>AstroError</code>.</li>
+<li>SPK lookups chain through the solar system barycenter, so pairs a kernel doesn’t store directly, such as <code>MOON</code> relative to <code>EARTH</code>, return a result. <code>SpkFile::open</code> reads the whole kernel into memory and validates every segment. Only type 2 segments in the J2000 frame can be evaluated, and other segments return an error. Add <code>bodies::MERCURY</code> and <code>bodies::VENUS</code>.</li>
+<li>Every theory returns an error for an epoch outside its published range, and for NaN or infinite epochs. VSOP2013 covers -4000 to +8000, its Pluto covers 0 to +4000, and ELP/MPP02 and <code>Vsop2013Earth</code> cover -3000 to +3000.</li>
+<li>Planet, Earth and Sun velocities come from the analytic series rates. They used to come from central differences over ±1 s.</li>
+<li>Regenerate the built-in series with more terms. VSOP2013 keeps 83,780 terms, up from 24,685, and ELP/MPP02 keeps 10,754 terms. Against DE432s over 1950 to 2050, geocentric directions are within 7 to 30 mas for Mercury through Saturn, 2.3 mas for the Sun and 38 mas for the Moon. Neptune is within 0.2“, Uranus 0.8“ and Pluto 3“.</li>
+<li><code>ElpMpp02Moon::with_de405_fit()</code> rotates to ICRS with the DE405 fit’s own frame constants. It used to use the lunar laser ranging fit’s obliquity.</li>
+<li>Drop the <code>celestial-coords</code>, <code>memmap2</code> and <code>chrono</code> dependencies, and add <code>thiserror</code> and <code>wide</code>. The <code>serde</code> feature only enables <code>serde</code> in celestial-core and celestial-time.</li>
+<li>In <code>vsop2013-gen</code> and <code>elpmpp02-gen</code> (feature <code>cli</code>), <code>--threshold</code> defaults to each shipped table’s cut. <code>vsop2013-gen</code> used to require it. <code>elpmpp02-gen</code> used to default to 1e-5 while the shipped table used 1e-3. Generated tables record the command that produced them.</li>
+</ul>
+<h3 id="celestial-solver"><a class="header" href="#celestial-solver">celestial-solver</a></h3>
+<ul>
+<li>First release. <code>celestial-solver</code> plate-solves an astronomical image. It takes a <code>celestial_images</code> <code>Image</code> and a <code>celestial_catalog</code> <code>Catalog</code>, and returns the image’s WCS. The WCS is a TAN projection, with SIP distortion when the fit selects it. A solve needs a position hint and a plate scale, because the solver does not search the whole sky.</li>
+<li><code>celestial_solver::solve::solve(&amp;image, &amp;catalog).run()</code> returns a <code>SolveResult</code> or a <code>SolveError</code>. The solver reads three things from the FITS or XISF header:
+<ul>
+<li>the position hint, from the header WCS, <code>CRVAL1/2</code>, <code>RA</code>/<code>DEC</code> or <code>OBJCTRA</code>/<code>OBJCTDEC</code></li>
+<li>the epoch, from <code>MJD-OBS</code> or <code>DATE-OBS</code></li>
+<li>the plate scale, from <code>FOCALLEN</code> and <code>XPIXSZ</code></li>
+</ul>
+</li>
+<li>Override header values with the builder setters <code>hint</code>, <code>epoch</code>, <code>focal_length_mm</code>, <code>pixel_size_um</code> and <code>plate_scale_arcsec</code>. For PNG, TIFF or other images without a header, <code>with_metadata</code> supplies all of these values.</li>
+<li><code>SolveResult</code> holds the linear WCS (<code>wcs</code>), the SIP model (<code>sip</code>), the combined <code>fits_wcs</code>, the matched <code>pairs</code>, the detected <code>stars</code> and <code>log_odds</code>. <code>pixel_to_sky</code> and <code>sky_to_pixel</code> apply the SIP distortion.</li>
+<li>To store the solution, <code>to_fits_keywords</code> returns the solution as FITS keywords. <code>write_into</code> adds them to an <code>Image</code>, and <code>save_with</code> writes a new FITS or XISF file. <code>to_xisf_properties</code> builds XISF spline properties.</li>
+<li>The solver rejects any match whose log-odds score (Lang et al. 2010) is below ln(10^9). The same inputs give the same solution on every run and with any thread count.</li>
+<li>The solver accepts every pixel type that <code>Image</code> reads, from <code>u8</code> to <code>f64</code>, and treats NaN pixels as blank. Catalog stars are moved by proper motion to the image epoch. <code>SolveParams</code> tunes detection, matching, refinement and the highest SIP order, which defaults to 4.</li>
+<li><code>detect::find_bright_stars</code> runs star detection on its own. <code>annotate::Annotation</code> draws detections and a solve overlay onto an image.</li>
+<li>The <code>image-solver</code> binary, built with the <code>cli</code> feature, solves one image and prints a report. With <code>--output</code> it also writes the solved FITS or XISF file.</li>
+</ul>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+                            <a rel="prev" href="pointing/shell.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                            </a>
+
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+                    <a rel="prev" href="pointing/shell.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                    </a>
+
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="elasticlunr-ef4e11c1.min.js"></script>
+        <script src="mark-09e88c2c.min.js"></script>
+        <script src="searcher-c2a407aa.js"></script>
+
+        <script src="clipboard-1626706a.min.js"></script>
+        <script src="highlight-abc7f01d.js"></script>
+        <script src="book-a0b12cfe.js"></script>
+
+        <!-- Custom JS scripts -->
+        <script src="version-menu-5050f540.js"></script>
+
+
+
+    </div>
+    </body>
+</html>

@@ -1,0 +1,763 @@
+<!DOCTYPE HTML>
+<html lang="en" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>The Command Shell - Celestial</title>
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="../favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="../favicon-8114d1fc.png">
+        <link rel="stylesheet" href="../css/variables-8adf115d.css">
+        <link rel="stylesheet" href="../css/general-2459343d.css">
+        <link rel="stylesheet" href="../css/chrome-ae938929.css">
+        <link rel="stylesheet" href="../css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="../fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="../highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="../tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+        <link rel="stylesheet" href="../version-menu-9fbd947c.css">
+
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "../";
+            const default_light_theme = "light";
+            const default_dark_theme = "navy";
+            window.path_to_searchindex_js = "../searchindex-d431efd1.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="../toc-60aac280.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="../toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">Celestial</h1>
+
+                    <div class="right-buttons">
+                        <a href="../print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="the-command-shell"><a class="header" href="#the-command-shell">The Command Shell</a></h1>
+<p>You’ve pointed the mount at a few dozen stars and saved the run as an INDAT
+file. Now you want to know which pointing terms the data supports, how well
+they fit, and which stars don’t belong. <code>pointing</code> is a command shell for that
+job. It reads the observations, fits the terms you ask for, lets you look at
+the residuals, and writes the model as an OUTMOD file.</p>
+<p>Pointing models here are for equatorial mounts. Alt-azimuth mounts aren’t
+supported yet, and INDAT files marked <code>:ALTAZ</code> or <code>:GIMBAL</code> are rejected.</p>
+<p>Build the shell with the <code>cli</code> feature:</p>
+<pre><code class="language-sh">cargo install --path celestial-pointing --features cli
+</code></pre>
+<h2 id="starting-the-shell"><a class="header" href="#starting-the-shell">Starting the Shell</a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Command</th><th>Reads commands from</th></tr>
+</thead>
+<tbody>
+<tr><td><code>pointing</code></td><td>the terminal, in the full-screen UI</td></tr>
+<tr><td><code>pointing --plain</code></td><td>the terminal, one line at a time after a <code>*</code> prompt</td></tr>
+<tr><td><code>pointing run.txt</code></td><td>the file <code>run.txt</code></td></tr>
+<tr><td><code>pointing &lt; run.txt</code></td><td>standard input</td></tr>
+</tbody>
+</table>
+</div>
+<p><code>pointing</code> opens the full-screen UI (see <a href="#the-full-screen-ui">The Full-Screen UI</a>)
+when both standard input and standard output are terminals. Otherwise, and
+with <code>--plain</code>, it runs in line mode, which prints exactly what a script
+prints.</p>
+<p>In a script, the shell prints each line after a <code>*</code> before it runs it. A
+failing line prints <code>Error: ...</code> and the script goes on to the next line, so
+one typo doesn’t throw away the rest of the run. The exit status is 1 when any
+line failed.</p>
+<pre><code class="language-text">*foo
+Error: unknown command: foo
+</code></pre>
+<h2 id="line-editing-and-completion"><a class="header" href="#line-editing-and-completion">Line Editing and Completion</a></h2>
+<p>In line mode at a terminal, the shell edits lines with the usual readline keys: the
+arrow keys, Ctrl-A and Ctrl-E, Ctrl-R to search the history. History is
+saved in <code>~/.celestial_pointing_history</code>, read from the <code>HOME</code> environment
+variable. Without <code>HOME</code>, the shell says so once and keeps no history.
+Ctrl-C drops the line being typed, and Ctrl-D leaves the shell.</p>
+<p>Tab completes the word before the cursor. A second Tab lists the choices
+when there is more than one.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>After</th><th>Tab completes</th></tr>
+</thead>
+<tbody>
+<tr><td>the prompt</td><td>command names, in any case</td></tr>
+<tr><td><code>.</code></td><td>procedure names</td></tr>
+<tr><td><code>USE</code>, <code>LOSE</code>, <code>FIX</code>, <code>UNFIX</code></td><td>term names, and the terms in the model</td></tr>
+<tr><td><code>CALL</code></td><td>procedure names</td></tr>
+<tr><td><code>INDAT</code>, <code>INMOD</code>, <code>OUTMOD</code>, <code>FLIST</code>, <code>INPRO</code>, <code>GC P</code>, <code>GC B</code></td><td>file and directory names</td></tr>
+</tbody>
+</table>
+</div>
+<p>Harmonic terms complete one factor at a time. <code>HD</code> and Tab lists <code>HDSH</code>,
+<code>HDCH</code>, <code>HDSD</code> and the other sine and cosine factors, and <code>HDSH</code> and Tab
+lists the second factors. Type the multiple, such as <code>2</code> or <code>%</code>, by hand.</p>
+<p>A path that starts with <code>"</code> stays quoted, so file names with spaces work:</p>
+<pre><code class="language-text">*INDAT "runs/april n&lt;Tab&gt;
+*INDAT "runs/april night.dat"
+</code></pre>
+<p>Scripts and piped input are read as plain text, with no editing.</p>
+<h2 id="the-full-screen-ui"><a class="header" href="#the-full-screen-ui">The Full-Screen UI</a></h2>
+<p>The full-screen UI runs every line exactly as line mode does. The session
+pane on the left shows the same text a script prints, with each line after
+a <code>*</code>, and the input line is under it. The sidebar on the right shows plots
+and tables of the current fit. The status bar at the bottom shows the INDAT
+caption, the observation, mask and term counts, and the Sky RMS and PSD of
+the last fit.</p>
+<pre><code class="language-text">┌ Session ─────────────────────────────────┐┌──────────────────────────────────┐
+│*USE IH ID CH ME MA                       ││ GSCAT   G D H   GDIST   Model   O│
+│*FIT                                      ││dD north-south (arcsec)           │
+│                                          ││+2 ┤      ⢀⡠⠴⠒⠊⠉⠉⠍⠉⠑⠒⠦⢄⡀          │
+│       coeff       change     value    sig││   │   ⢀⡠⠚⠁      ⠅•    ⠈⠓⢄⡀       │
+│                                          ││   │  ⣠⠊         ⠅    •   ⠑⣄      │
+│  1     IH       +299.786   +299.79    0.7││   │ ⡰⠁      ⣠⠴⠒⠒⠗⠒⠦⣄      ⠈⢆     │
+│  2     ID       -200.299   -200.30    0.7││   │⢰⠃     ⣠⠋  ⢀•⣅⡀  ⠙⣄     ⠘⡆    │
+│  3     CH       +100.232   +100.23    0.5││   │⡎     •⠃ ⢀⡔⠉•⠅⠉⢢⡀ ⠘⡆     ⢱    │
+│  4     ME        -79.899    -79.90    0.6││ 0 ┤⡇⠄⠄⠄⠄⠄⢼⠄⠄⢼⠄⠄⠄⡥⠠⠠⡧⠠⠠⡧⠠⠠⠠⠠⠠⢸    │
+│  5     MA         +1.423     +1.42    0.9││   │⢇     ⠸⡄ ⠈⠣⣀ ⡂⣀⠜⠁ ⢠⠇     ⡸    │
+│                                          ││   │⠸⡄     ⠙⣄  ⠈⠉⡋⠁  ⣠⠋     ⢠⠇    │
+│Sky RMS =   1.28                          ││   │ ⠱⡀      ⠙⠲⠤⠤⡦⠤⠖⠋      ⢀⠎     │
+│Popn SD =   2.39                          ││   │  ⠙⢄     •   ⡂        ⡠⠋      │
+│                                          ││   │   ⠈⠑⢤⡀   •  ⡂     ⢀⡤⠊⠁       │
+│Observation #1 is a very weak outlier cand││-2 ┤      ⠈⠑⠲⠤⢄⣀⣀⣂⣀⡠⠤⠖⠊⠁          │
+│                                          ││   └┬────────────┬───────────┬    │
+│Sky RMS 1.28                              ││   -2            0          +2    │
+│                                          ││    dX east-west (arcsec)         │
+├──────────────────────────────────────────┤│circles at 0.5, 1, 2 arcsec       │
+│*                                         ││7 observations, radial RMS 1.28 ar│
+│F1 help · Tab completes · F6 sidebar      ││Arrows or a click select a point. │
+└──────────────────────────────────────────┘└──────────────────────────────────┘
+ probe: M… · 7 obs · 0 masked · 5 terms, 0 fixed · Sky 1.28 · PSD 2.39 · F1 help
+</code></pre>
+<p>The status bar uses the INDAT file name when the caption is blank, and
+leaves out the PSD when the last fit has none.</p>
+<p>The input line edits and completes as line mode does and shares its history
+file. Tab opens a list of the choices, with each command’s description; Tab
+or the arrow keys move through it and Enter takes one. The line under the
+input shows the arguments of the command being typed.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Key</th><th>Does</th></tr>
+</thead>
+<tbody>
+<tr><td>F1, or <code>?</code> on an empty line</td><td>show the keys and every command’s description</td></tr>
+<tr><td>PgUp, PgDn, mouse wheel</td><td>scroll the session pane</td></tr>
+<tr><td>Ctrl-C</td><td>clear the line</td></tr>
+<tr><td>Ctrl-D on an empty line</td><td>leave, as <code>END</code> does</td></tr>
+<tr><td>F6</td><td>move the focus between the input line and the sidebar</td></tr>
+<tr><td><code>[</code> and <code>]</code></td><td>narrow or widen the sidebar, on an empty line or in the sidebar</td></tr>
+<tr><td>F7</td><td>zoom the sidebar to the full width and back</td></tr>
+<tr><td>F9</td><td>turn mouse capture off, so the terminal selects text, and on again</td></tr>
+</tbody>
+</table>
+</div>
+<p>Drag the divider between the panes with the mouse to resize the sidebar.
+While mouse capture is on, most terminals still select text with
+Shift-drag. Set <code>NO_COLOR</code> to draw without colors.</p>
+<h3 id="sidebar-tabs"><a class="header" href="#sidebar-tabs">Sidebar Tabs</a></h3>
+<p>The sidebar has five tabs. Each is recomputed after every command line, so
+it follows <code>FIT</code>, <code>MASK</code>, <code>USE</code> and <code>INDAT</code>. A tab that needs a fit says so
+until there is one.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Tab</th><th>Shows</th></tr>
+</thead>
+<tbody>
+<tr><td>GSCAT</td><td>the scatter diagram of <code>GSCAT</code>, square, with its circles</td></tr>
+<tr><td>G</td><td>the residual plot of the last <code>G</code> line, <code>G D H</code> until there is one</td></tr>
+<tr><td>GDIST</td><td>the histograms of <code>GDIST</code></td></tr>
+<tr><td>Model</td><td>each term’s value and sigma, and a bar one cell per sigma of strength; terms below 2 sigma are dimmed, fixed terms are marked</td></tr>
+<tr><td>Obs</td><td>the rows of <code>SLIST</code>, masked rows dimmed and marked <code>M</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>Typing <code>G</code>, <code>GSCAT</code> or <code>GDIST</code> switches to its tab with the line’s
+arguments and still prints the plot in the session pane, so <code>GC P</code> and
+<code>GC B</code> write it as before.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Key, in the sidebar</th><th>Does</th></tr>
+</thead>
+<tbody>
+<tr><td>Tab, Shift-Tab, <code>1</code> to <code>5</code></td><td>switch tabs; a click on a title does the same</td></tr>
+<tr><td>arrow keys on G and GSCAT</td><td>select the nearest point in the arrow’s direction; a click selects the point nearest to it</td></tr>
+<tr><td>Up, Down, Home, End</td><td>move the selection in Obs and Model</td></tr>
+<tr><td>PgUp, PgDn</td><td>move the selection in Obs by a page</td></tr>
+<tr><td><code>s</code>, <code>r</code></td><td>sort Obs by the next column, reverse the order; a click on a heading sorts by it</td></tr>
+<tr><td><code>m</code>, <code>u</code> on G, GSCAT and Obs</td><td>run <code>MASK n</code> or <code>UNMASK n</code> for the selected observation, then <code>FIT</code></td></tr>
+<tr><td>Enter on Obs</td><td>mask or unmask the selected row, then <code>FIT</code></td></tr>
+<tr><td><code>f</code>, <code>u</code>, <code>d</code> or Delete on Model</td><td>run <code>FIX</code>, <code>UNFIX</code> or <code>LOSE</code> for the selected term, then <code>FIT</code></td></tr>
+<tr><td>Esc</td><td>return to the input line</td></tr>
+</tbody>
+</table>
+</div>
+<p>The plots and the Obs tab share one selected observation. The line under
+a plot gives its hour angle, declination and residuals.</p>
+<p>Every key that changes the session runs command lines, which show in the
+session pane and go into the history as if typed:</p>
+<pre><code class="language-text">*MASK 3
+*FIT
+...
+Sky RMS 1.28 -&gt; 1.37
+</code></pre>
+<p>After each <code>FIT</code> the session pane gives the Sky RMS of the fit before and
+of this one.</p>
+<h3 id="long-searches"><a class="header" href="#long-searches">Long Searches</a></h3>
+<p>An automodel search can take several seconds, and you don’t want the screen
+to freeze while it runs. Lines run in the background, so the screen keeps
+drawing. While <code>FAUTO</code> searches, the session pane shows its log as it is
+written, a spinner and the seconds taken. Here it runs on <code>paramount.dat</code>:</p>
+<pre><code class="language-text">*FAUTO 8
+start IH ID CH NP ME MA psd 85.173
+fix at zero NP (0.8 sigma); psd 85.112
+add DAF +397.72+-29.41; psd 85.112 -&gt; 62.963
+⠙ FAUTO 8 · 2 s · Esc cancels
+</code></pre>
+<p>Esc or Ctrl-C cancels. <code>FAUTO</code> stops between steps with the error
+<code>the search was cancelled</code>, and leaves the model, the mask and the last fit
+as they were. Lines not yet run are skipped. You can keep typing while a line
+runs, and Enter waits until it ends. Line mode prints the log with the
+result.</p>
+<h2 id="a-session"><a class="header" href="#a-session">A Session</a></h2>
+<p>This session fits the six basic equatorial terms to <code>warp-astron.dat</code>, 98
+observations from one night, then asks MVET whether every term earns its
+place. The data files are in <code>celestial-pointing/tests/data</code>.</p>
+<pre><code class="language-text">*INDAT warp-astron.dat
+...
+*USE IH ID NP CH ME MA
+*FIT
+
+       coeff       change     value    sigma
+
+  1     IH      +8512.559  +8512.56   14.883
+  2     ID      +7206.960  +7206.96   18.313
+  3     NP        -22.682    -22.68   30.817
+  4     CH      -1234.764  -1234.76   16.706
+  5     ME       -133.523   -133.52   14.296
+  6     MA        +64.384    +64.38   25.283
+
+Sky RMS = 109.11
+Popn SD = 112.61
+
+Observation #61 is a weak outlier candidate.
+
+*MVET 1
+
+Model terms, strongest first:
+
+  IH
+  ID
+  CH
+  ME
+  MA
+| NP
+
+Model term NP is the weakest, and has been removed.
+
+  IH
+  ID
+  CH
+  ME
+  MA
+
+No weak terms detected.
+</code></pre>
+<p>INDAT prints the file it reads, and clears the mask and the last fit. FIT
+prints each term’s change in this fit, its value and its sigma, all in
+arcseconds. A fixed term has no sigma. The population SD is printed only when
+there are more observations than floating terms.</p>
+<p>The outlier line names the observation least like the others. The grade comes
+from the probability of a residual that large if the observation were typical:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Probability</th><th>Grade</th></tr>
+</thead>
+<tbody>
+<tr><td>0.05 or more</td><td>very weak</td></tr>
+<tr><td>0.01 to 0.05</td><td>weak</td></tr>
+<tr><td>0.001 to 0.01</td><td>possible</td></tr>
+<tr><td>below 0.001</td><td>strong</td></tr>
+</tbody>
+</table>
+</div>
+<p>MVET ranks the floating terms and marks weak ones with <code>|</code>. <code>MVET n</code> removes
+the weakest term, refits and ranks again, up to <code>n</code> times. With no <code>n</code>, it
+fits and ranks without removing anything. Here MVET removes NP and finds no
+weak terms among the five left.</p>
+<h2 id="procedures"><a class="header" href="#procedures">Procedures</a></h2>
+<p>Procedures save typing when you run the same steps on night after night of
+data. A library file holds procedures between <code>PROC &lt;name&gt;</code> and <code>RETURN</code>.
+Lines outside a procedure are ignored. <code>!</code> starts a comment, and a line that ends
+with <code>\</code> continues on the next line.</p>
+<pre><code class="language-text">! ramp.pro
+PROC STEP
+INDAT $1
+USE IH ID
+FIT
+RETURN
+</code></pre>
+<pre><code class="language-text">*INPRO ramp.pro
+Reading procedures from file ramp.pro ...
+The library now contains 5 lines.
+*CALL STEP april.dat
+</code></pre>
+<p><code>.STEP april.dat</code> is short for <code>CALL STEP april.dat</code>. <code>$1</code>, <code>$2</code> and so on
+are replaced by the arguments. A procedure stops at its first error.
+Procedure names match in any case. Reading a library replaces any procedure
+of the same name, and INPRO with no path empties the library.</p>
+<p>Echo is off at the start. <code>ECHO</code> or <code>ECHO ON</code> makes the shell print each
+command a procedure runs after a <code>&gt;</code>, and <code>ECHO OFF</code> stops it.</p>
+<h2 id="commands"><a class="header" href="#commands">Commands</a></h2>
+<p><code>HELP</code> lists every command with its arguments. Command names match in any
+case. The model and fitting commands are:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Command</th><th>Does</th></tr>
+</thead>
+<tbody>
+<tr><td><code>INDAT &lt;path&gt;</code></td><td>read observations, clearing the mask and the last fit</td></tr>
+<tr><td><code>APPEND [ON|OFF]</code></td><td>add the next INDAT file’s observations to those already read</td></tr>
+<tr><td><code>USE [&lt;term&gt;...]</code></td><td>add terms at zero and set them floating, keeping the values of terms already present; with no terms, float every term</td></tr>
+<tr><td><code>LOSE [&lt;term&gt;...]</code></td><td>remove terms; with no terms, remove them all</td></tr>
+<tr><td><code>FIX</code> / <code>UNFIX &lt;term&gt;...</code></td><td>hold terms at their values, or let them float</td></tr>
+<tr><td><code>MASK &lt;n&gt;...</code></td><td>leave observations out of the fit, numbered among those kept on reading</td></tr>
+<tr><td><code>UNMASK [&lt;n&gt;...]</code></td><td>return observations to the fit; with no numbers, all of them</td></tr>
+<tr><td><code>REFRACT &lt;A&gt; &lt;B&gt;</code></td><td>set the refraction constants in arcseconds</td></tr>
+<tr><td><code>REFMODEL [CIDDOR|HS|CLOSED]</code></td><td>choose how refraction is computed from the INDAT weather when REFRACT has not set it (default <code>CIDDOR</code>); with no argument, report the model and the constants in use</td></tr>
+<tr><td><code>FIT</code></td><td>fit the floating terms</td></tr>
+<tr><td><code>MVET [&lt;n&gt;]</code></td><td>rank the terms and remove up to <code>n</code> weak ones</td></tr>
+<tr><td><code>SLIST [&lt;r&gt;] [P]</code></td><td>residuals of each observation, leaving out those below <code>r</code> arcseconds</td></tr>
+<tr><td><code>LOO</code></td><td>leave-one-out residuals and the jackknife PSD</td></tr>
+<tr><td><code>FAUTO [&lt;max harmonic&gt; [&lt;significance&gt;]] [CROSS]</code></td><td>build an automodel; see below</td></tr>
+<tr><td><code>G &lt;ydata&gt; &lt;xdata&gt; [&lt;scale&gt;]</code></td><td>plot one residual component against one coordinate</td></tr>
+<tr><td><code>GSCAT [E|A] [&lt;radius&gt;]</code></td><td>plot the residuals as a scatter diagram</td></tr>
+<tr><td><code>GDIST</code></td><td>plot histograms of the residuals</td></tr>
+<tr><td><code>GC [C|P|B] [&lt;path&gt;]</code></td><td>forget the last graph, or write it as an SVG file</td></tr>
+<tr><td><code>INMOD</code> / <code>OUTMOD &lt;path&gt;</code></td><td>read or write the model</td></tr>
+<tr><td><code>FLIST &lt;path&gt;</code></td><td>write the residuals of the unmasked observations to a file</td></tr>
+<tr><td><code>END</code>, <code>QUIT</code>, <code>QU</code>, <code>Q</code></td><td>leave</td></tr>
+</tbody>
+</table>
+</div>
+<p>The shell’s own commands are <code>INPRO</code>, <code>CALL</code>, <code>ECHO</code> (see
+<a href="#procedures">Procedures</a>), <code>GC</code> (see <a href="#writing-a-graph-as-svg">Writing a graph as SVG</a>)
+and <code>HELP</code>.</p>
+<p><code>FAUTO</code> searches for the terms the unmasked observations support. It starts
+from a basic model whose size grows with the number of observations. Then it
+offers harmonics up to <code>&lt;max harmonic&gt;</code> (default 8), and adds terms of at
+least <code>&lt;significance&gt;</code> sigma (default 2). <code>CROSS</code> also offers single cross
+harmonics such as <code>HDCH3CD8</code>. FAUTO replaces the model, and adds the outliers
+it masks to the mask. Its log names each step:</p>
+<pre><code class="language-text">*INDAT warp-astron.dat
+...
+*FAUTO
+start IH ID CH NP ME MA psd 112.609
+fix at zero NP (0.7 sigma); psd 112.311
+add HDSD -172.64+-20.53, HDCD -110.74+-18.31; psd 112.311 -&gt; 76.659
+add DAF +254.46+-37.15; psd 76.659 -&gt; 63.400
+...
+fix at zero ME (0.0 sigma); psd 53.075
+mask obs 98; psd 49.031
+Masked observations: 98
+</code></pre>
+<p>The fitted model follows, in the same layout as FIT prints.</p>
+<h2 id="listing-the-residuals"><a class="header" href="#listing-the-residuals">Listing the Residuals</a></h2>
+<p><code>SLIST</code> prints the residuals of every observation at the current
+coefficients, with the RMS of dX, dD and dR over the unmasked observations.
+Here it lists <code>cgx-l-data.dat</code> against the model in <code>outmods/cgxl-outmod.dat</code>:</p>
+<pre><code class="language-text">*INDAT cgx-l-data.dat
+...
+*REFMODEL HS
+*INMOD outmods/cgxl-outmod.dat
+*MASK 14
+*SLIST
+
+   #   HA          Dec            Az     ZD       dX       dD       dS       dZ       dR
+
+   1b  -05 19 56.7 +72 29 13   22.71  50.14    90.19   -47.50   -54.43   -86.23   101.97
+  ...
+  14 M +01 12 37.7 +54 39 51  327.96  19.86   114.38  -429.37   387.60  -218.38   444.39
+  ...
+
+RMS of 147 unmasked observations              160.22   172.16                     235.17
+</code></pre>
+<p>Each row has the star’s hour angle and declination, its azimuth (north
+through east) and zenith distance in degrees, then the residuals in
+arcseconds. <code>b</code> marks a mount reading beyond the pole and <code>M</code> a masked
+observation. <code>SLIST 300</code> leaves out the observations whose radial error dR is
+below 300 arcseconds. Masked observations count as zero, so they appear only
+without a threshold. A <code>P</code> (paged output) before or after the threshold is
+accepted and ignored.</p>
+<p><code>FLIST &lt;path&gt;</code> writes the same residuals to a file at higher resolution, one
+record per unmasked observation and a closing <code>END</code>. The first record of the
+session above is:</p>
+<pre><code class="language-text">   1b -05 19 56.6945 +72 29 13.382   22.709  50.141   90.192  -47.500  -54.428  -86.229  101.965
+</code></pre>
+<p>A residual whose text takes 9 characters or more, such as <code>-1798.640</code>, joins
+the field before it, with no space between them.</p>
+<h2 id="graphs"><a class="header" href="#graphs">Graphs</a></h2>
+<p>The graph commands plot the residuals of the last fit, so run <code>FIT</code> first.
+Masked observations are left out. The examples below fit five terms to the
+218 observations of <code>paramount.dat</code>:</p>
+<pre><code class="language-text">*INDAT paramount.dat
+*USE IH ID CH ME MA
+*FIT
+</code></pre>
+<p>Residuals are in arcseconds, in the sense telescope minus star, as <code>SLIST</code>
+prints them. The terminal plots use braille characters, so the terminal font
+needs them.</p>
+<h3 id="g-one-residual-component-against-one-coordinate"><a class="header" href="#g-one-residual-component-against-one-coordinate">G: one residual component against one coordinate</a></h3>
+<p><code>G &lt;ydata&gt; &lt;xdata&gt; [&lt;scale&gt;]</code> plots the residual component <code>ydata</code> against
+the coordinate <code>xdata</code>. The scale is the largest residual the vertical axis
+shows. By default it is the largest residual rounded up to 1, 2 or 5 times a
+power of ten. Points beyond the scale are left out and counted.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>ydata</th><th>Residual</th></tr>
+</thead>
+<tbody>
+<tr><td><code>H</code></td><td>in hour angle</td></tr>
+<tr><td><code>X</code></td><td>east-west: the hour-angle residual times cos(dec)</td></tr>
+<tr><td><code>D</code></td><td>in declination</td></tr>
+<tr><td><code>A</code></td><td>in azimuth, increasing from south through east, so that <code>S</code> is <code>A</code> times cos(elevation)</td></tr>
+<tr><td><code>S</code></td><td>left-right</td></tr>
+<tr><td><code>Z</code></td><td>in zenith distance</td></tr>
+<tr><td><code>E</code></td><td>in elevation, minus <code>Z</code></td></tr>
+<tr><td><code>R</code></td><td>total</td></tr>
+</tbody>
+</table>
+</div>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>xdata</th><th>Coordinate of the star</th></tr>
+</thead>
+<tbody>
+<tr><td><code>H</code></td><td>hour angle, -12 to +12 h</td></tr>
+<tr><td><code>D</code></td><td>declination</td></tr>
+<tr><td><code>A</code></td><td>azimuth, north through east</td></tr>
+<tr><td><code>Z</code></td><td>zenith distance</td></tr>
+<tr><td><code>E</code></td><td>elevation, 90 degrees minus <code>Z</code></td></tr>
+<tr><td><code>Q</code></td><td>parallactic angle</td></tr>
+<tr><td><code>N</code></td><td>observation number</td></tr>
+</tbody>
+</table>
+</div>
+<p>Pointing is equatorial-only, so <code>E</code> and <code>Z</code> describe the same direction.
+<code>P</code> and <code>V</code>, the residuals that correspond to HA/Dec and Az/El
+nonperpendicularity, are not supported.</p>
+<pre><code class="language-text">*G D H
+
+G D H
+dD declination (arcsec)
++200 ┤
+     │
+     │
+     │                              ⠠
+     │                       ⡀⠠⠄⠒⡐ ⠁  ⠐  ⠂ ⠂  ⠄
++100 ┤                      ⠰⢀ ⡂  ⠂⡀     ⠤
+     │                          ⠁⠐⡀⢠   ⢀⡀ ⢀⠱⠠⡈⡀  ⠂
+     │                     ⢠⠉⡀⠆⠠⠵⡨⠅⠜⡈  ⠈  ⠉⠈⠈⠂ ⡀ ⠁
+     │                    ⠠⡂   ⠄⠒⠐  ⠁
+     │                     ⠤⢀  ⠠⠁⠅⠄⠨ ⠘  ⠠⢀    ⠄⠠⠢⠂⠆⠂ ⢀
+   0 ┤⠁ ⠁ ⠁ ⠁ ⠁ ⠁ ⠁ ⠁ ⠁ ⠁ ⠅ ⠁ ⠁⠄⠡ ⠁⢀⠩⠂⡁ ⠁ ⠁⡠⠉⠰⠹⡉⠉⠁⠁⢀⠅ ⠁ ⠁ ⠁ ⠁ ⠁ ⠁ ⠁ ⠁ ⠁
+     │                 ⠐ ⢀⢀⠄⣀   ⡐⢰⠠⠂⠐⢀ ⢀      ⠂⠂⢂⠈⠑ ⢀
+     │                 ⠈⠄⠄ ⠠ ⠈  ⠐⠉⠔  ⢂   ⢀⠄  ⠠⠐⢉⡠ ⠠⠁
+     │                     ⠢⠐⣀⠐⠠⠁ ⠠         ⠐⠘⡀⢀
+     │                  ⠂⢀ ⢂  ⢄⠐⢀    ⠂       ⠊
+-100 ┤                      ⠐⠈⢠⠈    ⠠
+     │                         ⠈  ⠐
+     │
+     │
+     │
+-200 ┤
+     └┬───────────────┬───────────────┬───────────────┬───────────────┬
+     -12             -6               0               6              12
+                            hour angle (h)
+218 observations, scale 200 arcsec
+</code></pre>
+<h3 id="gscat-scatter-diagram"><a class="header" href="#gscat-scatter-diagram">GSCAT: scatter diagram</a></h3>
+<p><code>GSCAT [E|A] [&lt;radius&gt;]</code> plots each observation’s residual as a point,
+like shots on a target. <code>E</code>, the default, plots east-west against
+north-south. <code>A</code> plots left-right against up-down, where up-down is the
+elevation residual. The radius is 0.1 to 9999.9 arcsec. By default it is the
+largest residual rounded up to 1, 2 or 5 times a power of ten. The circles
+are at the 1, 2 and 5 steps between a tenth of the radius and the radius.</p>
+<pre><code class="language-text">*GSCAT
+
+GSCAT
+dD north-south (arcsec)
++200 ┤            ⢀⠠⠐⠐⠐⠈⠈⠈⠍⠈⠈⠐⠐⠐⠠⢀
+     │         ⠄⠂⠁⠁       ⠅       ⠁⠁⠂⠄
+     │      ⡀⠔⠈           ⠅          ⠈⠐⠄⡀
+     │    ⠠⠐            • ⠅             ⠐⠠
+     │   ⡐⠁           ••••⠅   •  •   •    ⠑⡀
+     │  ⡐         •  ⡀⠄⠂⠂•⠍••••••          ⠐⡀
+     │ ⠌          ⠠•••  • ⠅• •••⠁⢄••••      ⠈⠄
+     │⠠⠁         ⡠•••  •••••⡀•••• •••        ⠡
+     │⠌         ⢐   ••⠔⠁• ⠅ •⠑• •• ⠡         ⠈⠄
+     │⠅      •  ⡂• ••••  •⠅ •••⠄••• •         ⠅
+   0 ┤⠅⠁⠁⠁⠁⠁⠁⠁⠁⠁•••••⠅•••••••••⠅⠁•⠁⠁⠅⠁⠁⠁•⠁⠁⠁⠁⠁⠅
+     │⠅        •••••••••  •••⢀• •••⠠⠁•        ⠅
+     │⠨         ••• •••••••••⠁••• ⢀⠅••       ⠨
+     │ ⠅          ⠡• •••• ••••• •⠔ •         ⠅
+     │ ⠈⢂       •  ••⠂⠄⡀• ⠅•⢀⢀⠠•• • •      ⢀⠊
+     │   ⢂          •    ⠁⠍• •••          ⢀⠂
+     │    ⠡⢀         •    •             ⢀⠠⠁
+     │      ⠂⢄            ⠅           ⢀⠄⠂
+     │        ⠈⠄⡀         ⠅         ⡀⠌
+     │           ⠁⠑⠠⢀⢀⢀   ⠅  ⢀⢀⢀⠠⠐⠁⠁
+-200 ┤                 ⠈⠈⠈⠉⠈⠈
+     └┬───────────────────┬───────────────────┬
+    -200                  0                 +200
+             dX east-west (arcsec)
+circles at 50, 100, 200 arcsec
+218 observations, radial RMS 84.13 arcsec
+</code></pre>
+<h3 id="gdist-histograms"><a class="header" href="#gdist-histograms">GDIST: histograms</a></h3>
+<p><code>GDIST</code> draws one histogram for each of the east-west (X), north-south (D),
+left-right (S), up-down (Z) and total (R) residuals, with the mean <code>m</code> and
+the standard deviation <code>sd</code>. The number of bins is ceil(log2 n) + 1 for n
+observations, at most 12. All five histograms share one range, the largest
+residual rounded up to 1, 2 or 5 times a power of ten, and one count scale.</p>
+<pre><code class="language-text">*GDIST
+
+GDIST
+    X             D             S             Z             R
+   ⣤             ⣀             ⣶ ⣀           ⣿             ⣀
+   ⣿⣤⣶           ⣿⣤⣶           ⣿⣿⣿           ⣿            ⣤⣿
+   ⣿⣿⣿           ⣿⣿⣿           ⣿⣿⣿          ⣶⣿            ⣿⣿⣿
+   ⣿⣿⣿           ⣿⣿⣿           ⣿⣿⣿          ⣿⣿⣿⣿          ⣿⣿⣿
+  ⣀⣿⣿⣿           ⣿⣿⣿           ⣿⣿⣿          ⣿⣿⣿⣿          ⣿⣿⣿⣤
+  ⣿⣿⣿⣿⣤         ⣤⣿⣿⣿⣀         ⣀⣿⣿⣿          ⣿⣿⣿⣿⣶        ⣀⣿⣿⣿⣿
+  ⣿⣿⣿⣿⣿         ⣿⣿⣿⣿⣿         ⣿⣿⣿⣿⣿         ⣿⣿⣿⣿⣿        ⣿⣿⣿⣿⣿
+  ⣿⣿⣿⣿⣿         ⣿⣿⣿⣿⣿         ⣿⣿⣿⣿⣿         ⣿⣿⣿⣿⣿        ⣿⣿⣿⣿⣿
+  ⣿⣿⣿⣿⣿         ⣿⣿⣿⣿⣿⣶        ⣿⣿⣿⣿⣿         ⣿⣿⣿⣿⣿       ⣀⣿⣿⣿⣿⣿
+ ⣀⣿⣿⣿⣿⣿⣶       ⣤⣿⣿⣿⣿⣿⣿       ⣿⣿⣿⣿⣿⣿⣀       ⣶⣿⣿⣿⣿⣿⣀      ⣿⣿⣿⣿⣿⣿⣤⣀
+────┴────     ────┴────     ────┴────     ────┴────     ┴────────
+-200 +200     -200 +200     -200 +200     -200 +200     0    +200
+m +0.83       m +5.34       m -3.78       m -13.05      m +78.32
+sd 58.62      sd 60.10      sd 56.86      sd 60.50      sd 30.72
+X east-west, D north-south, S left-right, Z up-down, R total, in arcsec
+218 observations, 9 bins, tallest bin 58
+</code></pre>
+<h3 id="writing-a-graph-as-svg"><a class="header" href="#writing-a-graph-as-svg">Writing a graph as SVG</a></h3>
+<p><code>GC P [&lt;path&gt;]</code> writes the last graph drawn as an SVG file with colored pens,
+and <code>GC B [&lt;path&gt;]</code> with black pens only. The path defaults to <code>pointing.svg</code>
+in the current directory. In the SVG file, open markers are observations
+whose mount reading is beyond the pole, and each marker shows its
+observation number as a tooltip. <code>GC</code> or <code>GC C</code> forgets the last graph.</p>
+<pre><code class="language-text">*GSCAT A
+...
+*GC P scatter.svg
+Graph written to scatter.svg
+</code></pre>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+                            <a rel="prev" href="../pointing/pointing-run.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                            </a>
+
+                            <a rel="next prefetch" href="../changelog.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                            </a>
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+                    <a rel="prev" href="../pointing/pointing-run.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                    </a>
+
+                    <a rel="next prefetch" href="../changelog.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                    </a>
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="../elasticlunr-ef4e11c1.min.js"></script>
+        <script src="../mark-09e88c2c.min.js"></script>
+        <script src="../searcher-c2a407aa.js"></script>
+
+        <script src="../clipboard-1626706a.min.js"></script>
+        <script src="../highlight-abc7f01d.js"></script>
+        <script src="../book-a0b12cfe.js"></script>
+
+        <!-- Custom JS scripts -->
+        <script src="../version-menu-5050f540.js"></script>
+
+
+
+    </div>
+    </body>
+</html>

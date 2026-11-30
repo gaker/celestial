@@ -1,0 +1,527 @@
+<!DOCTYPE HTML>
+<html lang="en" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>From Catalog to Horizon - Celestial</title>
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="../favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="../favicon-8114d1fc.png">
+        <link rel="stylesheet" href="../css/variables-8adf115d.css">
+        <link rel="stylesheet" href="../css/general-2459343d.css">
+        <link rel="stylesheet" href="../css/chrome-ae938929.css">
+        <link rel="stylesheet" href="../css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="../fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="../highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="../tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+        <link rel="stylesheet" href="../version-menu-9fbd947c.css">
+
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "../";
+            const default_light_theme = "light";
+            const default_dark_theme = "navy";
+            window.path_to_searchindex_js = "../searchindex-d431efd1.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="../toc-60aac280.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="../toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">Celestial</h1>
+
+                    <div class="right-buttons">
+                        <a href="../print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="from-catalog-to-horizon"><a class="header" href="#from-catalog-to-horizon">From catalog to horizon</a></h1>
+<p>A star catalog gives you a direction in the ICRS, a frame centered on the solar
+system’s barycenter and tied to distant quasars. Your telescope points in a frame fixed
+to the ground under it. Between the two are the star’s own motion, the bending of light
+by the Sun, the Earth’s orbital and rotational velocity, the motion of the Earth’s axis,
+the Earth’s rotation and the atmosphere. <code>celestial-coords</code> gives each of those a step,
+and each frame along the way its own type.</p>
+<p>Here is every step for Barnard’s Star, seen from Mauna Kea before dawn on 2026 April 10,
+with how far each step moves it:</p>
+<pre><code class="language-rust ignore">use celestial_coords::aberration::apply_light_deflection;
+use celestial_coords::astrom::earth::EarthRotation;
+use celestial_coords::astrom::Astrom;
+use celestial_coords::eop::EopProvider;
+use celestial_coords::frames::icrs::ICRSPosition;
+use celestial_coords::frames::topocentric::refraction::Refraction;
+use celestial_coords::proper_motion::CatalogStar;
+use celestial_core::angle::Angle;
+use celestial_core::constants::{J2000_JD, MJD_ZERO_POINT};
+use celestial_core::location::Location;
+use celestial_core::math::angular_separation;
+use celestial_core::matrix::Vector3;
+use celestial_time::julian::JulianDate;
+use celestial_time::scales::conversions::{ToTAI, ToTT};
+use celestial_time::scales::tt::TT;
+use celestial_time::scales::utc::UTC;
+
+// Angle between two directions, in arcseconds.
+fn shift(a: Vector3, b: Vector3) -&gt; f64 {
+    let ((ra1, dec1), (ra2, dec2)) = (a.to_spherical(), b.to_spherical());
+    Angle::from_radians(angular_separation(ra1, dec1, ra2, dec2)).arcseconds()
+}
+
+// When and where
+let utc: UTC = "2026-04-10T14:00:00Z".parse()?;
+let tt = utc.to_tai()?.to_tt()?;
+let jd = utc.to_julian_date();
+let eop = EopProvider::bundled()?.get((jd.jd1() - MJD_ZERO_POINT) + jd.jd2())?;
+let mauna_kea = Location::from_degrees(19.8207, -155.4681, 4205.0)?;
+
+// Barnard's Star at the Gaia DR3 epoch, J2016.0
+let barnard = CatalogStar {
+    ra: Angle::from_degrees(269.44850252543),
+    dec: Angle::from_degrees(4.73942005111),
+    pm_ra_cos_dec_mas_per_year: -801.551,
+    pm_dec_mas_per_year: 10362.394,
+    parallax_mas: 546.976,
+    radial_velocity_km_per_s: -110.47,
+};
+let j2016 = TT::from_julian_date(JulianDate::new(J2000_JD, 5844.0));
+
+// 1. Proper motion: the star's ICRS place on the date
+let moved = barnard.propagate(&amp;j2016, &amp;tt)?;
+let catalog = ICRSPosition::new(barnard.ra, barnard.dec)?;
+let icrs = ICRSPosition::new(moved.ra, moved.dec)?;
+
+// 2 and 3. Light deflection, then aberration, seen from the site
+let astrom = Astrom::for_site(&amp;tt, &amp;eop, &amp;mauna_kea)?;
+let deflected = apply_light_deflection(
+    icrs.unit_vector(),
+    astrom.sun_to_observer(),
+    astrom.sun_distance_au(),
+);
+let gcrs = astrom.icrs_to_gcrs(&amp;icrs)?;
+let geocentric = Astrom::with_eop(&amp;tt, &amp;eop)?.icrs_to_gcrs(&amp;icrs)?;
+
+// 4. Precession-nutation: GCRS to CIRS
+let cirs = astrom.gcrs_to_cirs(&amp;gcrs)?;
+
+// 5. Earth rotation: hour angle, then the horizon
+let hour_angle = EarthRotation::new(&amp;tt, &amp;eop)?.cirs_to_hour_angle(&amp;cirs, &amp;mauna_kea)?;
+let horizon = hour_angle.to_topocentric()?;
+
+// 6. Refraction
+let air = Refraction::new(615.0, 2.0, 0.3, 0.55)?;
+let observed = horizon.with_refraction(&amp;air);
+
+println!("proper motion        {:9.3}\"", shift(catalog.unit_vector(), icrs.unit_vector()));
+println!("light deflection     {:9.3}\"", shift(icrs.unit_vector(), deflected));
+println!("annual aberration    {:9.3}\"", shift(deflected, geocentric.unit_vector()));
+println!("diurnal aberration   {:9.3}\"", shift(geocentric.unit_vector(), gcrs.unit_vector()));
+println!("precession-nutation  {:9.3}\"", shift(gcrs.unit_vector(), cirs.unit_vector()));
+println!("refraction           {:9.3}\"", (observed.elevation() - horizon.elevation()).arcseconds());
+println!();
+println!("HA {:.4} h, Dec {:.4}°", hour_angle.hour_angle().hours(), hour_angle.declination().degrees());
+println!("az {:.4}°, el {:.4}°", observed.azimuth().degrees(), observed.elevation().degrees());
+// proper motion          106.835"
+// light deflection         0.003"
+// annual aberration       11.471"
+// diurnal aberration       0.289"
+// precession-nutation     45.641"
+// refraction              14.664"
+//
+// HA -1.0950 h, Dec 4.7630°
+// az 131.1203°, el 68.0376°</code></pre>
+<p>The rest of this page goes through those steps in order. If you want the recipe without
+the tour, <a href="star-altaz.html">Find the altitude and azimuth of a star</a> has it.</p>
+<h2 id="the-frames"><a class="header" href="#the-frames">The frames</a></h2>
+<p>Each stage of the chain is a type in <code>celestial_coords::frames</code>:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Type</th><th>Module</th><th>What the frame includes</th></tr>
+</thead>
+<tbody>
+<tr><td><code>ICRSPosition</code></td><td><code>frames::icrs</code></td><td>The catalog place: barycentric, ICRS axes</td></tr>
+<tr><td><code>GCRSPosition</code></td><td><code>frames::gcrs</code></td><td>Light deflection and aberration, ICRS axes</td></tr>
+<tr><td><code>CIRSPosition</code></td><td><code>frames::cirs</code></td><td>Frame bias, precession and nutation</td></tr>
+<tr><td><code>HourAnglePosition</code></td><td><code>frames::topocentric</code></td><td>Earth rotation and the site’s longitude</td></tr>
+<tr><td><code>TopocentricPosition</code></td><td><code>frames::topocentric</code></td><td>The site’s latitude: azimuth and elevation</td></tr>
+<tr><td><code>TIRSPosition</code></td><td><code>frames::tirs</code></td><td>Earth rotation, as Cartesian x, y, z</td></tr>
+<tr><td><code>ITRSPosition</code></td><td><code>frames::itrs</code></td><td>Polar motion: Earth-fixed x, y, z</td></tr>
+</tbody>
+</table>
+</div>
+<p>The types keep you from mixing stages. A method that needs an apparent place takes a
+<code>GCRSPosition</code> or <code>CIRSPosition</code>, so you can’t pass it a catalog place by mistake. Every
+frame below the ICRS also stores its epoch, so a later step can check that the position
+and the Earth orientation it applies belong to the same moment.</p>
+<h2 id="proper-motion"><a class="header" href="#proper-motion">Proper motion</a></h2>
+<p>Stars move across the sky. Barnard’s Star moves 10.4″ a year, so by 2026 it’s 107″ from
+its Gaia DR3 position at J2016.0. <code>CatalogStar::propagate</code> moves a catalog entry from one
+epoch to another using its proper motion, parallax and radial velocity. It models a
+straight-line path through space, with the light-time and special-relativistic terms,
+and its tests match ERFA’s <code>eraPmsafe</code> exactly.</p>
+<p>Propagation happens before the chain, because <code>ICRSPosition</code> holds a direction and an
+optional distance but no motion. Propagate the catalog entry to the date, then build the
+<code>ICRSPosition</code> from the result’s <code>ra</code> and <code>dec</code>.</p>
+<p>A star with a zero, negative or tiny parallax still propagates. Like <code>eraPmsafe</code>,
+<code>propagate</code> raises such a parallax to a value that keeps the star’s implied speed well
+below the speed of light.</p>
+<h2 id="light-deflection"><a class="header" href="#light-deflection">Light deflection</a></h2>
+<p>The Sun’s gravity bends starlight, by about 1.75″ for a ray that grazes the solar limb
+and by about 4 milliarcseconds 90° away. Barnard’s Star is far from the Sun in April, so
+the shift is 3 mas. Very close to the Sun’s center, well inside the limb, the correction
+is tapered to zero so it doesn’t blow up.</p>
+<p><code>aberration::apply_light_deflection</code> exposes this step on its own. The chain applies it
+inside <code>Astrom::icrs_to_gcrs</code> and <code>Astrom::icrs_to_cirs</code>.</p>
+<h2 id="aberration"><a class="header" href="#aberration">Aberration</a></h2>
+<p>Light arrives from a slightly different direction when you’re moving across its path.
+The Earth’s orbital speed of about 30 km/s shifts stars by up to about 20.5″. That’s
+<em>annual aberration</em>, and the 11.5″ above is its value for this star on this date. The
+crate computes the Earth’s barycentric velocity from the series in
+<code>aberration::compute_earth_state</code>, which its tests check against ERFA’s <code>eraEpv00</code>, and
+applies the full relativistic formula.</p>
+<p>The Earth’s rotation also carries the telescope eastward, at up to 465 m/s on the
+equator. That adds <em>diurnal aberration</em> of up to 0.32″. It depends on where you stand, so
+only <code>Astrom::for_site</code> includes it. The geocentric conversions leave it out.</p>
+<h2 id="precession-and-nutation"><a class="header" href="#precession-and-nutation">Precession and nutation</a></h2>
+<p>The GCRS to CIRS step rotates the axes to the Earth’s true pole of date, with the right
+ascension origin at the Celestial Intermediate Origin (CIO). It uses the IAU 2006/2000A
+precession-nutation matrix and the CIO locator <em>s</em>. How far it moves a star depends on
+where the star is: 45.6″ for Barnard’s Star in 2026.
+<a href="../core/precession-nutation.html">Precession, nutation and obliquity</a> covers the models,
+and <a href="../core/cio-and-equinox.html">The CIO and the equinox</a> explains why the CIRS measures
+right ascension from the CIO rather than the equinox.</p>
+<p>When you pass Earth orientation data, <code>Astrom::with_eop</code> and <code>Astrom::for_site</code> add the
+observed pole offsets dX and dY to the model pole. In the 2026 data those offsets are
+below a milliarcsecond.</p>
+<h2 id="earth-rotation"><a class="header" href="#earth-rotation">Earth rotation</a></h2>
+<p>The Earth rotation angle (ERA) is a linear function of UT1, the time scale that follows
+the Earth’s actual rotation. UT1 drifts away from UTC in ways nobody can predict, so the
+IERS measures UT1-UTC and publishes it. <a href="eop.html">Earth orientation parameters</a> covers
+where those values come from.</p>
+<p><code>EarthRotation::new(&amp;tt, &amp;eop)</code> computes the ERA once for an epoch. Its
+<code>cirs_to_hour_angle</code> measures the hour angle from the site’s meridian, which is at ERA
+plus the site’s east longitude. <code>HourAnglePosition::to_topocentric</code> then turns hour angle
+and declination into azimuth, measured from north through east, and elevation.</p>
+<p><code>HourAnglePosition</code> has a few helpers for planning:</p>
+<ul>
+<li><code>parallactic_angle()</code> is the angle between the directions to the pole and to the zenith,
+at the star.</li>
+<li><code>is_circumpolar()</code> and <code>never_rises()</code> compare the declination with the site’s latitude.</li>
+</ul>
+<h3 id="earth-fixed-cartesian-frames"><a class="header" href="#earth-fixed-cartesian-frames">Earth-fixed Cartesian frames</a></h3>
+<p>The TIRS and ITRS are the same rotation as Cartesian vectors. <code>cirs.to_tirs(&amp;eop)</code> turns
+the CIRS by the ERA. <code>tirs.to_itrs(&amp;eop)</code> then applies polar motion, the drift of the
+Earth’s crust relative to its rotation axis by a few tenths of an arcsecond. The polar
+motion matrix uses the IERS 2003 model of the TIO locator <em>s′</em>. <code>ITRSPosition</code> converts to
+and from WGS84 geodetic longitude, latitude and height with <code>to_geodetic</code> and
+<code>from_geodetic</code>.</p>
+<h2 id="refraction"><a class="header" href="#refraction">Refraction</a></h2>
+<p>The positions so far are where the star would be with no air. The atmosphere raises it,
+by 14.7″ here at 68° elevation. <code>with_refraction</code> applies that. <a href="refraction.html">Atmospheric
+refraction</a> covers the models and the weather inputs they take.</p>
+<h2 id="convert-one-position-or-a-catalog"><a class="header" href="#convert-one-position-or-a-catalog">Convert one position or a catalog</a></h2>
+<p>Every frame that needs only an epoch to reach the ICRS implements the <code>CoordinateFrame</code>
+trait in <code>celestial_coords::transforms</code>:</p>
+<pre><code class="language-rust ignore">pub trait CoordinateFrame: Sized {
+    fn to_icrs(&amp;self, epoch: &amp;TT) -&gt; CoordResult&lt;ICRSPosition&gt;;
+    fn from_icrs(icrs: &amp;ICRSPosition, epoch: &amp;TT) -&gt; CoordResult&lt;Self&gt;;
+}</code></pre>
+<p><code>CIRSPosition::from_icrs(&amp;star, &amp;tt)</code> is the shortest way from a catalog place to the
+CIRS. Each call builds the Earth’s state and the precession-nutation matrix for the
+epoch from scratch, though. For more than a few stars at one time, build an <code>Astrom</code>
+once and reuse it. The constructors differ in what they include:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Call</th><th>Light deflection and annual aberration</th><th>dX, dY</th><th>Diurnal aberration</th></tr>
+</thead>
+<tbody>
+<tr><td><code>CIRSPosition::from_icrs(&amp;star, &amp;tt)</code></td><td>yes</td><td>no</td><td>no</td></tr>
+<tr><td><code>Astrom::new(&amp;tt)</code></td><td>yes</td><td>no</td><td>no</td></tr>
+<tr><td><code>Astrom::with_eop(&amp;tt, &amp;eop)</code></td><td>yes</td><td>yes</td><td>no</td></tr>
+<tr><td><code>Astrom::for_site(&amp;tt, &amp;eop, &amp;site)</code></td><td>yes</td><td>yes</td><td>yes</td></tr>
+</tbody>
+</table>
+</div>
+<p><code>EarthRotation</code> does the same for the steps below the CIRS. <code>CIRSPosition::to_hour_angle</code>
+and <code>to_tirs</code> build one per call. Build one yourself to reuse it across positions.</p>
+<p><code>TIRSPosition</code>, <code>ITRSPosition</code>, <code>HourAnglePosition</code> and <code>TopocentricPosition</code> don’t
+implement <code>CoordinateFrame</code>, because they need Earth orientation data or a site as well
+as an epoch.</p>
+<h2 id="go-back-the-other-way"><a class="header" href="#go-back-the-other-way">Go back the other way</a></h2>
+<p>Every step has an inverse, so you can turn an encoder reading into a catalog place:
+<code>without_refraction</code>, <code>TopocentricPosition::to_hour_angle</code>, <code>HourAnglePosition::to_cirs</code>,
+<code>Astrom::cirs_to_icrs</code> and <code>CoordinateFrame::to_icrs</code>. Removing light deflection and
+aberration has no closed form, so the inverses iterate a fixed number of times, as ERFA’s
+<code>eraAticq</code> does. A round trip from ICRS to CIRS and back comes back within about
+1e-13 rad.</p>
+<h2 id="diurnal-parallax"><a class="header" href="#diurnal-parallax">Diurnal parallax</a></h2>
+<p>A star is far enough away that it looks the same from anywhere on Earth. The Moon isn’t:
+from the surface you see it up to about a degree away from where it is in the geocentric
+sky. <code>TopocentricPosition</code> corrects for this when it has a distance:</p>
+<pre><code class="language-rust ignore">use celestial_coords::distance::Distance;
+use celestial_coords::frames::topocentric::TopocentricPosition;
+use celestial_core::angle::Angle;
+use celestial_core::location::Location;
+use celestial_time::scales::tt::TT;
+
+let site = Location::from_degrees(19.8207, -155.4681, 4205.0)?;
+
+// The Moon's geocentric place, turned to this site's horizon
+let geocentric = TopocentricPosition::with_distance(
+    Angle::from_degrees(120.0),
+    Angle::from_degrees(30.0),
+    site,
+    TT::j2000(),
+    Distance::from_kilometers(384_400.0)?,
+)?;
+let seen = geocentric.with_diurnal_parallax()?;
+
+println!("el {:.4}° -&gt; {:.4}°", geocentric.elevation().degrees(), seen.elevation().degrees());
+println!("az {:.4}° -&gt; {:.4}°", geocentric.azimuth().degrees(), seen.azimuth().degrees());
+println!("distance {:.0} km", seen.distance().map_or(0.0, |d| d.kilometers()));
+println!("horizontal parallax {:.2}'", geocentric.horizontal_parallax()?.map_or(0.0, |p| p.arcminutes()));
+// el 30.0000° -&gt; 29.1701°
+// az 120.0000° -&gt; 119.9980°
+// distance 381244 km
+// horizontal parallax 57.04'</code></pre>
+<p>The site’s position comes from <code>Location::to_geocentric_meters</code>, so the correction uses
+the WGS84 ellipsoid, as <a href="../core/locations.html">Observer locations</a> describes.
+<code>without_diurnal_parallax</code> goes the other way, and <code>diurnal_parallax</code> returns the change
+in elevation. A position without a distance comes back unchanged, and the angle-returning
+methods return <code>None</code>.</p>
+<h2 id="what-the-chain-leaves-out"><a class="header" href="#what-the-chain-leaves-out">What the chain leaves out</a></h2>
+<ul>
+<li><strong>Annual parallax.</strong> The chain treats every <code>ICRSPosition</code> as a direction from the
+barycenter and never moves it to the Earth’s position. A distance set on the position
+travels with it through the conversions, but it doesn’t change the direction. For
+Barnard’s Star that leaves out up to 0.55″. For stars with parallaxes of a few
+milliarcseconds or less, the omission is below most other errors.</li>
+<li><strong>Polar motion in hour angle and azimuth.</strong> <code>cirs_to_hour_angle</code> uses UT1-UTC from the
+EOP record but not the polar motion x and y. Polar motion is applied only on the TIRS
+to ITRS step. The values are a few tenths of an arcsecond, and the hour angle,
+azimuth and elevation are off by up to that much.</li>
+<li><strong>Solar-system bodies.</strong> Light deflection treats the source as infinitely far away, and
+nothing in the chain corrects for light time. The Moon and planets need a geocentric
+position from an ephemeris, and the Moon needs the diurnal parallax correction above.</li>
+</ul>
+<h2 id="edge-cases"><a class="header" href="#edge-cases">Edge cases</a></h2>
+<ul>
+<li><code>Astrom</code> and <code>EarthRotation</code> reject a position whose epoch differs from their own,
+instead of applying the Earth’s orientation from a different moment.</li>
+<li><code>GCRSPosition</code>, <code>CIRSPosition</code> and <code>EclipticPosition</code> store their epoch, and their
+<code>to_icrs</code> uses it in place of the <code>epoch</code> argument.</li>
+<li><code>cirs.to_tirs</code> scales the vector by the distance in AU when the position has one. The
+way back, <code>tirs.to_cirs</code>, returns a direction without a distance.</li>
+<li><code>HourAnglePosition::new</code> accepts declinations past ±90° for German equatorial mounts
+after a pier flip, and folds them back over the pole, 12 hours of hour angle away.</li>
+<li>The Earth rotation steps reject an EOP record more than one day from the epoch. See
+<a href="eop.html#how-fresh-the-record-must-be">Earth orientation parameters</a>.</li>
+</ul>
+<h2 id="where-next"><a class="header" href="#where-next">Where next</a></h2>
+<ul>
+<li><a href="star-altaz.html">Find the altitude and azimuth of a star</a> for the short recipe.</li>
+<li><a href="eop.html">Earth orientation parameters</a> for UT1-UTC and polar motion data.</li>
+<li><a href="refraction.html">Atmospheric refraction</a> for the last step.</li>
+<li><a href="ecliptic-galactic.html">Ecliptic and Galactic coordinates</a> for the other frames that
+convert through the ICRS.</li>
+</ul>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+                            <a rel="prev" href="../time/parsing.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                            </a>
+
+                            <a rel="next prefetch" href="../coords/star-altaz.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                            </a>
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+                    <a rel="prev" href="../time/parsing.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                    </a>
+
+                    <a rel="next prefetch" href="../coords/star-altaz.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                    </a>
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="../elasticlunr-ef4e11c1.min.js"></script>
+        <script src="../mark-09e88c2c.min.js"></script>
+        <script src="../searcher-c2a407aa.js"></script>
+
+        <script src="../clipboard-1626706a.min.js"></script>
+        <script src="../highlight-abc7f01d.js"></script>
+        <script src="../book-a0b12cfe.js"></script>
+
+        <!-- Custom JS scripts -->
+        <script src="../version-menu-5050f540.js"></script>
+
+
+
+    </div>
+    </body>
+</html>
