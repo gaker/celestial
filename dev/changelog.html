@@ -36,7 +36,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-1bd31dd2.js";
+            window.path_to_searchindex_js = "searchindex-d431efd1.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-60aac280.js"></script>
@@ -178,12 +178,14 @@
                         <h1 id="changelog"><a class="header" href="#changelog">Changelog</a></h1>
 <p>Changes in each release, newest first. Every crate in the workspace shares one
 version, so one entry covers all of them.</p>
-<h2 id="unreleased"><a class="header" href="#unreleased">[Unreleased]</a></h2>
+<h2 id="030---2026-11-30"><a class="header" href="#030---2026-11-30">[0.3.0] - 2026-11-30</a></h2>
+<p>This release speeds up SER frame reads on captures that aren’t in the page cache yet. Only celestial-images changed. The other crates move to 0.3.0 because every crate shares one version.</p>
 <h3 id="celestial-images"><a class="header" href="#celestial-images">celestial-images</a></h3>
 <ul>
-<li><code>SerReader::read_frame_into</code> and <code>SerReader::read_rows_into</code> read a frame, or a band of rows from one, into a buffer the caller owns. They use a positioned read (<code>pread</code> on Linux and macOS) rather than the memory map. A cold 15 GB capture reads in 2.3 s instead of 19.6 s on one thread, and a file truncated while open returns an I/O error instead of raising <code>SIGBUS</code>.</li>
-<li><code>read_frame_data</code>, <code>read_frame_u16</code> and <code>read_timestamp</code> now read the same way.</li>
-<li><strong>Breaking:</strong> <code>SerError</code> has a new variant, <code>RowsOutOfBounds</code>. <code>ImageError</code>, <code>FitsError</code>, <code>XisfError</code> and <code>SerError</code> are now <code>#[non_exhaustive]</code>, so a <code>match</code> on them needs a wildcard arm, and later variants won’t break callers.</li>
+<li><strong>Breaking:</strong> <code>ImageError</code>, <code>FitsError</code>, <code>XisfError</code> and <code>SerError</code> are <code>#[non_exhaustive]</code>, so a <code>match</code> on them needs a wildcard arm. Later variants won’t break callers.</li>
+<li><strong>Breaking:</strong> <code>SerError</code> has a new variant, <code>RowsOutOfBounds</code>, returned when a row range is reversed or ends past the frame height.</li>
+<li><code>SerReader::read_frame_into</code> reads a frame into a buffer the caller owns, and <code>SerReader::read_rows_into</code> reads a band of rows from one. Both use a positioned read (<code>pread</code> on Linux and macOS) instead of the memory map. A 15 GB capture that isn’t in the page cache reads in 2.3 s instead of 19.6 s on one thread.</li>
+<li><code>read_frame_data</code>, <code>read_frame_u16</code> and <code>read_timestamp</code> read the same way. If the file is truncated while it’s open, these methods and the two new ones return an I/O error instead of raising <code>SIGBUS</code>. <code>read_frame</code>, <code>frame_slice</code>, <code>frame_slices</code> and <code>iter_frames</code> still borrow the memory map.</li>
 </ul>
 <h2 id="020---2026-11-29"><a class="header" href="#020---2026-11-29">[0.2.0] - 2026-11-29</a></h2>
 <p>This release changes the public API of every crate. Crate roots no longer re-export types, so imports come from the defining module. Functions that receive NaN, infinite or out-of-range input return errors. celestial-solver is published for the first time.</p>
