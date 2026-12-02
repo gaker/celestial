@@ -1,6 +1,7 @@
 # Celestial
 
 [![CI](https://github.com/gaker/celestial/workflows/Rust%20CI/badge.svg)](https://github.com/gaker/celestial/actions)
+[![codecov](https://codecov.io/gh/gaker/celestial/graph/badge.svg)](https://codecov.io/gh/gaker/celestial)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
