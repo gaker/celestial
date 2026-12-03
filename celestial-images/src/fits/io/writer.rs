@@ -1,12 +1,14 @@
 use super::card;
-use super::card::has_unwritable_name;
 use crate::core::types::{BitPix, ByteOrder};
 use crate::fits::block::{pad_to_block, CARD_SIZE};
 use crate::fits::compression::encode::encode_image;
 use crate::fits::compression::CompressionAlgorithm;
 use crate::fits::data::array::DataArray;
 use crate::fits::errors::{FitsError, Result};
-use crate::fits::header::builder::{image_extension_cards, primary_cards, primary_header_cards};
+use crate::fits::header::builder::{
+    group_cards, image_extension_cards, image_extension_type_card, primary_cards,
+    primary_header_cards,
+};
 use crate::fits::header::keywords::Keyword;
 use crate::fits::header::parser::Header;
 use crate::fits::util::checksum;
@@ -42,27 +44,42 @@ pub(crate) fn image_extension_bytes<T: DataArray>(
     image_hdu_bytes(header, data, true)
 }
 
-// The bytes of an IMAGE extension holding a primary HDU's array as stored,
-// so that another image can take the primary HDU's place. The primary's
-// own keywords follow the extension's mandatory cards.
-pub(crate) fn extension_from_primary(
-    primary: &Header,
-    bitpix: BitPix,
-    dimensions: &[usize],
-    data: Vec<u8>,
-) -> Result<Vec<u8>> {
-    let mut header = Header::new();
-    for card in image_extension_cards(bitpix, dimensions) {
-        header.add_keyword(card);
+// The bytes of an IMAGE extension holding a primary HDU's data unit as
+// stored, so that another image can take the primary HDU's place. `header`
+// is the primary header as stored, and its cards keep their text. SIMPLE,
+// EXTEND and the checksum cards are dropped, XTENSION opens the header,
+// PCOUNT and GCOUNT follow the last NAXISn card (FITS 4.0 §7.1.1), and the
+// checksum cards are computed again.
+pub(crate) fn extension_from_primary(header: &[u8], mut data: Vec<u8>) -> Result<Vec<u8>> {
+    let mut cards = format_card(&image_extension_type_card())?;
+    let mut axes_end = cards.len();
+    for card in header.as_chunks::<CARD_SIZE>().0 {
+        let name = String::from_utf8_lossy(&card[..8]);
+        let name = name.trim_end();
+        if name == "END" {
+            break;
+        }
+        if matches!(name, "SIMPLE" | "EXTEND") || is_checksum_keyword(name) {
+            continue;
+        }
+        cards.extend_from_slice(card);
+        let is_axis = name
+            .strip_prefix("NAXIS")
+            .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()));
+        if is_axis {
+            axes_end = cards.len();
+        }
     }
-    let writable: Vec<Keyword> = primary
-        .keywords()
-        .iter()
-        .filter(|k| !has_unwritable_name(k))
-        .cloned()
-        .collect();
-    add_keywords(&mut header, &writable);
-    hdu_bytes(header, data, true)
+    let mut groups = Vec::new();
+    for card in group_cards() {
+        groups.extend(format_card(&card)?);
+    }
+    cards.splice(axes_end..axes_end, groups);
+
+    pad_to_block(&mut data, 0);
+    let mut bytes = checksummed_cards(cards, &data)?;
+    bytes.extend(data);
+    Ok(bytes)
 }
 
 fn image_hdu_bytes<T: DataArray>(
@@ -82,7 +99,7 @@ fn hdu_bytes(mut header: Header, mut padded_data: Vec<u8>, with_checksum: bool) 
     pad_to_block(&mut padded_data, 0);
 
     let mut bytes = if with_checksum {
-        checksummed_header_bytes(&mut header, &padded_data)?
+        checksummed_header_bytes(&header, &padded_data)?
     } else {
         header.add_keyword(Keyword::new("END".to_string()));
         header_bytes(&header)?
@@ -110,9 +127,8 @@ pub(crate) fn compressed_image_bytes<T: DataArray>(
         algorithm,
         keywords,
     )?;
-    let mut header = image.header;
     let mut bytes = header_bytes(&minimal_primary_header())?;
-    bytes.extend(checksummed_header_bytes(&mut header, &image.data)?);
+    bytes.extend(checksummed_header_bytes(&image.header, &image.data)?);
     bytes.extend(image.data);
     Ok(bytes)
 }
@@ -126,33 +142,28 @@ fn build_primary_header(bitpix: BitPix, dimensions: &[usize], keywords: &[Keywor
     header
 }
 
-// Adds DATASUM, CHECKSUM and END to `header` and returns its bytes with the
-// CHECKSUM value that makes the HDU sum to zero.
-fn checksummed_header_bytes(header: &mut Header, data_bytes: &[u8]) -> Result<Vec<u8>> {
-    let data_sum = checksum::calculate_datasum(data_bytes);
-    header.add_keyword(Keyword::string(
-        "DATASUM",
-        &checksum::format_datasum(data_sum),
-    ));
-    header.add_keyword(Keyword::string("CHECKSUM", CHECKSUM_PLACEHOLDER));
-    header.add_keyword(Keyword::new("END".to_string()));
-
-    let with_placeholder = header_bytes_with_checksum(header, CHECKSUM_PLACEHOLDER)?;
-    let checksum_value = checksum::create_checksum_card_value(&with_placeholder, data_sum);
-    header_bytes_with_checksum(header, &checksum_value)
+fn checksummed_header_bytes(header: &Header, data_bytes: &[u8]) -> Result<Vec<u8>> {
+    let mut cards = Vec::new();
+    for keyword in header.keywords() {
+        cards.extend(format_card(keyword)?);
+    }
+    checksummed_cards(cards, data_bytes)
 }
 
-fn header_bytes_with_checksum(header: &Header, checksum_value: &str) -> Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    for keyword in header.keywords() {
-        if keyword.name == "CHECKSUM" {
-            bytes.extend_from_slice(&format_checksum_card(checksum_value));
-        } else {
-            bytes.extend(format_card(keyword)?);
-        }
-    }
-    pad_to_block(&mut bytes, b' ');
-    Ok(bytes)
+// Appends DATASUM, CHECKSUM and END to the formatted `cards` and pads them
+// to whole blocks, with the CHECKSUM value that makes the HDU sum to zero.
+fn checksummed_cards(mut cards: Vec<u8>, data_bytes: &[u8]) -> Result<Vec<u8>> {
+    let data_sum = checksum::calculate_datasum(data_bytes);
+    let datasum = Keyword::string("DATASUM", &checksum::format_datasum(data_sum));
+    cards.extend(format_card(&datasum)?);
+    let checksum_at = cards.len();
+    cards.extend_from_slice(&format_checksum_card(CHECKSUM_PLACEHOLDER));
+    cards.extend(format_card(&Keyword::new("END".to_string()))?);
+    pad_to_block(&mut cards, b' ');
+    let checksum_value = checksum::create_checksum_card_value(&cards, data_sum);
+    cards[checksum_at..checksum_at + CARD_SIZE]
+        .copy_from_slice(&format_checksum_card(&checksum_value));
+    Ok(cards)
 }
 
 fn format_checksum_card(checksum_value: &str) -> [u8; CARD_SIZE] {

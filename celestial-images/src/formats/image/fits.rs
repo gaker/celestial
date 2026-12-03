@@ -138,10 +138,13 @@ fn other_hdus(
         if index > 0 {
             bytes.extend(fits.read_hdu_bytes(index)?);
         } else if image_at(fits, 0)?.is_some() {
-            let header = fits.get_header(0)?;
-            let (dimensions, bitpix) = fits.get_image_info(0)?;
-            let data = fits.read_data_unit(0)?;
-            bytes.extend(extension_from_primary(&header, bitpix, &dimensions, data)?);
+            let header_size = fits
+                .hdu_info(0)
+                .ok_or(FitsError::HduNotFound(0))?
+                .header_size;
+            let primary = fits.read_hdu_bytes(0)?;
+            let (header, data) = primary.split_at(header_size);
+            bytes.extend(extension_from_primary(header, data.to_vec())?);
         }
     }
     Ok(bytes)
@@ -174,8 +177,7 @@ fn first_image_hdu(fits: &mut FitsFile<FitsReader>) -> crate::fits::errors::Resu
     Err(no_image(fits)?)
 }
 
-// The HDU at the index, or the first HDU whose EXTNAME matches the name
-// without regard to case, as astropy matches it.
+// The HDU at the index, or the HDU `named_hdu` finds.
 fn selected_image_hdu(
     fits: &mut FitsFile<FitsReader>,
     selector: ImageSelector,
@@ -194,15 +196,23 @@ fn selected_image_hdu(
         .ok_or_else(|| FitsError::InvalidFormat(format!("HDU {index} holds no image data")))
 }
 
+// The first HDU with pixels whose EXTNAME matches the name without regard
+// to case, as cfitsio finds an IMAGE_HDU. With no such HDU, the first HDU
+// of that name, so the error says why it holds no image.
 fn named_hdu(fits: &mut FitsFile<FitsReader>, name: &str) -> crate::fits::errors::Result<usize> {
+    let mut first_named = None;
     for index in 0..fits.num_hdus() {
         let header = fits.get_header(index)?;
         let extname = header.get("EXTNAME").as_str().map(str::trim_end);
-        if extname.is_some_and(|n| n.eq_ignore_ascii_case(name.trim_end())) {
+        if !extname.is_some_and(|n| n.eq_ignore_ascii_case(name.trim_end())) {
+            continue;
+        }
+        if image_at(fits, index)?.is_some() {
             return Ok(index);
         }
+        first_named.get_or_insert(index);
     }
-    Err(match fits.take_scan_error() {
+    first_named.ok_or_else(|| match fits.take_scan_error() {
         Some(error) => error,
         None => FitsError::InvalidFormat(format!("no HDU has EXTNAME = '{name}'")),
     })
@@ -1160,6 +1170,91 @@ mod tests {
         assert_eq!(table.len(), 2 * 2880);
         assert_eq!(&table[2880..2883], b" 42");
         assert!(table[2883..].iter().all(|&b| b == b' '));
+    }
+
+    const I16_PAIR_PRIMARY: &[&str] = &[
+        "SIMPLE  = T",
+        "BITPIX  = 16",
+        "NAXIS   = 1",
+        "NAXIS1  = 2",
+        "EXTEND  = T",
+        "EXPTIME =            3.050E+01 / exposure",
+        "OBJECT  = 'M31     '           / target",
+        "HISTORY written by hand",
+    ];
+
+    fn header_cards(bytes: &[u8]) -> Vec<String> {
+        bytes
+            .chunks(80)
+            .map(|c| String::from_utf8_lossy(c).trim_end().to_string())
+            .take_while(|c| c != "END")
+            .collect()
+    }
+
+    // Only the structural cards change. The others keep their text, so
+    // 3.050E+01 is not rewritten as 30.5.
+    #[test]
+    fn a_moved_primary_keeps_the_text_of_its_cards() {
+        let original = file_with(&[
+            hdu_bytes(I16_PAIR_PRIMARY, &[0, 1, 0, 2]),
+            hdu_bytes(I16_PAIR_EXTENSION, &[0, 5, 0, 6]),
+        ]);
+        let saved = tmp_fits();
+        Image::open_selected(original.path(), ImageSelector::Name("SCI"))
+            .unwrap()
+            .save(saved.path())
+            .unwrap();
+
+        let mut fits = FitsFile::open(saved.path()).unwrap();
+        let cards = header_cards(&fits.read_hdu_bytes(1).unwrap());
+        assert!(cards[0].starts_with("XTENSION= 'IMAGE   '"), "{}", cards[0]);
+        assert_eq!(cards[1..4], I16_PAIR_PRIMARY[1..4]);
+        assert!(cards[4].starts_with("PCOUNT  =                    0"));
+        assert!(cards[5].starts_with("GCOUNT  =                    1"));
+        assert_eq!(cards[6..9], I16_PAIR_PRIMARY[5..8]);
+        let names: Vec<&str> = cards[9..].iter().map(|c| c[..8].trim_end()).collect();
+        assert_eq!(names, ["DATASUM", "CHECKSUM"]);
+        assert!(fits.validate_hdu_checksum(1).unwrap().all_valid());
+        let (_, moved) = fits.read_hdu_with_data::<i16>(1).unwrap();
+        assert_eq!(moved, [1, 2]);
+    }
+
+    // A table may share its EXTNAME with an image, as an IMAGE_HDU lookup
+    // in cfitsio allows. The name selects the image.
+    #[test]
+    fn open_selected_by_name_skips_hdus_without_pixels() {
+        let image: Vec<&str> = I16_PAIR_EXTENSION
+            .iter()
+            .map(|&c| match c {
+                "EXTNAME = 'SCI     '" => "EXTNAME = 'SHADOW  '",
+                c => c,
+            })
+            .collect();
+        let mut table = table_extension();
+        let extname = format!("{:<80}", "EXTNAME = 'SHADOW  '");
+        let end = table
+            .chunks(80)
+            .position(|c| c.starts_with(b"END "))
+            .unwrap()
+            * 80;
+        table.splice(end..end, extname.into_bytes());
+        table.truncate(table.len() - 80);
+        let tmp = file_with(&[
+            hdu_bytes(EMPTY_PRIMARY, &[]),
+            table.clone(),
+            hdu_bytes(&image, &[0, 5, 0, 6]),
+        ]);
+        let found = Image::open_selected(tmp.path(), ImageSelector::Name("shadow")).unwrap();
+        assert_eq!(found.pixels.as_i16(), Some(&vec![5, 6]));
+
+        let only_table = file_with(&[hdu_bytes(EMPTY_PRIMARY, &[]), table]);
+        let error = Image::open_selected(only_table.path(), ImageSelector::Name("SHADOW"))
+            .unwrap_err()
+            .to_string();
+        assert_eq!(
+            error,
+            "FITS error: Invalid FITS format: HDU 1 holds no image data"
+        );
     }
 
     #[test]

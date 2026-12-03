@@ -50,8 +50,9 @@ pub enum ImageSelector<'a> {
     // FITS: the HDU at this index, 0 for the primary HDU. XISF: the Image
     // element at this index. PNG and TIFF: only 0.
     Index(usize),
-    // FITS: the first HDU whose EXTNAME matches, ignoring case. XISF: the
-    // first Image element with this id. PNG and TIFF have no names.
+    // FITS: the first HDU with pixels whose EXTNAME matches, ignoring case.
+    // XISF: the first Image element with this id. PNG and TIFF have no
+    // names.
     Name(&'a str),
 }
 

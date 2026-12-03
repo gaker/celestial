@@ -23,11 +23,22 @@ pub(crate) fn primary_cards(bitpix: BitPix, dimensions: &[usize]) -> Vec<Keyword
 // NAXIS and NAXISn, then PCOUNT = 0 and GCOUNT = 1. Callers check that every
 // axis length fits an i64.
 pub(crate) fn image_extension_cards(bitpix: BitPix, dimensions: &[usize]) -> Vec<Keyword> {
-    let mut cards = vec![Keyword::string("XTENSION", "IMAGE").with_comment("image extension")];
+    let mut cards = vec![image_extension_type_card()];
     cards.extend(array_cards(bitpix, dimensions));
-    cards.push(Keyword::integer("PCOUNT", 0).with_comment("number of random group parameters"));
-    cards.push(Keyword::integer("GCOUNT", 1).with_comment("number of random groups"));
+    cards.extend(group_cards());
     cards
+}
+
+pub(crate) fn image_extension_type_card() -> Keyword {
+    Keyword::string("XTENSION", "IMAGE").with_comment("image extension")
+}
+
+// The PCOUNT and GCOUNT cards that follow NAXISn in an IMAGE extension.
+pub(crate) fn group_cards() -> [Keyword; 2] {
+    [
+        Keyword::integer("PCOUNT", 0).with_comment("number of random group parameters"),
+        Keyword::integer("GCOUNT", 1).with_comment("number of random groups"),
+    ]
 }
 
 fn array_cards(bitpix: BitPix, dimensions: &[usize]) -> Vec<Keyword> {
