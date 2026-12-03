@@ -18,6 +18,8 @@ fn single_image(format: &str, selector: Option<ImageSelector>) -> Result<()> {
 mod fits_compressed_tests;
 #[cfg(test)]
 mod fits_compressed_write_tests;
+#[cfg(test)]
+mod fits_other_hdus_tests;
 pub(super) mod fits_scaling;
 mod metadata;
 pub(crate) mod processing;
@@ -59,6 +61,19 @@ pub struct Image {
     pub dimensions: Vec<usize>,
     pub keywords: Vec<Keyword>,
     pub xisf_properties: Vec<XisfProperty>,
+    other_hdus: OtherHdus,
+}
+
+// The HDUs of the FITS file an image was read from, other than the image's
+// own, as bytes a FITS save appends after the image. They are written back
+// unchanged, so they do not follow edits to the image.
+#[derive(Clone, Default)]
+struct OtherHdus(Vec<u8>);
+
+impl std::fmt::Debug for OtherHdus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "OtherHdus({} bytes)", self.0.len())
+    }
 }
 
 impl Image {
@@ -68,6 +83,7 @@ impl Image {
             dimensions: dimensions.into(),
             keywords: Vec::new(),
             xisf_properties: Vec::new(),
+            other_hdus: OtherHdus::default(),
         }
     }
 
@@ -86,6 +102,7 @@ impl Image {
             dimensions,
             keywords,
             xisf_properties,
+            other_hdus: OtherHdus::default(),
         };
         match (stored_interleaved, img.has_rgb_planes()) {
             (false, true) => img.planar_to_interleaved(),
@@ -96,6 +113,18 @@ impl Image {
             _ => {}
         }
         img
+    }
+
+    // True when the image was read from a FITS file with other HDUs, which a
+    // FITS save writes after the image.
+    pub fn has_other_hdus(&self) -> bool {
+        !self.other_hdus.0.is_empty()
+    }
+
+    // Forgets the other HDUs of the file the image was read from, so a FITS
+    // save writes the image alone.
+    pub fn drop_other_hdus(&mut self) {
+        self.other_hdus = OtherHdus::default();
     }
 
     pub fn add_xisf_property(&mut self, property: XisfProperty) {

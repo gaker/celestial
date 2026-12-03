@@ -1,5 +1,6 @@
 use super::{data_size, FitsFile};
 use crate::core::types::{BitPix, ByteOrder};
+use crate::fits::block::{align_to_block, pad_to_block};
 use crate::fits::compression::decode::decode_image;
 use crate::fits::compression::spec::{has_pixels, image_shape};
 use crate::fits::data::array::DataArray;
@@ -65,6 +66,31 @@ impl<R: Read + Seek> FitsFile<R> {
         self.reader.seek(SeekFrom::Start(start))?;
         self.reader.read_exact(&mut data)?;
         Ok(data)
+    }
+
+    // HDU `index` as stored, header and data, in whole blocks. The padding
+    // the file holds is kept. A data unit that ends the file early is padded
+    // with zeros, or with spaces for an ASCII table (FITS 4.0 §7.2.3).
+    pub(crate) fn read_hdu_bytes(&mut self, index: usize) -> Result<Vec<u8>> {
+        let info = self
+            .hdus
+            .get(index)
+            .ok_or(FitsError::HduNotFound(index))?
+            .clone();
+        let file_len = self.reader.seek(SeekFrom::End(0))?;
+        let end = align_to_block(info.data_start + info.data_size as u64).min(file_len);
+        let len = usize::try_from(end - info.header_start)
+            .map_err(|_| FitsError::InvalidFormat(format!("HDU {index} does not fit in memory")))?;
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(len)
+            .map_err(|_| FitsError::InvalidFormat(format!("cannot allocate {len} HDU bytes")))?;
+        bytes.resize(len, 0);
+        self.reader.seek(SeekFrom::Start(info.header_start))?;
+        self.reader.read_exact(&mut bytes)?;
+        let ascii_table = self.get_header(index)?.get("XTENSION").as_str() == Some("TABLE");
+        pad_to_block(&mut bytes, if ascii_table { b' ' } else { 0 });
+        Ok(bytes)
     }
 
     // The image array of a primary or IMAGE HDU, as stored.

@@ -1,6 +1,6 @@
 use super::fits_scaling::Form::{Offset, Physical, Plain};
 use super::fits_scaling::{keywords_for_save, loaded_keywords, Scaling};
-use super::{Image, ImageSelector};
+use super::{Image, ImageSelector, OtherHdus};
 use crate::core::errors::{ImageError, Result};
 use crate::core::types::BitPix;
 use crate::fits::compression::decode::{decode_image, DecodedImage};
@@ -12,7 +12,9 @@ use crate::fits::hdu::{Hdu, HduTrait};
 use crate::fits::header::keywords::Keyword;
 use crate::fits::header::parser::Header;
 use crate::fits::io::reader::{FitsFile, FitsReader};
-use crate::fits::io::writer::{compressed_image_bytes, primary_image_bytes};
+use crate::fits::io::writer::{
+    compressed_image_bytes, extension_from_primary, primary_image_bytes,
+};
 use crate::formats::atomic_write::write_atomically;
 use crate::formats::pixel_data::PixelData;
 use std::path::Path;
@@ -24,6 +26,7 @@ impl Image {
             None => first_image_hdu(&mut fits)?,
             Some(selector) => selected_image_hdu(&mut fits, selector)?,
         };
+        let other_hdus = OtherHdus(other_hdus(&mut fits, found.index())?);
         let DecodedImage {
             header,
             dimensions,
@@ -42,13 +45,9 @@ impl Image {
 
         // FITS stores multi-channel images planar (all R, then all G, then
         // all B).
-        Ok(Self::from_parts(
-            pixels,
-            dimensions,
-            keywords,
-            Vec::new(),
-            false,
-        ))
+        let mut image = Self::from_parts(pixels, dimensions, keywords, Vec::new(), false);
+        image.other_hdus = other_hdus;
+        Ok(image)
     }
 
     pub(super) fn save_fits(&self, path: &Path) -> Result<()> {
@@ -85,7 +84,8 @@ impl Image {
             keywords: &keywords,
             layout,
         };
-        let bytes = encode_pixels(target, &source.pixels).map_err(ImageError::Fits)?;
+        let mut bytes = encode_pixels(target, &source.pixels).map_err(ImageError::Fits)?;
+        bytes.extend_from_slice(&self.other_hdus.0);
         write_atomically(path, &bytes).map_err(|e| ImageError::Fits(FitsError::Io(e)))
     }
 }
@@ -116,6 +116,35 @@ impl Target<'_> {
 enum Found {
     Plain(usize),
     Compressed(usize),
+}
+
+impl Found {
+    fn index(&self) -> usize {
+        match *self {
+            Found::Plain(index) | Found::Compressed(index) => index,
+        }
+    }
+}
+
+// Every HDU but the image's, in file order, as bytes to write after the
+// image. A primary HDU with pixels becomes an IMAGE extension, because the
+// image takes its place. An empty or random-groups primary HDU is not kept.
+fn other_hdus(
+    fits: &mut FitsFile<FitsReader>,
+    image_index: usize,
+) -> crate::fits::errors::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    for index in (0..fits.num_hdus()).filter(|&i| i != image_index) {
+        if index > 0 {
+            bytes.extend(fits.read_hdu_bytes(index)?);
+        } else if image_at(fits, 0)?.is_some() {
+            let header = fits.get_header(0)?;
+            let (dimensions, bitpix) = fits.get_image_info(0)?;
+            let data = fits.read_data_unit(0)?;
+            bytes.extend(extension_from_primary(&header, bitpix, &dimensions, data)?);
+        }
+    }
+    Ok(bytes)
 }
 
 fn plain_image(
@@ -1075,6 +1104,62 @@ mod tests {
                 other => panic!("{selector:?}: {other:?}"),
             }
         }
+    }
+
+    #[test]
+    fn save_writes_back_tables_and_skips_the_empty_primary() {
+        let original = sci_and_mask_file();
+        let saved = tmp_fits();
+        Image::open(original.path())
+            .unwrap()
+            .save(saved.path())
+            .unwrap();
+        let mut fits = FitsFile::open(saved.path()).unwrap();
+        assert_eq!(fits.num_hdus(), 3);
+        let mut source = FitsFile::open(original.path()).unwrap();
+        for (saved_index, source_index) in [(1, 1), (2, 3)] {
+            assert_eq!(
+                fits.read_hdu_bytes(saved_index).unwrap(),
+                source.read_hdu_bytes(source_index).unwrap()
+            );
+        }
+        let (_, sci) = fits.read_hdu_with_data::<i16>(0).unwrap();
+        assert_eq!(sci, [5, 6]);
+    }
+
+    // The file ends right after the table's three data bytes.
+    #[test]
+    fn an_ascii_table_without_its_padding_is_padded_with_spaces() {
+        let ascii = hdu_bytes(
+            &[
+                "XTENSION= 'TABLE   '",
+                "BITPIX  = 8",
+                "NAXIS   = 2",
+                "NAXIS1  = 3",
+                "NAXIS2  = 1",
+                "PCOUNT  = 0",
+                "GCOUNT  = 1",
+                "TFIELDS = 1",
+                "TBCOL1  = 1",
+                "TFORM1  = 'I3      '",
+            ],
+            &[],
+        );
+        let mut file = hdu_bytes(EMPTY_PRIMARY, &[]);
+        file.extend(hdu_bytes(I16_PAIR_EXTENSION, &[0, 5, 0, 6]));
+        file.extend(ascii);
+        file.extend_from_slice(b" 42");
+        let original = file_with(&[file]);
+        let image = Image::open(original.path()).unwrap();
+        let saved = tmp_fits();
+        image.save(saved.path()).unwrap();
+
+        let mut fits = FitsFile::open(saved.path()).unwrap();
+        assert!(fits.scan_error().is_none());
+        let table = fits.read_hdu_bytes(1).unwrap();
+        assert_eq!(table.len(), 2 * 2880);
+        assert_eq!(&table[2880..2883], b" 42");
+        assert!(table[2883..].iter().all(|&b| b == b' '));
     }
 
     #[test]

@@ -1,4 +1,5 @@
 use super::card;
+use super::card::has_unwritable_name;
 use crate::core::types::{BitPix, ByteOrder};
 use crate::fits::block::{pad_to_block, CARD_SIZE};
 use crate::fits::compression::encode::encode_image;
@@ -41,16 +42,43 @@ pub(crate) fn image_extension_bytes<T: DataArray>(
     image_hdu_bytes(header, data, true)
 }
 
+// The bytes of an IMAGE extension holding a primary HDU's array as stored,
+// so that another image can take the primary HDU's place. The primary's
+// own keywords follow the extension's mandatory cards.
+pub(crate) fn extension_from_primary(
+    primary: &Header,
+    bitpix: BitPix,
+    dimensions: &[usize],
+    data: Vec<u8>,
+) -> Result<Vec<u8>> {
+    let mut header = Header::new();
+    for card in image_extension_cards(bitpix, dimensions) {
+        header.add_keyword(card);
+    }
+    let writable: Vec<Keyword> = primary
+        .keywords()
+        .iter()
+        .filter(|k| !has_unwritable_name(k))
+        .cloned()
+        .collect();
+    add_keywords(&mut header, &writable);
+    hdu_bytes(header, data, true)
+}
+
 fn image_hdu_bytes<T: DataArray>(
-    mut header: Header,
+    header: Header,
     data: &[T],
     with_checksum: bool,
 ) -> Result<Vec<u8>> {
-    let mut padded_data = if data.is_empty() {
+    let stored = if data.is_empty() {
         Vec::new()
     } else {
         T::to_bytes(data, ByteOrder::BigEndian)?
     };
+    hdu_bytes(header, stored, with_checksum)
+}
+
+fn hdu_bytes(mut header: Header, mut padded_data: Vec<u8>, with_checksum: bool) -> Result<Vec<u8>> {
     pad_to_block(&mut padded_data, 0);
 
     let mut bytes = if with_checksum {

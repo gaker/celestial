@@ -260,6 +260,15 @@ any other. `FitsFile::read_hdu_with_data` reads any image HDU, compressed or
 not, as stored values without `BZERO` or `BSCALE` applied. [Tile
 Compression](./fits-compression.md) covers what each codec supports.
 
+An `Image` read from a FITS file remembers the file's other HDUs, tables
+included, and saving it to FITS writes them back after the image, byte for
+byte. You can edit a keyword in a multi-extension file and save it without
+losing the rest. The other HDUs don't follow your edits, though: crop the image
+and a counts extension keeps its old size. Call `drop_other_hdus` before saving
+when you want the image alone. If the image you opened came from an extension,
+the old primary image moves to an IMAGE extension so it isn't lost. XISF, PNG
+and TIFF saves write the image alone.
+
 ## Where next
 
 - [Tile Compression](./fits-compression.md): Rice and GZIP tiles, and the
