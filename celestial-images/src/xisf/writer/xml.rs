@@ -75,6 +75,9 @@ fn write_image<S, Wr: Write>(
 
 fn image_element(info: &ImageInfo) -> BytesStart<'static> {
     let mut elem = BytesStart::new("Image");
+    if let Some(id) = &info.id {
+        elem.push_attribute(("id", id.as_str()));
+    }
     elem.push_attribute((
         "geometry",
         format_geometry_with_channels(&info.geometry).as_str(),

@@ -221,6 +221,7 @@ mod tests {
                 id: None,
             },
             data: vec![0u8; size as usize],
+            keywords: Vec::new(),
         }
     }
 
@@ -471,10 +472,12 @@ mod tests {
             ImageData {
                 info: make_image(0).info,
                 data: vec![10, 20, 30],
+                keywords: Vec::new(),
             },
             ImageData {
                 info: make_image(0).info,
                 data: vec![40, 50],
+                keywords: Vec::new(),
             },
         ];
         let mut buf = Vec::new();

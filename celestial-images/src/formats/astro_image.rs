@@ -26,6 +26,7 @@ pub struct AstroImage<'a, T> {
     compression: Option<CompressionAlgorithm>,
     tile_size: Option<(usize, usize)>,
     extensions: Vec<ImageExtension<'a>>,
+    xisf_bounds: Option<(f64, f64)>,
 }
 
 impl<'a, T> AstroImage<'a, T> {
@@ -38,6 +39,7 @@ impl<'a, T> AstroImage<'a, T> {
             compression: None,
             tile_size: None,
             extensions: Vec::new(),
+            xisf_bounds: None,
         }
     }
 
@@ -68,8 +70,17 @@ impl<'a, T> AstroImage<'a, T> {
         self
     }
 
-    // Appends an IMAGE extension that `write_fits` writes after the primary
-    // image, in the order added.
+    // Sets the XISF bounds attribute of the image, the range its samples
+    // are drawn in, in place of the range of the data. FITS has no such
+    // attribute, so `write_fits` ignores it.
+    pub fn xisf_bounds(mut self, lower: f64, upper: f64) -> Self {
+        self.xisf_bounds = Some((lower, upper));
+        self
+    }
+
+    // Appends an image that `write_fits` writes as an IMAGE extension after
+    // the primary image, and `write_xisf` as a later Image element, in the
+    // order added.
     pub fn extension(mut self, extension: ImageExtension<'a>) -> Self {
         self.extensions.push(extension);
         self
@@ -152,15 +163,18 @@ impl<'a, T> AstroImage<'a, T> {
     where
         T: XisfDataType,
     {
-        if !self.extensions.is_empty() {
-            return Err(XisfError::UnsupportedFormat(
-                "image extensions are written only to FITS files".to_string(),
-            ));
-        }
         let (width, height, channels) =
             plane_shape_with_axes(&self.dimensions, XisfError::InvalidGeometry)?;
         let mut writer = XisfWriter::new(Cursor::new(Vec::new()));
-        writer.add_image(self.data, width, height, channels)?;
+        match self.xisf_bounds {
+            Some(bounds) => {
+                writer.add_image_with_bounds(self.data, width, height, channels, bounds)?
+            }
+            None => writer.add_image(self.data, width, height, channels)?,
+        }
+        for (i, extension) in self.extensions.iter().enumerate() {
+            extension.add_to_xisf(&mut writer, i + 1)?;
+        }
         write_xisf_file(writer, &self.build_keywords(), &[], path.as_ref())
     }
 

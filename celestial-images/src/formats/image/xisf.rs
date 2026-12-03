@@ -97,7 +97,7 @@ fn pixel_data(format: &SampleFormat, bytes: Vec<u8>) -> PixelData {
 // The structural cards describe a FITS data unit, not this image: XISF gives
 // the geometry and sample format in the Image element. Checksums cover FITS
 // bytes that an XISF file does not hold.
-fn describing_keywords(keywords: &[Keyword]) -> Vec<Keyword> {
+pub(in crate::formats) fn describing_keywords(keywords: &[Keyword]) -> Vec<Keyword> {
     let structural = |k: &Keyword| {
         k.is_mandatory()
             || matches!(k.name.as_str(), "BZERO" | "BSCALE")

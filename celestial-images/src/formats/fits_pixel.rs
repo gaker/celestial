@@ -9,6 +9,13 @@ use std::borrow::Cow;
 // Callers can name `FitsPixel` in bounds but cannot implement it: the
 // DataArray types are sealed, and the offset types are listed here.
 mod sealed {
+    use crate::core::types::{BitPix, ByteOrder};
+    use crate::fits::data::array::DataArray;
+    use crate::xisf::errors::{Result, XisfError};
+    use crate::xisf::writer::data_type::XisfDataType;
+    use crate::xisf::writer::XisfWriter;
+    use std::io::Cursor;
+
     pub trait Sealed {}
 
     impl<T: crate::fits::data::array::DataArray> Sealed for T {}
@@ -16,12 +23,85 @@ mod sealed {
     impl Sealed for u16 {}
     impl Sealed for u32 {}
     impl Sealed for u64 {}
+
+    // Adds an image of these samples to an XISF file, so an image
+    // extension can be written to XISF as well as FITS.
+    pub trait XisfImage: Sized {
+        fn add_xisf_image(
+            data: &[Self],
+            writer: &mut XisfWriter<Cursor<Vec<u8>>>,
+            shape: (usize, usize, usize),
+        ) -> Result<()>;
+    }
+
+    // XISF 1.0 section 11.5.1, Table 11, has no signed integer sample
+    // format.
+    fn no_sample_format(name: &str) -> XisfError {
+        XisfError::UnsupportedFormat(format!("XISF has no sample format for {name} pixels"))
+    }
+
+    // A DataArray type is known by its BITPIX, and its little-endian bytes
+    // are the XISF samples.
+    impl<T: DataArray> XisfImage for T {
+        fn add_xisf_image(
+            data: &[Self],
+            writer: &mut XisfWriter<Cursor<Vec<u8>>>,
+            (width, height, channels): (usize, usize, usize),
+        ) -> Result<()> {
+            let bytes = T::to_bytes(data, ByteOrder::LittleEndian)
+                .map_err(|e| XisfError::InvalidFormat(e.to_string()))?;
+            match T::BITPIX {
+                BitPix::U8 => writer.add_image(&bytes, width, height, channels),
+                BitPix::F32 => writer.add_image(
+                    &<f32 as XisfDataType>::from_le_bytes(&bytes),
+                    width,
+                    height,
+                    channels,
+                ),
+                BitPix::F64 => writer.add_image(
+                    &<f64 as XisfDataType>::from_le_bytes(&bytes),
+                    width,
+                    height,
+                    channels,
+                ),
+                BitPix::I16 | BitPix::I32 | BitPix::I64 => {
+                    Err(no_sample_format(std::any::type_name::<T>()))
+                }
+            }
+        }
+    }
+
+    impl XisfImage for i8 {
+        fn add_xisf_image(
+            _: &[Self],
+            _: &mut XisfWriter<Cursor<Vec<u8>>>,
+            _: (usize, usize, usize),
+        ) -> Result<()> {
+            Err(no_sample_format("i8"))
+        }
+    }
+
+    macro_rules! unsigned_xisf_samples {
+        ($($t:ty),*) => {$(
+            impl XisfImage for $t {
+                fn add_xisf_image(
+                    data: &[Self],
+                    writer: &mut XisfWriter<Cursor<Vec<u8>>>,
+                    (width, height, channels): (usize, usize, usize),
+                ) -> Result<()> {
+                    writer.add_image(data, width, height, channels)
+                }
+            }
+        )*};
+    }
+
+    unsigned_xisf_samples!(u16, u32, u64);
 }
 
 // A sample type a FITS file can hold. FITS 4.0 Table 11 stores i8, u16, u32
 // and u64 as the signed or unsigned type of the same width, shifted by
 // `BZERO`; the other types are stored as they are.
-pub trait FitsPixel: sealed::Sealed + Sized {
+pub trait FitsPixel: sealed::Sealed + sealed::XisfImage + Sized {
     type Stored: DataArray + Clone;
     // The Table 11 BZERO, or None for a type stored as it is.
     const OFFSET: Option<i128>;

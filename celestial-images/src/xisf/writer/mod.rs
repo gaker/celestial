@@ -42,6 +42,8 @@ pub struct XisfWriter<W> {
 pub(super) struct ImageData {
     pub(super) info: ImageInfo,
     pub(super) data: Vec<u8>,
+    // The FITSKeyword children of an image after image 0.
+    pub(super) keywords: Vec<Keyword>,
 }
 
 pub(super) struct PropertyDataBlock {
@@ -114,7 +116,42 @@ impl<W: Write + Seek> XisfWriter<W> {
         check_image(&geometry, bounds, data.len())?;
         let mut info = image_info(geometry, T::SAMPLE_FORMAT, bounds);
         let data = stored_block(self.compression, &T::to_le_bytes(data), &mut info)?;
-        self.images.push(ImageData { info, data });
+        self.images.push(ImageData {
+            info,
+            data,
+            keywords: Vec::new(),
+        });
+        Ok(())
+    }
+
+    // Adds a FITSKeyword child to image `image`, in the order the images
+    // were added. For image 0 this is `add_keyword`.
+    pub fn add_image_keyword(&mut self, image: usize, keyword: Keyword) -> Result<()> {
+        let data = self.images.get_mut(image).ok_or_else(|| no_image(image))?;
+        match image {
+            0 => self.keywords.push(keyword),
+            _ => data.keywords.push(keyword),
+        }
+        Ok(())
+    }
+
+    // Sets the id attribute of image `image`. Ids are unique in a file and
+    // are XISF identifiers: a letter or underscore, then letters, digits
+    // and underscores.
+    pub fn set_image_id(&mut self, image: usize, id: &str) -> Result<()> {
+        check_identifier(id)?;
+        let taken = self
+            .images
+            .iter()
+            .enumerate()
+            .any(|(i, data)| i != image && data.info.id.as_deref() == Some(id));
+        if taken {
+            return Err(XisfError::InvalidFormat(format!(
+                "another image already has the id '{id}'"
+            )));
+        }
+        let data = self.images.get_mut(image).ok_or_else(|| no_image(image))?;
+        data.info.id = Some(id.to_string());
         Ok(())
     }
 
@@ -175,12 +212,33 @@ impl<W: Write + Seek> XisfWriter<W> {
 impl<W> XisfWriter<W> {
     // The keywords and properties written as children of image `index`.
     pub(super) fn image_metadata(&self, index: usize) -> (&[Keyword], &[XisfProperty]) {
-        if index == 0 {
-            (&self.keywords, &self.properties)
-        } else {
-            (&[], &[])
+        match index {
+            0 => (&self.keywords, &self.properties),
+            _ => match self.images.get(index) {
+                Some(data) => (&data.keywords, &[]),
+                None => (&[], &[]),
+            },
         }
     }
+}
+
+fn no_image(index: usize) -> XisfError {
+    XisfError::InvalidFormat(format!("the writer has no image {index}"))
+}
+
+fn check_identifier(id: &str) -> Result<()> {
+    let mut bytes = id.bytes();
+    let valid = bytes
+        .next()
+        .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
+        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    if valid {
+        return Ok(());
+    }
+    Err(XisfError::InvalidFormat(format!(
+        "'{id}' is not an XISF identifier: it must start with a letter or \
+         underscore and hold only letters, digits and underscores"
+    )))
 }
 
 // XISF 1.0 geometry dimensions are at least 1; readers refuse 0.
@@ -420,6 +478,56 @@ mod tests {
             .write_to_vec()
             .unwrap();
         assert_eq!(XisfFile::new(Cursor::new(bytes)).unwrap().num_images(), 0);
+    }
+
+    #[test]
+    fn later_images_get_their_own_id_and_keywords() {
+        let mut writer = XisfWriter::new(Cursor::new(Vec::new()));
+        writer.add_image(&[0.5f32, 1.0], 2, 1, 1).unwrap();
+        writer.add_image(&[3u32, 4], 2, 1, 1).unwrap();
+        writer.add_keyword(Keyword::integer("NCOMBINE", 12));
+        writer
+            .add_image_keyword(1, Keyword::string("BUNIT", "frames"))
+            .unwrap();
+        writer.set_image_id(1, "counts").unwrap();
+        let file = XisfFile::new(Cursor::new(writer.write_to_vec().unwrap())).unwrap();
+
+        assert_eq!(file.image_info(0).unwrap().id, None);
+        assert_eq!(file.image_info(1).unwrap().id.as_deref(), Some("counts"));
+        let names = |i| -> Vec<String> {
+            let keywords = file.image_keywords(i).unwrap();
+            keywords.iter().map(|k| k.name.clone()).collect()
+        };
+        assert_eq!(names(0), ["NCOMBINE"]);
+        assert_eq!(names(1), ["BUNIT"]);
+    }
+
+    #[test]
+    fn image_ids_must_be_unique_identifiers_of_existing_images() {
+        let mut writer = XisfWriter::new(Cursor::new(Vec::new()));
+        writer.add_image(&[1u8], 1, 1, 1).unwrap();
+        writer.add_image(&[2u8], 1, 1, 1).unwrap();
+        writer.set_image_id(0, "main").unwrap();
+        writer.set_image_id(0, "main").unwrap();
+        let error = |result: Result<()>| result.unwrap_err().to_string();
+        assert_eq!(
+            error(writer.set_image_id(1, "main")),
+            "Invalid XISF format: another image already has the id 'main'"
+        );
+        for bad in ["", "9lives", "counts-plane", "a b"] {
+            assert!(
+                error(writer.set_image_id(1, bad)).contains("is not an XISF identifier"),
+                "{bad:?}"
+            );
+        }
+        assert_eq!(
+            error(writer.set_image_id(2, "third")),
+            "Invalid XISF format: the writer has no image 2"
+        );
+        assert_eq!(
+            error(writer.add_image_keyword(2, Keyword::integer("A", 1))),
+            "Invalid XISF format: the writer has no image 2"
+        );
     }
 
     #[test]

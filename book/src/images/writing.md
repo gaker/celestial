@@ -248,9 +248,18 @@ image by `EXTNAME` or by HDU index, with `BZERO` applied, so the counts come
 back as `u32`. [FITS Files](./fits.md) has more on reading files that hold
 several images.
 
-Extensions can't follow a tile-compressed image, and `write_xisf` refuses an
-`AstroImage` that has any, so the extra arrays are never dropped without
-warning.
+`write_xisf` and `write_to` with `.xisf` write each extension as a later
+`Image` element, with its keywords, and `name` sets the element's `id`. XISF
+has no signed integer samples, so an `i8`, `i16`, `i32` or `i64` extension is
+an error there, and an XISF id must be a letter or underscore followed by
+letters, digits and underscores. Extensions can't follow a tile-compressed
+FITS image. In each of these cases nothing is written, so the extra arrays are
+never dropped without warning.
+
+XISF records the range an image's samples are drawn in as its `bounds`. By
+default that's the range of the data. `.xisf_bounds(lower, upper)` sets it
+instead, for example `0.0` to the full scale of a stack. FITS has no such
+attribute, so `write_fits` ignores it.
 
 ## Compress the output
 

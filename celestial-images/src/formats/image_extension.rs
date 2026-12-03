@@ -1,12 +1,18 @@
 use super::fits_pixel::{stored_fits_keywords, FitsPixel};
+use super::image::xisf::describing_keywords;
+use crate::core::shape::plane_shape_with_axes;
 use crate::fits::errors::Result;
 use crate::fits::header::keywords::{set_keyword, Keyword};
 use crate::fits::io::writer::image_extension_bytes;
+use crate::xisf::errors::XisfError;
+use crate::xisf::writer::XisfWriter;
+use std::io::Cursor;
 
 // An IMAGE extension (FITS 4.0 §7.1) that `AstroImage::write_fits` writes
 // after the primary HDU. Pixels are stored like the primary image's: i8,
 // u16, u32 and u64 get the Table 11 BZERO, the other types are stored as
-// they are.
+// they are. `AstroImage::write_xisf` writes it as a later Image element,
+// which XISF allows only for unsigned and float samples.
 pub struct ImageExtension<'a> {
     pixels: Box<dyn ExtensionPixels + 'a>,
     dimensions: Vec<usize>,
@@ -22,7 +28,8 @@ impl<'a> ImageExtension<'a> {
         }
     }
 
-    // Sets EXTNAME, the name readers use to find the extension.
+    // Sets EXTNAME, the name readers use to find the extension. In XISF the
+    // name is also the Image id, which must be an XISF identifier.
     pub fn name(self, extname: &str) -> Self {
         self.keyword(Keyword::string("EXTNAME", extname).with_comment("extension name"))
     }
@@ -41,17 +48,50 @@ impl<'a> ImageExtension<'a> {
     pub(super) fn hdu_bytes(&self) -> Result<Vec<u8>> {
         self.pixels.hdu_bytes(&self.dimensions, &self.keywords)
     }
+
+    // Adds the extension as image `index` of `writer`, with its keywords as
+    // FITSKeyword children and EXTNAME as the id.
+    pub(super) fn add_to_xisf(
+        &self,
+        writer: &mut XisfWriter<Cursor<Vec<u8>>>,
+        index: usize,
+    ) -> crate::xisf::errors::Result<()> {
+        let shape = plane_shape_with_axes(&self.dimensions, XisfError::InvalidGeometry)?;
+        self.pixels.add_xisf_image(writer, shape)?;
+        for keyword in describing_keywords(&self.keywords) {
+            writer.add_image_keyword(index, keyword)?;
+        }
+        let extname = self.keywords.iter().rev().find(|k| k.name == "EXTNAME");
+        if let Some(name) = extname.and_then(|k| k.value.as_ref()?.as_string()) {
+            writer.set_image_id(index, name.trim_end())?;
+        }
+        Ok(())
+    }
 }
 
 // Lets one file hold extensions of different pixel types.
 trait ExtensionPixels {
     fn hdu_bytes(&self, dimensions: &[usize], keywords: &[Keyword]) -> Result<Vec<u8>>;
+
+    fn add_xisf_image(
+        &self,
+        writer: &mut XisfWriter<Cursor<Vec<u8>>>,
+        shape: (usize, usize, usize),
+    ) -> crate::xisf::errors::Result<()>;
 }
 
 impl<T: FitsPixel> ExtensionPixels for &[T] {
     fn hdu_bytes(&self, dimensions: &[usize], keywords: &[Keyword]) -> Result<Vec<u8>> {
         let keywords = stored_fits_keywords::<T>(keywords.to_vec())?;
         image_extension_bytes(&T::stored(self), dimensions, &keywords)
+    }
+
+    fn add_xisf_image(
+        &self,
+        writer: &mut XisfWriter<Cursor<Vec<u8>>>,
+        shape: (usize, usize, usize),
+    ) -> crate::xisf::errors::Result<()> {
+        T::add_xisf_image(self, writer, shape)
     }
 }
 
@@ -244,7 +284,7 @@ mod tests {
     }
 
     #[test]
-    fn extensions_are_refused_for_compressed_and_xisf_output() {
+    fn extensions_are_refused_for_compressed_output() {
         let tmp = tmp_fits();
         let err = AstroImage::new(&STACK[..], [3, 2])
             .compressed(CompressionAlgorithm::Rice)
@@ -252,14 +292,116 @@ mod tests {
             .write_fits(tmp.path())
             .unwrap_err();
         assert!(matches!(err, FitsError::UnsupportedCompression(_)), "{err}");
+    }
+
+    fn xisf_path(dir: &tempfile::TempDir) -> std::path::PathBuf {
+        dir.path().join("stack.xisf")
+    }
+
+    #[test]
+    fn xisf_writes_extensions_as_later_images_with_ids() {
+        use crate::formats::image::ImageSelector;
+        use crate::xisf::reader::XisfFile;
 
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("stack.xisf");
-        let err = AstroImage::new(&STACK[..], [3, 2])
-            .extension(ImageExtension::new(&COUNTS[..], [3, 2]))
+        let path = xisf_path(&dir);
+        AstroImage::new(&STACK[..], [3, 2])
+            .keyword(Keyword::integer("NCOMBINE", 12))
+            .xisf_bounds(-2.0, 65535.0)
+            .extension(
+                ImageExtension::new(&COUNTS[..], [3, 2])
+                    .name("COUNTS")
+                    .keyword(Keyword::string("BUNIT", "frames")),
+            )
+            .write_xisf(&path)
+            .unwrap();
+
+        let file = XisfFile::open(&path).unwrap();
+        assert_eq!(file.num_images(), 2);
+        assert_eq!(file.image_info(0).unwrap().bounds, (-2.0, 65535.0));
+        assert_eq!(file.image_info(1).unwrap().id.as_deref(), Some("COUNTS"));
+        let names = |i| -> Vec<String> {
+            let keywords = file.image_keywords(i).unwrap();
+            keywords.iter().map(|k| k.name.clone()).collect()
+        };
+        assert_eq!(names(0), ["NCOMBINE"]);
+        assert_eq!(names(1), ["EXTNAME", "BUNIT"]);
+
+        let stack = Image::open(&path).unwrap();
+        assert_eq!(stack.pixels.as_f32(), Some(&STACK.to_vec()));
+        let counts = Image::open_selected(&path, ImageSelector::Name("COUNTS")).unwrap();
+        assert_eq!(counts.pixels.as_u32(), Some(&COUNTS.to_vec()));
+        assert_eq!(counts.dimensions, vec![3, 2]);
+    }
+
+    #[test]
+    fn write_to_xisf_writes_extensions_of_every_unsigned_and_float_type() {
+        use crate::formats::image::ImageSelector;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = xisf_path(&dir);
+        let (u8s, u16s, u64s, f64s) = ([1u8, 2], [3u16, 4], [5u64, u64::MAX], [0.5f64, 1.5]);
+        AstroImage::new(&[0.25f32, 0.75][..], [2])
+            .extension(ImageExtension::new(&u8s[..], [2]))
+            .extension(ImageExtension::new(&u16s[..], [2]))
+            .extension(ImageExtension::new(&u64s[..], [2]))
+            .extension(ImageExtension::new(&f64s[..], [2]).name("_weights2"))
+            .write_to(&path)
+            .unwrap();
+        let read = |i| {
+            Image::open_selected(&path, ImageSelector::Index(i))
+                .unwrap()
+                .pixels
+        };
+        assert_eq!(read(1).as_u8(), Some(&u8s.to_vec()));
+        assert_eq!(read(2).as_u16(), Some(&u16s.to_vec()));
+        assert_eq!(read(3).as_u64(), Some(&u64s.to_vec()));
+        assert_eq!(read(4).as_f64(), Some(&f64s.to_vec()));
+    }
+
+    #[test]
+    fn xisf_refuses_signed_extensions_and_names_that_are_not_identifiers() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = xisf_path(&dir);
+        let signed = [-1i16, 1];
+        let err = AstroImage::new(&[0.5f32, 1.0][..], [2])
+            .extension(ImageExtension::new(&signed[..], [2]))
             .write_xisf(&path)
             .unwrap_err();
-        assert!(matches!(err, XisfError::UnsupportedFormat(_)), "{err}");
+        assert!(
+            matches!(&err, XisfError::UnsupportedFormat(m) if m == "XISF has no sample format for i16 pixels"),
+            "{err}"
+        );
+        let err = AstroImage::new(&[0.5f32, 1.0][..], [2])
+            .extension(ImageExtension::new(&COUNTS[..2], [2]).name("SCI-1"))
+            .write_xisf(&path)
+            .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("'SCI-1' is not an XISF identifier"),
+            "{err}"
+        );
+        let err = AstroImage::new(&[0.5f32, 1.0][..], [2])
+            .xisf_bounds(1.0, 0.0)
+            .write_xisf(&path)
+            .unwrap_err();
+        assert!(matches!(err, XisfError::InvalidFormat(_)), "{err}");
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn fits_ignores_xisf_bounds() {
+        let (plain, bounded) = (tmp_fits(), tmp_fits());
+        stack_with_counts(plain.path());
+        AstroImage::new(&STACK[..], [3, 2])
+            .keyword(Keyword::integer("NCOMBINE", 12))
+            .xisf_bounds(0.0, 1.0)
+            .extension(ImageExtension::new(&COUNTS[..], [3, 2]).name("COUNTS"))
+            .write_fits(bounded.path())
+            .unwrap();
+        assert_eq!(
+            std::fs::read(plain.path()).unwrap(),
+            std::fs::read(bounded.path()).unwrap()
+        );
     }
 }
