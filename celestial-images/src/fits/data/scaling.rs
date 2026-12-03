@@ -43,8 +43,10 @@ impl Linear {
         self.scale == 1.0 && exact
     }
 
+    // One rounding, the same as dequantized tiles, so a stored value gives
+    // the same physical value through either path.
     pub(crate) fn apply(&self, stored: f64) -> f64 {
-        self.zero + self.scale * stored
+        libm::fma(self.scale, stored, self.zero)
     }
 
     pub(crate) fn scale(&self) -> f64 {
@@ -114,6 +116,14 @@ mod tests {
         let linear = Linear::from_header(&h, "TSCAL1", "TZERO1").unwrap();
         assert!(!linear.is_offset(U16_OFFSET));
         assert_eq!(linear.apply(3.0), 32774.0);
+    }
+
+    // Rounding the product first gives 1968254.5100000002.
+    #[test]
+    fn apply_rounds_once() {
+        let h = header(&[Keyword::real("BSCALE", 0.001), Keyword::real("BZERO", 0.1)]);
+        let linear = Linear::from_header(&h, "BSCALE", "BZERO").unwrap();
+        assert_eq!(linear.apply(1968254410.0), 1968254.51);
     }
 
     #[test]

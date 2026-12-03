@@ -3,7 +3,6 @@ use crate::core::types::BitPix;
 use crate::fits::data::scaling::{
     integer_value, Linear, I8_OFFSET, U16_OFFSET, U32_OFFSET, U64_OFFSET,
 };
-use crate::fits::errors::FitsError;
 use crate::fits::header::keywords::{Keyword, KeywordValue};
 use crate::fits::header::parser::Header;
 use crate::fits::io::card::has_unwritable_name;
@@ -78,16 +77,6 @@ fn in_stored_range(stored: i128, bitpix: BitPix) -> bool {
         BitPix::F32 | BitPix::F64 => return false,
     };
     (min..=max).contains(&stored)
-}
-
-// U64 tiles are stored as ZBITPIX 64 with BZERO 2^63, which other FITS
-// readers do not decode to the same values.
-pub(in crate::formats) fn u64_tiles_unsupported() -> FitsError {
-    FitsError::UnsupportedCompression(
-        "other FITS readers cannot decode tiles of 64-bit unsigned pixels; \
-         save the image uncompressed"
-            .to_string(),
-    )
 }
 
 pub(super) fn table11_bzero(pixels: &PixelData) -> Option<i128> {

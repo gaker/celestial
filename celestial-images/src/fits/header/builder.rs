@@ -11,8 +11,27 @@ const STANDARD_COMMENTS: [&str; 2] = [
 // header. EXTEND = T (§4.4.2.1) allows extensions to follow. Callers check
 // that every axis length fits an i64.
 pub(crate) fn primary_cards(bitpix: BitPix, dimensions: &[usize]) -> Vec<Keyword> {
+    let mut cards =
+        vec![Keyword::logical("SIMPLE", true).with_comment("file does conform to FITS standard")];
+    cards.extend(array_cards(bitpix, dimensions));
+    cards
+        .push(Keyword::logical("EXTEND", true).with_comment("FITS dataset may contain extensions"));
+    cards
+}
+
+// FITS 4.0 §7.1.1: an IMAGE extension header opens with XTENSION, BITPIX,
+// NAXIS and NAXISn, then PCOUNT = 0 and GCOUNT = 1. Callers check that every
+// axis length fits an i64.
+pub(crate) fn image_extension_cards(bitpix: BitPix, dimensions: &[usize]) -> Vec<Keyword> {
+    let mut cards = vec![Keyword::string("XTENSION", "IMAGE").with_comment("image extension")];
+    cards.extend(array_cards(bitpix, dimensions));
+    cards.push(Keyword::integer("PCOUNT", 0).with_comment("number of random group parameters"));
+    cards.push(Keyword::integer("GCOUNT", 1).with_comment("number of random groups"));
+    cards
+}
+
+fn array_cards(bitpix: BitPix, dimensions: &[usize]) -> Vec<Keyword> {
     let mut cards = vec![
-        Keyword::logical("SIMPLE", true).with_comment("file does conform to FITS standard"),
         Keyword::integer("BITPIX", i64::from(bitpix.value()))
             .with_comment("number of bits per data pixel"),
         Keyword::integer("NAXIS", dimensions.len() as i64).with_comment("number of data axes"),
@@ -21,8 +40,6 @@ pub(crate) fn primary_cards(bitpix: BitPix, dimensions: &[usize]) -> Vec<Keyword
         Keyword::integer(format!("NAXIS{}", i + 1), dim as i64)
             .with_comment(format!("length of data axis {}", i + 1))
     }));
-    cards
-        .push(Keyword::logical("EXTEND", true).with_comment("FITS dataset may contain extensions"));
     cards
 }
 

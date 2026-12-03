@@ -3,6 +3,7 @@ mod atomic_write;
 pub mod fits_pixel;
 pub mod format;
 pub mod image;
+pub mod image_extension;
 pub mod kind;
 pub mod pixel_data;
 mod signed_pixels;

@@ -1,13 +1,12 @@
 use super::atomic_write::write_atomically;
-use super::fits_pixel::FitsPixel;
+use super::fits_pixel::{stored_fits_keywords, FitsPixel};
 use super::format::ImageFormat;
-use super::image::fits_scaling::{stored_keywords, u64_tiles_unsupported};
 use super::image::xisf::write_xisf_file;
+use super::image_extension::ImageExtension;
 use super::kind::ImageKind;
 use crate::core::errors::{ImageError, Result};
 use crate::core::shape::plane_shape_with_axes;
 use crate::fits::compression::CompressionAlgorithm;
-use crate::fits::data::scaling::U64_OFFSET;
 use crate::fits::errors::FitsError;
 use crate::fits::header::keywords::{set_keyword, Keyword};
 use crate::fits::header::metadata;
@@ -26,6 +25,7 @@ pub struct AstroImage<'a, T> {
     wcs: Option<&'a Wcs>,
     compression: Option<CompressionAlgorithm>,
     tile_size: Option<(usize, usize)>,
+    extensions: Vec<ImageExtension<'a>>,
 }
 
 impl<'a, T> AstroImage<'a, T> {
@@ -37,6 +37,7 @@ impl<'a, T> AstroImage<'a, T> {
             wcs: None,
             compression: None,
             tile_size: None,
+            extensions: Vec::new(),
         }
     }
 
@@ -64,6 +65,13 @@ impl<'a, T> AstroImage<'a, T> {
 
     pub fn tile_size(mut self, width: usize, height: usize) -> Self {
         self.tile_size = Some((width, height));
+        self
+    }
+
+    // Appends an IMAGE extension that `write_fits` writes after the primary
+    // image, in the order added.
+    pub fn extension(mut self, extension: ImageExtension<'a>) -> Self {
+        self.extensions.push(extension);
         self
     }
 
@@ -113,15 +121,18 @@ impl<'a, T> AstroImage<'a, T> {
 
     // i8, u16, u32 and u64 samples are stored with the FITS 4.0 Table 11
     // BZERO, which the writer sets. The other types are stored as they are,
-    // with any BZERO and BSCALE the caller sets.
+    // with any BZERO and BSCALE the caller sets. Extensions are written only
+    // to uncompressed files.
     pub fn write_fits<P: AsRef<Path>>(&self, path: P) -> crate::fits::errors::Result<()>
     where
         T: FitsPixel,
     {
-        let keywords = self.fits_keywords()?;
+        let keywords = stored_fits_keywords::<T>(self.build_keywords())?;
         let stored = T::stored(self.data);
-        let bytes = match self.compression {
-            Some(_) if T::OFFSET == Some(U64_OFFSET) => Err(u64_tiles_unsupported()),
+        let mut bytes = match self.compression {
+            Some(_) if !self.extensions.is_empty() => Err(FitsError::UnsupportedCompression(
+                "image extensions cannot follow a tile-compressed image".to_string(),
+            )),
             Some(algorithm) => compressed_image_bytes(
                 &stored,
                 &self.dimensions,
@@ -131,36 +142,21 @@ impl<'a, T> AstroImage<'a, T> {
             ),
             None => primary_image_bytes(&stored, &self.dimensions, &keywords, true),
         }?;
-        Ok(write_atomically(path.as_ref(), &bytes)?)
-    }
-
-    // A scaling card from the caller would describe the stored values a
-    // second time, so an offset type refuses one.
-    fn fits_keywords(&self) -> crate::fits::errors::Result<Vec<Keyword>>
-    where
-        T: FitsPixel,
-    {
-        let keywords = self.build_keywords();
-        let Some(offset) = T::OFFSET else {
-            return Ok(keywords);
-        };
-        let scaling = |k: &Keyword| {
-            k.name.eq_ignore_ascii_case("BZERO") || k.name.eq_ignore_ascii_case("BSCALE")
-        };
-        if keywords.iter().any(scaling) {
-            return Err(FitsError::InvalidFormat(format!(
-                "{} pixels are written with BZERO = {offset} and BSCALE = 1; \
-                 remove the BZERO and BSCALE keywords",
-                T::name()
-            )));
+        for extension in &self.extensions {
+            bytes.extend(extension.hdu_bytes()?);
         }
-        Ok(stored_keywords(&keywords, Some(offset), T::stored_bitpix()))
+        Ok(write_atomically(path.as_ref(), &bytes)?)
     }
 
     pub fn write_xisf<P: AsRef<Path>>(&self, path: P) -> crate::xisf::errors::Result<()>
     where
         T: XisfDataType,
     {
+        if !self.extensions.is_empty() {
+            return Err(XisfError::UnsupportedFormat(
+                "image extensions are written only to FITS files".to_string(),
+            ));
+        }
         let (width, height, channels) =
             plane_shape_with_axes(&self.dimensions, XisfError::InvalidGeometry)?;
         let mut writer = XisfWriter::new(Cursor::new(Vec::new()));

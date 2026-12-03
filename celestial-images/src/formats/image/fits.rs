@@ -1,5 +1,5 @@
 use super::fits_scaling::Form::{Offset, Physical, Plain};
-use super::fits_scaling::{keywords_for_save, loaded_keywords, u64_tiles_unsupported, Scaling};
+use super::fits_scaling::{keywords_for_save, loaded_keywords, Scaling};
 use super::Image;
 use crate::core::errors::{ImageError, Result};
 use crate::core::types::BitPix;
@@ -61,9 +61,6 @@ impl Image {
         algorithm: CompressionAlgorithm,
         tile_size: Option<(usize, usize)>,
     ) -> Result<()> {
-        if matches!(self.pixels, PixelData::U64(_)) {
-            return Err(ImageError::Fits(u64_tiles_unsupported()));
-        }
         self.write_fits(path.as_ref(), Layout::Tiled(algorithm, tile_size))
     }
 

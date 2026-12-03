@@ -100,10 +100,15 @@ fn codec(algorithm: CompressionAlgorithm, bitpix: BitPix) -> Result<Codec> {
         ))
     };
     match (algorithm, bitpix) {
+        // Valid FITS, but cfitsio and funpack refuse ZBITPIX = 64 tiles.
+        (_, BitPix::I64) => Err(FitsError::UnsupportedCompression(
+            "other FITS readers cannot decode tiles of 64-bit integer pixels; \
+             save the image uncompressed"
+                .to_string(),
+        )),
         (CompressionAlgorithm::Rice, BitPix::U8 | BitPix::I16 | BitPix::I32) => Ok(Codec::Rice {
             bytepix: bitpix.bytes_per_pixel(),
         }),
-        (CompressionAlgorithm::Rice, BitPix::I64) => Err(unsupported("64-bit integer pixels")),
         (CompressionAlgorithm::Rice, BitPix::F32 | BitPix::F64) => Err(unsupported(
             "floating-point pixels without lossy quantization, which is not written",
         )),
@@ -277,13 +282,19 @@ mod tests {
         for bitpix in [BitPix::U8, BitPix::I16, BitPix::I32] {
             assert!(codec(Rice, bitpix).is_ok());
         }
-        for bitpix in [BitPix::I64, BitPix::F32, BitPix::F64] {
+        for bitpix in [BitPix::F32, BitPix::F64] {
             assert!(matches!(
                 codec(Rice, bitpix),
                 Err(FitsError::UnsupportedCompression(_))
             ));
             assert!(codec(Gzip, bitpix).is_ok());
             assert!(codec(Gzip2, bitpix).is_ok());
+        }
+        for algorithm in [Rice, Gzip, Gzip2] {
+            assert!(matches!(
+                codec(algorithm, BitPix::I64),
+                Err(FitsError::UnsupportedCompression(_))
+            ));
         }
         for algorithm in [HCompress, Plio] {
             assert!(matches!(

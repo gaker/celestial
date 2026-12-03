@@ -5,7 +5,7 @@ use crate::fits::compression::encode::encode_image;
 use crate::fits::compression::CompressionAlgorithm;
 use crate::fits::data::array::DataArray;
 use crate::fits::errors::{FitsError, Result};
-use crate::fits::header::builder::{primary_cards, primary_header_cards};
+use crate::fits::header::builder::{image_extension_cards, primary_cards, primary_header_cards};
 use crate::fits::header::keywords::Keyword;
 use crate::fits::header::parser::Header;
 use crate::fits::util::checksum;
@@ -21,7 +21,31 @@ pub(crate) fn primary_image_bytes<T: DataArray>(
     with_checksum: bool,
 ) -> Result<Vec<u8>> {
     check_data_length(data.len(), dimensions)?;
-    let mut header = build_primary_header(T::BITPIX, dimensions, keywords);
+    let header = build_primary_header(T::BITPIX, dimensions, keywords);
+    image_hdu_bytes(header, data, with_checksum)
+}
+
+// The bytes of an IMAGE extension HDU holding `data`, with CHECKSUM and
+// DATASUM. Appended after a primary HDU, it makes a multi-HDU file.
+pub(crate) fn image_extension_bytes<T: DataArray>(
+    data: &[T],
+    dimensions: &[usize],
+    keywords: &[Keyword],
+) -> Result<Vec<u8>> {
+    check_data_length(data.len(), dimensions)?;
+    let mut header = Header::new();
+    for card in image_extension_cards(T::BITPIX, dimensions) {
+        header.add_keyword(card);
+    }
+    add_keywords(&mut header, keywords);
+    image_hdu_bytes(header, data, true)
+}
+
+fn image_hdu_bytes<T: DataArray>(
+    mut header: Header,
+    data: &[T],
+    with_checksum: bool,
+) -> Result<Vec<u8>> {
     let mut padded_data = if data.is_empty() {
         Vec::new()
     } else {

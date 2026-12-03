@@ -293,7 +293,7 @@ fn assert_unsupported(result: crate::fits::errors::Result<()>, text: &str) {
 }
 
 #[test]
-fn rice_rejects_floats_and_64_bit_integers_and_names_gzip() {
+fn rice_rejects_floats_and_names_gzip() {
     let tmp = tmp_fits();
     let rice = CompressionAlgorithm::Rice;
     assert_unsupported(
@@ -304,7 +304,21 @@ fn rice_rejects_floats_and_64_bit_integers_and_names_gzip() {
         write(tmp.path(), &[1.0f64; 16], &[4, 4], None, rice),
         "GZIP",
     );
-    assert_unsupported(write(tmp.path(), &[1i64; 16], &[4, 4], None, rice), "GZIP");
+}
+
+#[test]
+fn sixty_four_bit_integer_tiles_are_refused() {
+    let tmp = tmp_fits();
+    for algorithm in [
+        CompressionAlgorithm::Rice,
+        CompressionAlgorithm::Gzip,
+        CompressionAlgorithm::Gzip2,
+    ] {
+        assert_unsupported(
+            write(tmp.path(), &[1i64; 16], &[4, 4], None, algorithm),
+            "save the image uncompressed",
+        );
+    }
 }
 
 #[test]
@@ -460,12 +474,12 @@ const KINDS: [&str; 10] = [
     "U8", "I8", "U16", "I16", "U32", "I32", "U64", "I64", "F32", "F64",
 ];
 
-// U64 is refused for every algorithm, and RICE_1 also refuses I64 and
+// U64 and I64 are refused for every algorithm, and RICE_1 also refuses
 // floats.
 fn written(kind: &str, algorithm: CompressionAlgorithm) -> bool {
     match kind {
-        "U64" => false,
-        "I64" | "F32" | "F64" => algorithm != CompressionAlgorithm::Rice,
+        "U64" | "I64" => false,
+        "F32" | "F64" => algorithm != CompressionAlgorithm::Rice,
         _ => true,
     }
 }
@@ -553,14 +567,17 @@ fn offset_types_store_the_standard_bzero() {
     }
 }
 
-// Other FITS readers cannot decode 64-bit unsigned tiles, so the save is
+// Other FITS readers cannot decode 64-bit integer tiles, so the save is
 // refused before any file is created.
 #[test]
-fn u64_compressed_save_is_refused_and_leaves_no_file() {
+fn sixty_four_bit_compressed_save_is_refused_and_leaves_no_file() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("u64.fits");
-    let image = Image::new(PixelData::U64(vec![0, 1, u64::MAX, 1 << 63]), [2, 2]);
-    for algorithm in WRITTEN {
+    let path = dir.path().join("i64.fits");
+    let images = [
+        Image::new(PixelData::U64(vec![0, 1, u64::MAX, 1 << 63]), [2, 2]),
+        Image::new(PixelData::I64(vec![0, 1, i64::MIN, i64::MAX]), [2, 2]),
+    ];
+    for (image, algorithm) in images.iter().flat_map(|i| WRITTEN.map(|a| (i, a))) {
         match image.save_fits_compressed(&path, algorithm, None) {
             Err(ImageError::Fits(FitsError::UnsupportedCompression(m))) => {
                 assert!(m.contains("uncompressed"), "{m}")

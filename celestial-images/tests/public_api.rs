@@ -5,6 +5,7 @@ use celestial_images::core::types::ByteOrder;
 use celestial_images::fits::data::array::DataArray;
 use celestial_images::fits::io::reader::FitsFile;
 use celestial_images::formats::astro_image::AstroImage;
+use celestial_images::formats::image_extension::ImageExtension;
 use celestial_images::xisf::header::color_space::ColorSpace;
 use celestial_images::xisf::header::image_info::ImageInfo;
 use celestial_images::xisf::header::pixel_storage::PixelStorage;
@@ -76,4 +77,19 @@ fn data_array_is_a_nameable_bound() {
     let file = tempfile::Builder::new().suffix(".fits").tempfile().unwrap();
     write_fits(&[-3i16, 7], file.path());
     assert_eq!(primary_samples::<i16>(file.path()), vec![-3, 7]);
+}
+
+#[test]
+fn image_extension_is_written_after_the_primary_image() {
+    let file = tempfile::Builder::new().suffix(".fits").tempfile().unwrap();
+    let counts = [3u32, 4];
+    AstroImage::new(&[0.5f32, 1.5][..], [2, 1])
+        .extension(ImageExtension::new(&counts[..], [2, 1]).name("COUNTS"))
+        .write_fits(file.path())
+        .unwrap();
+    let mut fits = FitsFile::open(file.path()).unwrap();
+    assert_eq!(fits.num_hdus(), 2);
+    let header = fits.get_header(1).unwrap();
+    assert_eq!(header.get("EXTNAME").as_str(), Some("COUNTS"));
+    assert_eq!(header.get("BZERO").as_i64(), Some(1 << 31));
 }

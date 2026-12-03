@@ -148,17 +148,17 @@ FITS error: Unsupported compression: RICE_1 tiles cannot hold floating-point pix
 FITS error: Unsupported compression: HCOMPRESS_1 tiles cannot be read
 ```
 
-| Codec                   | Read | Write                     |
-|-------------------------|------|---------------------------|
-| `RICE_1`                | yes  | 8, 16 and 32-bit integers |
-| `GZIP_1`, `GZIP_2`      | yes  | every type except `U64`   |
-| `NOCOMPRESS`            | yes  | no                        |
-| Quantized floats        | yes  | no                        |
-| `HCOMPRESS_1`, `PLIO_1` | no   | no                        |
+| Codec                   | Read | Write                             |
+|-------------------------|------|-----------------------------------|
+| `RICE_1`                | yes  | 8, 16 and 32-bit integers         |
+| `GZIP_1`, `GZIP_2`      | yes  | every type except `U64` and `I64` |
+| `NOCOMPRESS`            | yes  | no                                |
+| Quantized floats        | yes  | no                                |
+| `HCOMPRESS_1`, `PLIO_1` | no   | no                                |
 
-Unsigned 64-bit images aren't written compressed with any codec, because
-other FITS readers don't decode those tiles to the same values. Save them
-uncompressed.
+64-bit integer images, `U64` and `I64`, aren't written compressed with any
+codec, because cfitsio and the tools built on it can't decode those tiles.
+Save them uncompressed.
 
 `Image::open` decompresses only the first image in a file. A file with several
 compressed images, such as `mef.fits.fz` in [FITS Files](./fits.md), gives you

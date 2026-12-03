@@ -1,6 +1,9 @@
+use super::image::fits_scaling::stored_keywords;
 use crate::core::types::BitPix;
 use crate::fits::data::array::DataArray;
 use crate::fits::data::scaling::{I8_OFFSET, U16_OFFSET, U32_OFFSET, U64_OFFSET};
+use crate::fits::errors::{FitsError, Result};
+use crate::fits::header::keywords::Keyword;
 use std::borrow::Cow;
 
 // Callers can name `FitsPixel` in bounds but cannot implement it: the
@@ -64,6 +67,25 @@ stored_with_offset!(
     u32 => i32, U32_OFFSET, 1 << 31;
     u64 => i64, U64_OFFSET, 1 << 63
 );
+
+// The cards written over `T` pixels: `keywords` plus the Table 11 BZERO
+// and BSCALE for an offset type. A scaling card from the caller would
+// describe the stored values a second time, so an offset type refuses one.
+pub(super) fn stored_fits_keywords<T: FitsPixel>(keywords: Vec<Keyword>) -> Result<Vec<Keyword>> {
+    let Some(offset) = T::OFFSET else {
+        return Ok(keywords);
+    };
+    let scaling =
+        |k: &Keyword| k.name.eq_ignore_ascii_case("BZERO") || k.name.eq_ignore_ascii_case("BSCALE");
+    if keywords.iter().any(scaling) {
+        return Err(FitsError::InvalidFormat(format!(
+            "{} pixels are written with BZERO = {offset} and BSCALE = 1; \
+             remove the BZERO and BSCALE keywords",
+            T::name()
+        )));
+    }
+    Ok(stored_keywords(&keywords, Some(offset), T::stored_bitpix()))
+}
 
 #[cfg(test)]
 mod tests {

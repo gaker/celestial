@@ -131,7 +131,7 @@ type of the same width with the other signedness, plus a `BZERO` offset, so
 `write_fits` shifts each sample and writes `BZERO` for you. A `Vec<u16>` from
 a camera driver comes back from `Image::open` as `U16`. Since `write_fits`
 sets `BZERO` itself, a `BZERO` or `BSCALE` keyword you pass with one of these
-types is an error. `u64` samples can't be tile-compressed.
+types is an error. `i64` and `u64` samples can't be tile-compressed.
 
 A multi-channel buffer must be planar: every red sample, then every green,
 then every blue, with `dimensions` of `[width, height, 3]`. That's the order
@@ -183,6 +183,64 @@ A file saved again gets fresh cards in place of the old ones.
 
 To write a WCS into an `Image`, add the cards from `wcs.to_keywords()` with
 `set_keyword`. Each `WcsKeyword` converts into a `Keyword` with `From`.
+
+## Keep extra images in the same file
+
+A stack often comes with a second array that belongs to it, such as how many
+frames contributed to each pixel. FITS keeps arrays like that in IMAGE
+extensions after the primary image, so the stack and its counts travel as one
+file. Add each one with `.extension`:
+
+```rust,ignore
+use celestial_images::fits::header::keywords::Keyword;
+use celestial_images::fits::io::reader::FitsFile;
+use celestial_images::formats::astro_image::AstroImage;
+use celestial_images::formats::image_extension::ImageExtension;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // A stacked frame and, for each pixel, how many frames contributed to it
+    let stack = vec![0.1f32; 1600 * 1200];
+    let counts = vec![12u32; 1600 * 1200];
+
+    AstroImage::new(&stack, [1600, 1200])
+        .keyword(Keyword::integer("NCOMBINE", 12).with_comment("frames stacked"))
+        .extension(ImageExtension::new(&counts, [1600, 1200]).name("COUNTS"))
+        .write_fits("m81_stack.fits")?;
+
+    let mut fits = FitsFile::open("m81_stack.fits")?;
+    for index in 0..fits.num_hdus() {
+        let header = fits.get_header(index)?;
+        println!(
+            "HDU {index}: EXTNAME = {:?}, BITPIX = {:?}, BZERO = {:?}, checksums valid: {}",
+            header.get("EXTNAME").as_str(),
+            header.get("BITPIX").as_i64(),
+            header.get("BZERO").as_i64(),
+            fits.validate_hdu_checksum(index)?.all_valid()
+        );
+    }
+    // read_hdu_with_data returns stored values, before BZERO
+    let (_, stored) = fits.read_hdu_with_data::<i32>(1)?;
+    println!("first count: {}", stored[0] as i64 + (1 << 31));
+    Ok(())
+}
+```
+
+```text
+HDU 0: EXTNAME = None, BITPIX = Some(-32), BZERO = None, checksums valid: true
+HDU 1: EXTNAME = Some("COUNTS"), BITPIX = Some(32), BZERO = Some(2147483648), checksums valid: true
+first count: 12
+```
+
+An extension takes any type `write_fits` takes, and its own keywords through
+`keyword` and `keywords`. `name` sets `EXTNAME`, which is how other programs
+find the extension. Its samples are stored the same way as the primary
+image's, so the `u32` counts get `BZERO = 2147483648`, and each HDU gets its
+own checksums. Extensions are written in the order you add them.
+
+`Image::open` reads the primary image and ignores the extensions. Extensions
+can't follow a tile-compressed image, and `write_xisf` refuses an
+`AstroImage` that has any, so the extra arrays are never dropped without
+warning.
 
 ## Compress the output
 
