@@ -782,6 +782,7 @@ mod tests {
             byte_order: ByteOrder::LittleEndian,
             checksum: None,
             block_defect: None,
+            id: None,
         });
 
         // The reader rejects an end tag with no open element, so the fixture
@@ -990,6 +991,7 @@ mod tests {
             byte_order: ByteOrder::LittleEndian,
             checksum: None,
             block_defect: None,
+            id: None,
         };
 
         let normal_data = vec![
@@ -1025,6 +1027,7 @@ mod tests {
             byte_order: ByteOrder::LittleEndian,
             checksum: None,
             block_defect: None,
+            id: None,
         };
 
         let normal_data: Vec<u8> = vec![

@@ -1,4 +1,19 @@
 mod fits;
+
+// A PNG or TIFF file holds one image, which only index 0 selects.
+#[cfg(feature = "standard-formats")]
+fn single_image(format: &str, selector: Option<ImageSelector>) -> Result<()> {
+    match selector {
+        None | Some(ImageSelector::Index(0)) => Ok(()),
+        Some(ImageSelector::Index(index)) => Err(ImageError::InvalidInput(format!(
+            "a {format} file holds one image; index {index} does not exist"
+        ))),
+        Some(ImageSelector::Name(name)) => Err(ImageError::InvalidInput(format!(
+            "a {format} file has no named images; '{name}' does not exist"
+        ))),
+    }
+}
+
 #[cfg(test)]
 mod fits_compressed_tests;
 #[cfg(test)]
@@ -26,6 +41,17 @@ use crate::fits::header::keywords::{find_keyword, find_last_keyword, set_keyword
 use crate::fits::header::parser::Field;
 use crate::xisf::header::property::XisfProperty;
 use std::path::Path;
+
+// Which image of a file `Image::open_selected` reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageSelector<'a> {
+    // FITS: the HDU at this index, 0 for the primary HDU. XISF: the Image
+    // element at this index. PNG and TIFF: only 0.
+    Index(usize),
+    // FITS: the first HDU whose EXTNAME matches, ignoring case. XISF: the
+    // first Image element with this id. PNG and TIFF have no names.
+    Name(&'a str),
+}
 
 #[derive(Debug, Clone)]
 pub struct Image {
@@ -80,28 +106,42 @@ impl Image {
         self.xisf_properties.extend(properties);
     }
 
+    // Reads the first image of the file: for FITS, the first HDU that
+    // holds pixels.
     pub fn open<P: AsRef<Path>>(path: P) -> Result<Self> {
-        let path_ref = path.as_ref();
-        let extension = path_ref
-            .extension()
-            .and_then(|ext| ext.to_str())
-            .unwrap_or("");
+        Self::open_with(path.as_ref(), None)
+    }
+
+    // Reads the image `selector` picks. The image is decoded the same way
+    // as by `open`, so scaling and tile decompression apply.
+    pub fn open_selected<P: AsRef<Path>>(path: P, selector: ImageSelector) -> Result<Self> {
+        Self::open_with(path.as_ref(), Some(selector))
+    }
+
+    fn open_with(path: &Path, selector: Option<ImageSelector>) -> Result<Self> {
+        let extension = path.extension().and_then(|ext| ext.to_str()).unwrap_or("");
 
         let format = match ImageFormat::from_extension(extension) {
             Some(f) => f,
             None => {
-                let mut file = std::fs::File::open(path_ref)?;
+                let mut file = std::fs::File::open(path)?;
                 ImageFormat::detect(&mut file)?
             }
         };
 
         match format {
-            ImageFormat::Fits => Self::open_fits(path_ref),
-            ImageFormat::Xisf => Self::open_xisf(path_ref),
+            ImageFormat::Fits => Self::open_fits(path, selector),
+            ImageFormat::Xisf => Self::open_xisf(path, selector),
             #[cfg(feature = "standard-formats")]
-            ImageFormat::Png => Self::open_png(path_ref),
+            ImageFormat::Png => {
+                single_image("PNG", selector)?;
+                Self::open_png(path)
+            }
             #[cfg(feature = "standard-formats")]
-            ImageFormat::Tiff => Self::open_tiff(path_ref),
+            ImageFormat::Tiff => {
+                single_image("TIFF", selector)?;
+                Self::open_tiff(path)
+            }
         }
     }
 

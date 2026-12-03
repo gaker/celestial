@@ -34,6 +34,9 @@ pub struct ImageInfo {
     pub byte_order: ByteOrder,
     pub(crate) checksum: Option<Checksum>,
     pub(crate) block_defect: Option<BlockDefect>,
+    // The optional `id` attribute that names the image (XISF 1.0 section
+    // 11.5.1).
+    pub id: Option<String>,
 }
 
 impl ImageInfo {
@@ -98,6 +101,7 @@ mod tests {
             byte_order: ByteOrder::LittleEndian,
             checksum: None,
             block_defect: None,
+            id: None,
         }
     }
 
@@ -151,6 +155,7 @@ mod tests {
             byte_order: ByteOrder::BigEndian,
             checksum: None,
             block_defect: None,
+            id: None,
         };
         assert_eq!(img.geometry, vec![1920, 1080, 3]);
         assert!(matches!(img.sample_format, SampleFormat::UInt16));

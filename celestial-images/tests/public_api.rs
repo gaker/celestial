@@ -5,6 +5,7 @@ use celestial_images::core::types::ByteOrder;
 use celestial_images::fits::data::array::DataArray;
 use celestial_images::fits::io::reader::FitsFile;
 use celestial_images::formats::astro_image::AstroImage;
+use celestial_images::formats::image::{Image, ImageSelector};
 use celestial_images::formats::image_extension::ImageExtension;
 use celestial_images::xisf::header::color_space::ColorSpace;
 use celestial_images::xisf::header::image_info::ImageInfo;
@@ -92,4 +93,16 @@ fn image_extension_is_written_after_the_primary_image() {
     let header = fits.get_header(1).unwrap();
     assert_eq!(header.get("EXTNAME").as_str(), Some("COUNTS"));
     assert_eq!(header.get("BZERO").as_i64(), Some(1 << 31));
+}
+
+#[test]
+fn image_selector_reads_an_extension_by_name() {
+    let file = tempfile::Builder::new().suffix(".fits").tempfile().unwrap();
+    let counts = [3u32, u32::MAX];
+    AstroImage::new(&[0.5f32, 1.5][..], [2, 1])
+        .extension(ImageExtension::new(&counts[..], [2, 1]).name("COUNTS"))
+        .write_fits(file.path())
+        .unwrap();
+    let image = Image::open_selected(file.path(), ImageSelector::Name("COUNTS")).unwrap();
+    assert_eq!(image.pixels.as_u32(), Some(&counts.to_vec()));
 }

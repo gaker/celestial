@@ -140,6 +140,7 @@ mod tests {
             byte_order: ByteOrder::LittleEndian,
             checksum: None,
             block_defect: None,
+            id: None,
         }
     }
 

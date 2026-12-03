@@ -193,6 +193,31 @@ fn open_reads_first_image_of_compressed_mef() {
     assert_eq!(img.get("EXTNAME").as_str(), Some("SCI"));
 }
 
+#[test]
+fn open_selected_reads_each_compressed_hdu_of_a_mef() {
+    use crate::fits::io::reader::FitsFile;
+    use crate::formats::image::ImageSelector;
+
+    let path = fixture("mef.fits.fz");
+    let sci = Image::open_selected(&path, ImageSelector::Name("SCI")).unwrap();
+    assert_eq!(
+        sample_bits(&sci.pixels),
+        sample_bits(&Image::open(&path).unwrap().pixels)
+    );
+
+    let flt = Image::open_selected(&path, ImageSelector::Index(2)).unwrap();
+    assert_eq!(flt.dimensions, vec![23, 17]);
+    assert_eq!(flt.get("EXTNAME").as_str(), Some("FLT"));
+    let (_, expected) = FitsFile::open(&path)
+        .unwrap()
+        .read_hdu_with_data::<f32>(2)
+        .unwrap();
+    assert_eq!(
+        sample_bits(&flt.pixels),
+        sample_bits(&PixelData::F32(expected))
+    );
+}
+
 // The FLT image in HDU 2 is quantized Rice with SUBTRACTIVE_DITHER_1. The
 // expected values are astropy 6.0.1's decode: five NaN pixels, and the sum of
 // the other 386 values taken in file order.

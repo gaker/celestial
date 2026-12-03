@@ -195,6 +195,7 @@ file. Add each one with `.extension`:
 use celestial_images::fits::header::keywords::Keyword;
 use celestial_images::fits::io::reader::FitsFile;
 use celestial_images::formats::astro_image::AstroImage;
+use celestial_images::formats::image::{Image, ImageSelector};
 use celestial_images::formats::image_extension::ImageExtension;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -218,9 +219,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             fits.validate_hdu_checksum(index)?.all_valid()
         );
     }
-    // read_hdu_with_data returns stored values, before BZERO
-    let (_, stored) = fits.read_hdu_with_data::<i32>(1)?;
-    println!("first count: {}", stored[0] as i64 + (1 << 31));
+
+    let counts = Image::open_selected("m81_stack.fits", ImageSelector::Name("COUNTS"))?;
+    println!(
+        "COUNTS: {}x{}, first {:?}",
+        counts.width(),
+        counts.height(),
+        counts.pixels.as_u32().map(|c| c[0])
+    );
     Ok(())
 }
 ```
@@ -228,7 +234,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```text
 HDU 0: EXTNAME = None, BITPIX = Some(-32), BZERO = None, checksums valid: true
 HDU 1: EXTNAME = Some("COUNTS"), BITPIX = Some(32), BZERO = Some(2147483648), checksums valid: true
-first count: 12
+COUNTS: 1600x1200, first Some(12)
 ```
 
 An extension takes any type `write_fits` takes, and its own keywords through
@@ -237,8 +243,12 @@ find the extension. Its samples are stored the same way as the primary
 image's, so the `u32` counts get `BZERO = 2147483648`, and each HDU gets its
 own checksums. Extensions are written in the order you add them.
 
-`Image::open` reads the primary image and ignores the extensions. Extensions
-can't follow a tile-compressed image, and `write_xisf` refuses an
+`Image::open` reads the primary image. `Image::open_selected` reads any other
+image by `EXTNAME` or by HDU index, with `BZERO` applied, so the counts come
+back as `u32`. [FITS Files](./fits.md) has more on reading files that hold
+several images.
+
+Extensions can't follow a tile-compressed image, and `write_xisf` refuses an
 `AstroImage` that has any, so the extra arrays are never dropped without
 warning.
 

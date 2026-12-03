@@ -167,6 +167,18 @@ mod tests {
     }
 
     #[test]
+    fn open_selected_reads_the_counts_as_u32() {
+        use crate::formats::image::ImageSelector;
+
+        let tmp = tmp_fits();
+        stack_with_counts(tmp.path());
+        let counts = Image::open_selected(tmp.path(), ImageSelector::Name("COUNTS")).unwrap();
+        assert_eq!(counts.pixels.as_u32(), Some(&COUNTS.to_vec()));
+        assert_eq!(counts.dimensions, vec![3, 2]);
+        assert!(counts.get_keyword("BZERO").is_none());
+    }
+
+    #[test]
     fn image_open_reads_the_primary_image() {
         let tmp = tmp_fits();
         stack_with_counts(tmp.path());

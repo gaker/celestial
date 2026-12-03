@@ -1,6 +1,6 @@
 use super::fits_scaling::Form::{Offset, Physical, Plain};
 use super::fits_scaling::{keywords_for_save, loaded_keywords, Scaling};
-use super::Image;
+use super::{Image, ImageSelector};
 use crate::core::errors::{ImageError, Result};
 use crate::core::types::BitPix;
 use crate::fits::compression::decode::{decode_image, DecodedImage};
@@ -18,14 +18,18 @@ use crate::formats::pixel_data::PixelData;
 use std::path::Path;
 
 impl Image {
-    pub(super) fn open_fits(path: &Path) -> Result<Self> {
+    pub(super) fn open_fits(path: &Path, selector: Option<ImageSelector>) -> Result<Self> {
         let mut fits = FitsFile::open(path).map_err(ImageError::Fits)?;
+        let found = match selector {
+            None => first_image_hdu(&mut fits)?,
+            Some(selector) => selected_image_hdu(&mut fits, selector)?,
+        };
         let DecodedImage {
             header,
             dimensions,
             bitpix,
             data,
-        } = match first_image_hdu(&mut fits)? {
+        } = match found {
             Found::Plain(index) => plain_image(&mut fits, index)?,
             Found::Compressed(index) => {
                 let header = fits.get_header(index)?;
@@ -134,27 +138,68 @@ fn plain_image(
 // the scan error is returned. Random groups (§6) are not an image.
 fn first_image_hdu(fits: &mut FitsFile<FitsReader>) -> crate::fits::errors::Result<Found> {
     for index in 0..fits.num_hdus() {
-        if index > 0 && !may_hold_image(&fits.get_header(index)?) {
-            continue;
-        }
-        let dimensions = match fits.read_hdu(index)? {
-            Hdu::Primary(hdu) => hdu.data_dimensions()?,
-            Hdu::Image(hdu) => hdu.data_dimensions()?,
-            Hdu::BinaryTable(hdu) if hdu.is_compressed_image() => {
-                if has_pixels(hdu.header()) {
-                    return Ok(Found::Compressed(index));
-                }
-                continue;
-            }
-            _ => continue,
-        };
-        // GCOUNT = 0 leaves an empty data unit even when every axis is set.
-        let has_data = fits.hdu_info(index).is_some_and(|info| info.data_size > 0);
-        if has_data && !dimensions.is_empty() && dimensions.iter().all(|&n| n > 0) {
-            return Ok(Found::Plain(index));
+        if let Some(found) = image_at(fits, index)? {
+            return Ok(found);
         }
     }
     Err(no_image(fits)?)
+}
+
+// The HDU at the index, or the first HDU whose EXTNAME matches the name
+// without regard to case, as astropy matches it.
+fn selected_image_hdu(
+    fits: &mut FitsFile<FitsReader>,
+    selector: ImageSelector,
+) -> crate::fits::errors::Result<Found> {
+    let index = match selector {
+        ImageSelector::Index(index) => index,
+        ImageSelector::Name(name) => named_hdu(fits, name)?,
+    };
+    if index >= fits.num_hdus() {
+        return Err(match fits.take_scan_error() {
+            Some(error) => error,
+            None => FitsError::HduNotFound(index),
+        });
+    }
+    image_at(fits, index)?
+        .ok_or_else(|| FitsError::InvalidFormat(format!("HDU {index} holds no image data")))
+}
+
+fn named_hdu(fits: &mut FitsFile<FitsReader>, name: &str) -> crate::fits::errors::Result<usize> {
+    for index in 0..fits.num_hdus() {
+        let header = fits.get_header(index)?;
+        let extname = header.get("EXTNAME").as_str().map(str::trim_end);
+        if extname.is_some_and(|n| n.eq_ignore_ascii_case(name.trim_end())) {
+            return Ok(index);
+        }
+    }
+    Err(match fits.take_scan_error() {
+        Some(error) => error,
+        None => FitsError::InvalidFormat(format!("no HDU has EXTNAME = '{name}'")),
+    })
+}
+
+// The image HDU at `index`, or None when it holds no pixels or is not an
+// image.
+fn image_at(
+    fits: &mut FitsFile<FitsReader>,
+    index: usize,
+) -> crate::fits::errors::Result<Option<Found>> {
+    if index > 0 && !may_hold_image(&fits.get_header(index)?) {
+        return Ok(None);
+    }
+    let dimensions = match fits.read_hdu(index)? {
+        Hdu::Primary(hdu) => hdu.data_dimensions()?,
+        Hdu::Image(hdu) => hdu.data_dimensions()?,
+        Hdu::BinaryTable(hdu) if hdu.is_compressed_image() => {
+            return Ok(has_pixels(hdu.header()).then_some(Found::Compressed(index)));
+        }
+        _ => return Ok(None),
+    };
+    // GCOUNT = 0 leaves an empty data unit even when every axis is set.
+    let has_data = fits.hdu_info(index).is_some_and(|info| info.data_size > 0);
+    let has_pixels = !dimensions.is_empty() && dimensions.iter().all(|&n| n > 0);
+    Ok((has_data && has_pixels).then_some(Found::Plain(index)))
 }
 
 // Why no HDU was found: the scan error, random groups in the primary HDU,
@@ -958,6 +1003,78 @@ mod tests {
         ]);
         let img = Image::open(tmp.path()).unwrap();
         assert_eq!(img.pixels.as_i16(), Some(&vec![7, 8]));
+    }
+
+    fn sci_and_mask_file() -> tempfile::NamedTempFile {
+        let mask: Vec<&str> = I16_PAIR_EXTENSION
+            .iter()
+            .map(|&c| match c {
+                "EXTNAME = 'SCI     '" => "EXTNAME = 'MASK    '",
+                c => c,
+            })
+            .collect();
+        file_with(&[
+            hdu_bytes(EMPTY_PRIMARY, &[]),
+            table_extension(),
+            hdu_bytes(I16_PAIR_EXTENSION, &[0, 5, 0, 6]),
+            hdu_bytes(&mask, &[0, 1, 0, 0]),
+        ])
+    }
+
+    #[test]
+    fn open_selected_reads_an_hdu_by_index_or_extname() {
+        let tmp = sci_and_mask_file();
+        let pixels = |selector| {
+            Image::open_selected(tmp.path(), selector)
+                .unwrap()
+                .pixels
+                .as_i16()
+                .cloned()
+        };
+        assert_eq!(pixels(ImageSelector::Index(2)), Some(vec![5, 6]));
+        assert_eq!(pixels(ImageSelector::Index(3)), Some(vec![1, 0]));
+        assert_eq!(pixels(ImageSelector::Name("MASK")), Some(vec![1, 0]));
+        assert_eq!(pixels(ImageSelector::Name("sci ")), Some(vec![5, 6]));
+    }
+
+    #[test]
+    fn open_selected_errors_name_the_missing_image() {
+        let tmp = sci_and_mask_file();
+        let error = |selector| {
+            Image::open_selected(tmp.path(), selector)
+                .unwrap_err()
+                .to_string()
+        };
+        assert_eq!(
+            error(ImageSelector::Index(0)),
+            "FITS error: Invalid FITS format: HDU 0 holds no image data"
+        );
+        assert_eq!(
+            error(ImageSelector::Index(1)),
+            "FITS error: Invalid FITS format: HDU 1 holds no image data"
+        );
+        assert_eq!(
+            error(ImageSelector::Index(4)),
+            "FITS error: HDU not found: 4"
+        );
+        assert_eq!(
+            error(ImageSelector::Name("FLAT")),
+            "FITS error: Invalid FITS format: no HDU has EXTNAME = 'FLAT'"
+        );
+    }
+
+    #[test]
+    fn open_selected_reports_the_scan_error_past_a_damaged_hdu() {
+        let tmp = file_with(&[hdu_bytes(EMPTY_PRIMARY, &[]), b"garbage!".repeat(360)]);
+        let scanned = FitsFile::open(tmp.path()).unwrap();
+        let scan_error = scanned.scan_error().map(ToString::to_string);
+        assert!(scan_error.is_some());
+        for selector in [ImageSelector::Index(1), ImageSelector::Name("SCI")] {
+            match Image::open_selected(tmp.path(), selector) {
+                Err(ImageError::Fits(e)) => assert_eq!(Some(e.to_string()), scan_error),
+                other => panic!("{selector:?}: {other:?}"),
+            }
+        }
     }
 
     #[test]

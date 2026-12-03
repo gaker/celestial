@@ -218,6 +218,7 @@ mod tests {
                 byte_order: crate::core::types::ByteOrder::LittleEndian,
                 checksum: None,
                 block_defect: None,
+                id: None,
             },
             data: vec![0u8; size as usize],
         }

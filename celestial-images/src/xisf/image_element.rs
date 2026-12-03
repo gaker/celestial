@@ -27,6 +27,7 @@ pub(super) fn image_defaults() -> ImageInfo {
         byte_order: ByteOrder::LittleEndian,
         checksum: None,
         block_defect: None,
+        id: None,
     }
 }
 
@@ -47,6 +48,7 @@ pub(super) fn parse_image_element(element: &BytesStart) -> Result<ImageInfo> {
             "sampleFormat" => info.sample_format = SampleFormat::parse(&value)?,
             "bounds" => bounds = Some(parse_bounds(&value)),
             "colorSpace" => info.color_space = ColorSpace::parse(&value),
+            "id" => info.id = Some(value),
             "pixelStorage" => info.pixel_storage = PixelStorage::parse(&value),
             "location" => {
                 has_location = true;

@@ -262,6 +262,32 @@ mod tests {
     }
 
     #[test]
+    fn open_selected_takes_only_index_0() {
+        use crate::formats::image::ImageSelector;
+
+        let tmp = tmp_png();
+        let original: Vec<u8> = (0u8..4).collect();
+        Image::new(PixelData::U8(original.clone()), [2, 2])
+            .save(tmp.path())
+            .unwrap();
+        let first = Image::open_selected(tmp.path(), ImageSelector::Index(0)).unwrap();
+        assert_eq!(first.pixels.as_u8(), Some(&original));
+        let error = |selector| {
+            Image::open_selected(tmp.path(), selector)
+                .unwrap_err()
+                .to_string()
+        };
+        assert_eq!(
+            error(ImageSelector::Index(1)),
+            "Invalid input: a PNG file holds one image; index 1 does not exist"
+        );
+        assert_eq!(
+            error(ImageSelector::Name("COUNTS")),
+            "Invalid input: a PNG file has no named images; 'COUNTS' does not exist"
+        );
+    }
+
+    #[test]
     fn roundtrip_u8_grayscale() {
         let tmp = tmp_png();
         let original: Vec<u8> = (0u8..64).collect();

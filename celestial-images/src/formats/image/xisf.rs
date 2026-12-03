@@ -1,4 +1,4 @@
-use super::Image;
+use super::{Image, ImageSelector};
 use crate::core::errors::{ImageError, Result};
 use crate::core::shape::plane_shape_with_axes;
 use crate::fits::header::keywords::Keyword;
@@ -17,18 +17,22 @@ use std::io::Cursor;
 use std::path::Path;
 
 impl Image {
-    pub(super) fn open_xisf(path: &Path) -> Result<Self> {
+    pub(super) fn open_xisf(path: &Path, selector: Option<ImageSelector>) -> Result<Self> {
         let mut xisf = XisfFile::open(path).map_err(ImageError::Xisf)?;
-        let info = xisf.image_info(0).ok_or_else(|| {
-            ImageError::Xisf(XisfError::InvalidFormat("No images in file".to_string()))
+        let index = selected_image(&xisf, selector)?;
+        let info = xisf.image_info(index).ok_or_else(|| {
+            ImageError::Xisf(XisfError::InvalidFormat(match index {
+                0 => "No images in file".to_string(),
+                _ => format!("Image {index} not found"),
+            }))
         })?;
         let dimensions = info.geometry.clone();
         let sample_format = info.sample_format.clone();
         let stored_interleaved = info.stores_interleaved();
 
-        let stored = xisf.read_stored_samples(0).map_err(ImageError::Xisf)?;
-        let keywords = describing_keywords(xisf.keywords());
-        let properties = xisf.properties(0).map_err(ImageError::Xisf)?;
+        let stored = xisf.read_stored_samples(index).map_err(ImageError::Xisf)?;
+        let keywords = describing_keywords(xisf.image_keywords(index).unwrap_or_default());
+        let properties = xisf.properties(index).map_err(ImageError::Xisf)?;
         let (keywords, xisf_properties) = with_solution_keywords(keywords, properties);
 
         let pixels = pixel_data(&sample_format, stored);
@@ -167,6 +171,25 @@ fn signed_samples(format: &str, has_float_form: bool) -> XisfError {
         "{format} pixels: XISF 1.0 has no signed integer sample format; \
          convert them with PixelData::signed_to_offset_unsigned{float}"
     ))
+}
+
+// Image 0 by default, or the image at the index, or the first image whose
+// id attribute equals the name.
+fn selected_image(
+    xisf: &XisfFile<std::fs::File>,
+    selector: Option<ImageSelector>,
+) -> Result<usize> {
+    match selector {
+        None => Ok(0),
+        Some(ImageSelector::Index(index)) => Ok(index),
+        Some(ImageSelector::Name(name)) => (0..xisf.num_images())
+            .find(|&i| xisf.image_info(i).and_then(|info| info.id.as_deref()) == Some(name))
+            .ok_or_else(|| {
+                ImageError::Xisf(XisfError::InvalidFormat(format!(
+                    "no Image element has id '{name}'"
+                )))
+            }),
+    }
 }
 
 #[cfg(test)]
@@ -839,6 +862,53 @@ mod tests {
     }
 
     // An XISF file whose FITSKeyword names include ones no FITS card can hold.
+    // The writer sets no id, so the test swaps the second image's
+    // colorSpace="Gray", the default, for an id of the same length.
+    fn two_images_with_an_id() -> tempfile::NamedTempFile {
+        let mut writer = XisfWriter::new(Cursor::new(Vec::new()));
+        writer.add_image(&[1u8, 2, 3, 4], 2, 2, 1).unwrap();
+        writer.add_image(&[10u16, 20], 2, 1, 1).unwrap();
+        let mut bytes = writer.write_to_vec().unwrap();
+        let (from, to) = (b"colorSpace=\"Gray\"", b"id=\"counts-plane\"");
+        let at = bytes
+            .windows(from.len())
+            .enumerate()
+            .filter(|(_, w)| w == from)
+            .nth(1)
+            .unwrap()
+            .0;
+        bytes[at..at + to.len()].copy_from_slice(to);
+        let tmp = tempfile::Builder::new().suffix(".xisf").tempfile().unwrap();
+        std::fs::write(tmp.path(), bytes).unwrap();
+        tmp
+    }
+
+    #[test]
+    fn open_selected_reads_an_image_by_index_or_id() {
+        let tmp = two_images_with_an_id();
+        for selector in [ImageSelector::Index(1), ImageSelector::Name("counts-plane")] {
+            let image = Image::open_selected(tmp.path(), selector).unwrap();
+            assert_eq!(image.pixels.as_u16(), Some(&vec![10, 20]), "{selector:?}");
+            assert_eq!(image.dimensions, vec![2, 1]);
+        }
+        let first = Image::open_selected(tmp.path(), ImageSelector::Index(0)).unwrap();
+        assert_eq!(first.pixels.as_u8(), Some(&vec![1, 2, 3, 4]));
+
+        let error = |selector| {
+            Image::open_selected(tmp.path(), selector)
+                .unwrap_err()
+                .to_string()
+        };
+        assert_eq!(
+            error(ImageSelector::Index(2)),
+            "XISF error: Invalid XISF format: Image 2 not found"
+        );
+        assert_eq!(
+            error(ImageSelector::Name("COUNTS-PLANE")),
+            "XISF error: Invalid XISF format: no Image element has id 'COUNTS-PLANE'"
+        );
+    }
+
     fn open_xisf_with_unwritable_names(dir: &Path) -> Image {
         let long = "X".repeat(80);
         let keywords = format!(

@@ -56,9 +56,16 @@ compressed image reports `CompressedImage`. `Image::open` returned the first
 HDU with pixels, the `SCI` image. The empty primary HDU has no pixels, so it
 was skipped.
 
-`get_image_info` and `read_hdu_with_data` reach the images after the first.
-For a compressed HDU they read `ZNAXISn` and `ZBITPIX`, and
-`read_hdu_with_data` decompresses the tiles:
+To read one of the other images, pass an `ImageSelector` to
+`Image::open_selected`. `ImageSelector::Name("FLT")` picks the first HDU whose
+`EXTNAME` matches, ignoring case, and `ImageSelector::Index(2)` picks HDU 2.
+You get an `Image` decoded the same way `Image::open` decodes the first one,
+with tiles decompressed and `BZERO` and `BSCALE` applied. Selecting a table,
+or an HDU with no pixels, is an error.
+
+To see the stored values instead, use `get_image_info` and
+`read_hdu_with_data`. For a compressed HDU they read `ZNAXISn` and `ZBITPIX`,
+and `read_hdu_with_data` decompresses the tiles:
 
 ```rust,ignore
 use celestial_images::fits::io::reader::FitsFile;
@@ -237,7 +244,7 @@ its groups.
 | Feature                              | Read | Write                    |
 |--------------------------------------|------|--------------------------|
 | Primary and `IMAGE` extension HDUs   | yes  | primary HDU only         |
-| Several image HDUs in one file       | yes  | no                       |
+| Several image HDUs in one file       | yes  | yes, uncompressed        |
 | ASCII and binary tables              | yes  | no                       |
 | Random groups                        | yes  | no                       |
 | `CHECKSUM` and `DATASUM`             | yes  | yes                      |
@@ -245,10 +252,12 @@ its groups.
 | Tile compression: Rice, GZIP 1 and 2 | yes  | yes                      |
 | Tile compression: HCOMPRESS, PLIO    | no   | no                       |
 
-The writers produce one image per file: a primary HDU, or an empty primary HDU
-followed by one compressed image. `Image::open` returns only the first image
-HDU. `FitsFile::read_hdu_with_data` reads any image HDU, compressed or not, as
-stored values without `BZERO` or `BSCALE` applied. [Tile
+`AstroImage` writes a primary image followed by any number of uncompressed
+image extensions, as [Write a New Image](./writing.md) shows. A compressed
+file holds one image: an empty primary HDU followed by the compressed image.
+`Image::open` returns the first image HDU, and `Image::open_selected` returns
+any other. `FitsFile::read_hdu_with_data` reads any image HDU, compressed or
+not, as stored values without `BZERO` or `BSCALE` applied. [Tile
 Compression](./fits-compression.md) covers what each codec supports.
 
 ## Where next

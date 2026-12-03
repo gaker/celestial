@@ -235,6 +235,7 @@ fn image_info(geometry: Vec<usize>, sample_format: SampleFormat, bounds: (f64, f
         byte_order: crate::core::types::ByteOrder::LittleEndian,
         checksum: None,
         block_defect: None,
+        id: None,
     }
 }
 
