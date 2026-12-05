@@ -33,22 +33,22 @@ fn rewrite_pair(keywords: &mut Vec<Keyword>, map: &PixelMap, f: &str, g: &str) -
         (
             old_g
                 .iter()
-                .map(|&(p, q, c)| (q, p, sy * term_sign(p, q) * c + 0.0))
+                .map(|&(p, q, c)| (q, p, sy * term_sign(p, q) * c))
                 .collect(),
             old_f
                 .iter()
-                .map(|&(p, q, c)| (q, p, sx * term_sign(p, q) * c + 0.0))
+                .map(|&(p, q, c)| (q, p, sx * term_sign(p, q) * c))
                 .collect(),
         )
     } else {
         (
             old_f
                 .iter()
-                .map(|&(p, q, c)| (p, q, sx * term_sign(p, q) * c + 0.0))
+                .map(|&(p, q, c)| (p, q, sx * term_sign(p, q) * c))
                 .collect(),
             old_g
                 .iter()
-                .map(|&(p, q, c)| (p, q, sy * term_sign(p, q) * c + 0.0))
+                .map(|&(p, q, c)| (p, q, sy * term_sign(p, q) * c))
                 .collect(),
         )
     };

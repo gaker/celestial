@@ -123,7 +123,8 @@ keywords you give it, so add `ROWORDER` yourself.
 These cards follow the pixels:
 
 - the WCS: `CRPIXj`, the `CD` and `PC` matrices, `CDELTi` with `CROTA2`, and
-  the SIP polynomials `A`, `B`, `AP` and `BP`;
+  the SIP polynomials `A`, `B`, `AP` and `BP`. A header with `CDELTi` alone
+  keeps that form, and a quarter turn adds `CROTA2`;
 - after a quarter turn, `XBINNING` and `YBINNING`, and `XPIXSZ` and `YPIXSZ`,
   trade values;
 - `ROWORDER`, if present, becomes `'TOP-DOWN'`.

@@ -336,6 +336,58 @@ fn bayer_cards_describe_the_displayed_image_and_stay() {
     }
 }
 
+// A signed permutation moves each element without arithmetic, so a negative
+// zero keeps its sign; cfitsio's ffgics reads the angle from it.
+#[test]
+fn matrix_elements_keep_the_sign_of_zero() {
+    let mut image = Image::new(PixelData::U8(vec![0; 20]), vec![5usize, 4]);
+    image.keywords = tan_header(&[
+        ("CD1_1", -2.8e-4),
+        ("CD1_2", -0.0),
+        ("CD2_1", -0.0),
+        ("CD2_2", 2.8e-4),
+    ]);
+    image.set_orientation(Orientation::FlipVertical);
+    image.apply_orientation().unwrap();
+    let bits = |name: &str| number_of(&image, name).map(f64::to_bits);
+    assert_eq!(bits("CD1_1"), Some((-2.8e-4f64).to_bits()));
+    assert_eq!(bits("CD1_2"), Some(0.0f64.to_bits()));
+    assert_eq!(bits("CD2_1"), Some((-0.0f64).to_bits()));
+    assert_eq!(bits("CD2_2"), Some((-2.8e-4f64).to_bits()));
+}
+
+// A header with only CDELT keeps that form, as CDELT with CROTA2 = 0: a
+// mirror negates CDELT, and a quarter turn adds CROTA2. cfitsio's ffgics
+// reads a PC matrix only as a rotation, so a PC reflection would be lost.
+#[test]
+fn cdelt_only_header_gains_no_pc_matrix() {
+    let cdelt = [("CDELT1", -3.25e-4), ("CDELT2", 3.5e-4)];
+    let has_pc = |image: &Image| {
+        image
+            .keywords
+            .iter()
+            .any(|k| cards::cell(&k.name, "PC").is_some())
+    };
+
+    let mut flipped = Image::new(PixelData::U8(vec![0; 20]), vec![5usize, 4]);
+    flipped.keywords = tan_header(&cdelt);
+    flipped.set_orientation(Orientation::FlipVertical);
+    flipped.apply_orientation().unwrap();
+    assert!(!has_pc(&flipped));
+    assert_eq!(number_of(&flipped, "CDELT1"), Some(-3.25e-4));
+    assert_eq!(number_of(&flipped, "CDELT2"), Some(-3.5e-4));
+    assert_eq!(flipped.get_keyword("CROTA2"), None);
+
+    let mut turned = Image::new(PixelData::U8(vec![0; 20]), vec![5usize, 4]);
+    turned.keywords = tan_header(&cdelt);
+    turned.set_orientation(Orientation::Rotate90Cw);
+    turned.apply_orientation().unwrap();
+    assert!(!has_pc(&turned));
+    assert_eq!(number_of(&turned, "CROTA2"), Some(90.0));
+    assert_eq!(number_of(&turned, "CDELT1"), Some(-3.5e-4));
+    assert_eq!(number_of(&turned, "CDELT2"), Some(3.25e-4));
+}
+
 #[test]
 fn quarter_turns_swap_the_x_and_y_cards() {
     let mut image = abc_def(Orientation::Transpose);

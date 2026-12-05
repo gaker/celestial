@@ -55,8 +55,9 @@ fn array_cards(bitpix: BitPix, dimensions: &[usize]) -> Vec<Keyword> {
 }
 
 // `primary_cards` and the standard comments. A header read from a file this
-// crate wrote already holds the comments, so they are added only when
-// `keywords` lacks them, and repeated saves do not repeat them.
+// crate or cfitsio wrote already holds the comments, so they are added only
+// when `keywords` lacks them, and repeated saves do not repeat them. cfitsio
+// starts the text in column 11, so the match ignores surrounding spaces.
 pub(crate) fn primary_header_cards(
     bitpix: BitPix,
     dimensions: &[usize],
@@ -66,10 +67,27 @@ pub(crate) fn primary_header_cards(
     for text in STANDARD_COMMENTS {
         let present = keywords
             .iter()
-            .any(|k| k.name == "COMMENT" && k.comment.as_deref() == Some(text));
+            .any(|k| k.name == "COMMENT" && k.comment.as_deref().map(str::trim) == Some(text));
         if !present {
             cards.push(Keyword::comment(text));
         }
     }
     cards
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // cfitsio writes the standard comments from column 11, so the stored text
+    // starts with two spaces.
+    #[test]
+    fn standard_comments_written_by_cfitsio_are_not_repeated() {
+        let keywords: Vec<Keyword> = STANDARD_COMMENTS
+            .iter()
+            .map(|text| Keyword::commentary("COMMENT".to_string(), format!("  {text}")))
+            .collect();
+        let cards = primary_header_cards(BitPix::U8, &[2, 2], &keywords);
+        assert_eq!(cards, primary_cards(BitPix::U8, &[2, 2]));
+    }
 }
