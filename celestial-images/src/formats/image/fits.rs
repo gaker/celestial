@@ -1,5 +1,6 @@
 use super::fits_scaling::Form::{Offset, Physical, Plain};
 use super::fits_scaling::{keywords_for_save, loaded_keywords, Scaling};
+use super::orientation::{fits_orientation, with_row_order};
 use super::{Image, ImageSelector, OtherHdus};
 use crate::core::errors::{ImageError, Result};
 use crate::core::types::BitPix;
@@ -46,6 +47,7 @@ impl Image {
         // FITS stores multi-channel images planar (all R, then all G, then
         // all B).
         let mut image = Self::from_parts(pixels, dimensions, keywords, Vec::new(), false);
+        image.orientation = fits_orientation(&image.keywords)?;
         image.other_hdus = other_hdus;
         Ok(image)
     }
@@ -78,7 +80,8 @@ impl Image {
         } else {
             std::borrow::Cow::Borrowed(self)
         };
-        let keywords = keywords_for_save(&source.keywords, &source.pixels);
+        let keywords = with_row_order(&source.keywords, self.orientation)?;
+        let keywords = keywords_for_save(&keywords, &source.pixels);
         let target = Target {
             dims: &source.dimensions,
             keywords: &keywords,

@@ -1,6 +1,6 @@
 use super::Image;
 use crate::core::errors::{ImageError, Result};
-use crate::core::shape::{plane_dimensions, plane_shape_with_axes};
+use crate::core::shape::{plane_dimensions, plane_shape, plane_shape_with_axes};
 use crate::formats::atomic_write::write_atomically;
 use crate::formats::pixel_data::PixelData;
 use std::borrow::Cow;
@@ -30,11 +30,14 @@ impl Image {
         Ok(Self::new(pixels, dimensions))
     }
 
+    // PNG records no orientation, so the pixels are written in display
+    // order.
     pub(super) fn save_png(&self, path: &Path) -> Result<()> {
-        let (width, height, channels) =
-            plane_shape_with_axes(&self.dimensions, ImageError::InvalidDimensions)?;
+        plane_shape_with_axes(&self.dimensions, ImageError::InvalidDimensions)?;
+        let (pixels, dimensions) = self.display_pixels()?;
+        let (width, height, channels) = plane_shape(&dimensions);
         let color_type = channels_to_png_color_type(channels)?;
-        let (depth, samples) = match &self.pixels {
+        let (depth, samples) = match pixels.as_ref() {
             PixelData::U8(data) => (png::BitDepth::Eight, Cow::Borrowed(data.as_slice())),
             PixelData::U16(data) => (
                 png::BitDepth::Sixteen,

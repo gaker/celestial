@@ -1,5 +1,6 @@
 use super::metadata::write_metadata;
 use super::{PropertyDataBlock, XisfWriter};
+use crate::core::orientation::Orientation;
 use crate::fits::header::keywords::{is_standard_name, Keyword};
 use crate::fits::io::card::{format_keyword, has_unwritable_name, is_commentary_card, value_text};
 use crate::xisf::errors::{Result, XisfError};
@@ -87,6 +88,9 @@ fn image_element(info: &ImageInfo) -> BytesStart<'static> {
         elem.push_attribute(("bounds", info.format_bounds().as_str()));
     }
     elem.push_attribute(("colorSpace", info.color_space.as_str()));
+    if info.orientation != Orientation::Identity {
+        elem.push_attribute(("orientation", info.orientation.xisf_value()));
+    }
     if info.pixel_storage != PixelStorage::Planar {
         elem.push_attribute(("pixelStorage", info.pixel_storage.as_str()));
     }

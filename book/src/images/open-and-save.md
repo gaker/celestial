@@ -93,12 +93,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut img = Image::open("cygnus.fit")?;
     img.set_keyword(Keyword::string("OBSERVER", "A. Observer"));
     img.set_keyword(Keyword::history("Converted to XISF"));
-    img.remove_keyword("ROWORDER");
+    img.remove_keyword("BAYERPAT");
     img.save("cygnus.xisf")?;
 
     let copy = Image::open("cygnus.xisf")?;
     println!("OBSERVER = {:?}", copy.get("OBSERVER").as_str());
-    println!("ROWORDER = {:?}", copy.get("ROWORDER").as_str());
+    println!("BAYERPAT = {:?}", copy.get("BAYERPAT").as_str());
     println!("same pixels: {}", copy.pixels.as_f32() == img.pixels.as_f32());
     Ok(())
 }
@@ -106,7 +106,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ```text
 OBSERVER = Some("A. Observer")
-ROWORDER = None
+BAYERPAT = None
 same pixels: true
 ```
 
@@ -236,12 +236,18 @@ an XISF file, use `XisfFile` as [XISF Files](./xisf.md) shows.
 With the `standard-formats` feature, `Image` also opens and saves PNG and TIFF
 files. They have no header keywords, so `keywords` comes back empty.
 
+The pixels come back in the order the file stores them, which isn't always
+the order a viewer shows them in: a FITS file usually holds its bottom row
+first. `orientation()` says how to turn them into the picture, and
+[Image Orientation](./orientation.md) covers when to apply it.
+
 ## Where next
 
 - [Write a New Image](./writing.md): build a FITS or XISF file from a pixel
   buffer, with metadata and a WCS.
 - [FITS Files](./fits.md) and [XISF Files](./xisf.md): what each format stores
   and what the crate supports.
+- [Image Orientation](./orientation.md): put the pixels in display order.
 - [Debayering](./debayer.md): turn a one-shot color camera's raw frame into
   RGB.
 - [Solve Your First Image](../solver/first-solve.md): plate-solve an `Image`.

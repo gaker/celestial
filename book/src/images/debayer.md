@@ -121,11 +121,15 @@ BAYERPAT after debayer: None
 the mosaic and the pixels are RGB now. A program that opened the RGB file and
 still found them might try to debayer it a second time.
 
-Some capture programs also write `ROWORDER = 'BOTTOM-UP'`, which means the
-rows are stored bottom row first, or `XBAYROFF` and `YBAYROFF`, which shift
-the pattern by a pixel. Either one changes which pattern describes the data
-as stored. `debayer` doesn't apply any of them, so adjust the pattern before
-you pass it in: with the rows flipped, `RGGB` becomes `GBRG`.
+`BAYERPAT` names the pattern at the top-left corner of the picture, the way
+the sensor maker names it. A file whose rows are stored bottom row first,
+such as a FITS file with `ROWORDER = 'BOTTOM-UP'` or no `ROWORDER` at all,
+holds that corner in its last row, so the pattern of the stored rows can
+differ: with an even number of rows, `RGGB` becomes `GBRG`. Call
+`apply_orientation` before `debayer`, and the pattern in `BAYERPAT` matches
+the pixels. [Image Orientation](./orientation.md) explains why calibration
+comes first. `XBAYROFF` and `YBAYROFF` shift the pattern by a pixel, and
+`debayer` doesn't apply them, so pick the shifted pattern yourself.
 
 ## Debayer SER frames
 
@@ -217,7 +221,8 @@ frames, where the fringes average out, bilinear is the usual choice.
 - The four RGB patterns are supported. CMY sensors and X-Trans sensors, which
   use a 6 x 6 tile, aren't.
 - `Image::debayer` doesn't read `BAYERPAT`, `ROWORDER`, `XBAYROFF` or
-  `YBAYROFF`. It removes `BAYERPAT`, `XBAYROFF` and `YBAYROFF`.
+  `YBAYROFF`, and debayers the pixels in stored order. It removes `BAYERPAT`,
+  `XBAYROFF` and `YBAYROFF`.
 
 ## Where next
 

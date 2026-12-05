@@ -72,13 +72,14 @@ impl StfParams {
     }
 }
 
-// The result keeps the source's keywords and XISF properties. Its samples
-// are no longer the stored values, so a BLANK card would mark the wrong
-// pixels.
+// The result keeps the source's keywords, XISF properties and orientation.
+// Its samples are no longer the stored values, so a BLANK card would mark
+// the wrong pixels.
 fn with_pixels(source: &Image, pixels: PixelData) -> Image {
     let mut img = Image::new(pixels, source.dimensions.clone());
     img.keywords = source.keywords.clone();
     img.xisf_properties = source.xisf_properties.clone();
+    img.set_orientation(source.orientation());
     img.remove_keyword("BLANK");
     img
 }

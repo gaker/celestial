@@ -1,3 +1,4 @@
+use crate::core::orientation::Orientation;
 use crate::core::types::ByteOrder;
 use crate::fits::header::keywords::Keyword;
 use crate::xisf::errors::{Result, XisfError};
@@ -37,6 +38,9 @@ pub struct ImageInfo {
     // The optional `id` attribute that names the image (XISF 1.0 section
     // 11.5.1).
     pub id: Option<String>,
+    // The optional `orientation` attribute: how a viewer turns the stored
+    // pixels into the displayed image (XISF 1.0 section 11.5.2).
+    pub orientation: Orientation,
 }
 
 impl ImageInfo {
@@ -102,6 +106,7 @@ mod tests {
             checksum: None,
             block_defect: None,
             id: None,
+            orientation: Orientation::Identity,
         }
     }
 
@@ -156,6 +161,7 @@ mod tests {
             checksum: None,
             block_defect: None,
             id: None,
+            orientation: Orientation::Identity,
         };
         assert_eq!(img.geometry, vec![1920, 1080, 3]);
         assert!(matches!(img.sample_format, SampleFormat::UInt16));

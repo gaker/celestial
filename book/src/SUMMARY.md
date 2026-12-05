@@ -46,6 +46,7 @@
 # Images
 
 - [Open and Save Images](./images/open-and-save.md)
+- [Image Orientation](./images/orientation.md)
 - [Write a New Image](./images/writing.md)
 - [FITS Files](./images/fits.md)
 - [Tile Compression](./images/fits-compression.md)

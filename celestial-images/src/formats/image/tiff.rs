@@ -1,11 +1,13 @@
 use super::Image;
 use crate::core::errors::{ImageError, Result};
+use crate::core::orientation::Orientation;
 use crate::core::shape::{plane_dimensions, plane_shape_with_axes};
 use crate::formats::atomic_write::write_atomically;
 use crate::formats::pixel_data::PixelData;
 use std::io::Cursor;
 use std::path::Path;
 use tiff::encoder::{colortype, TiffEncoder};
+use tiff::tags::Tag;
 use tiff::ColorType;
 
 impl Image {
@@ -25,6 +27,7 @@ impl Image {
         // interleaved R/G/B samples as 3× as many grayscale pixels.
         let colortype = decoder.colortype().map_err(decode_error)?;
         check_sample_depth(colortype)?;
+        let orientation = stored_orientation(&mut decoder)?;
         let image = decoder.read_image().map_err(decode_error)?;
 
         let pixels = decode_tiff_image(image)?;
@@ -41,7 +44,9 @@ impl Image {
         let samples = reconcile_samples(pixels.len(), pixel_count, colortype)?;
         let pixels = pixels.keep_leading_samples(actual, samples);
         let dimensions = plane_dimensions(width as usize, height as usize, samples);
-        Ok(Self::new(pixels, dimensions))
+        let mut image = Self::new(pixels, dimensions);
+        image.orientation = orientation;
+        Ok(image)
     }
 
     // The file is encoded in memory first, so a pixel type TIFF cannot hold
@@ -52,13 +57,13 @@ impl Image {
         let mut buffer = Cursor::new(Vec::new());
         let mut encoder = TiffEncoder::new(&mut buffer).map_err(encode_error)?;
 
-        write_tiff_image(
-            &self.pixels,
-            &mut encoder,
-            width as u32,
-            height as u32,
-            channels,
-        )?;
+        let target = Target {
+            encoder: &mut encoder,
+            width: width as u32,
+            height: height as u32,
+            orientation: self.orientation,
+        };
+        write_tiff_image(&self.pixels, target, channels)?;
         Ok(write_atomically(path, &buffer.into_inner())?)
     }
 }
@@ -172,31 +177,60 @@ fn decode_tiff_image(image: tiff::decoder::DecodingResult) -> Result<PixelData> 
     }
 }
 
-fn write_tiff_image(
-    pixels: &PixelData,
-    encoder: &mut TiffEncoder<&mut Cursor<Vec<u8>>>,
+// TIFF 6.0 tag 274. A file without it is in display order.
+fn stored_orientation<R: std::io::Read + std::io::Seek>(
+    decoder: &mut tiff::decoder::Decoder<R>,
+) -> Result<Orientation> {
+    let tag = decoder
+        .find_tag_unsigned::<u16>(Tag::Orientation)
+        .map_err(decode_error)?;
+    match tag {
+        None => Ok(Orientation::Identity),
+        Some(value) => Orientation::from_tiff(value).ok_or_else(|| {
+            ImageError::Tiff(format!(
+                "Orientation = {value} is not one of the values 1 to 8"
+            ))
+        }),
+    }
+}
+
+struct Target<'a, 'b> {
+    encoder: &'a mut TiffEncoder<&'b mut Cursor<Vec<u8>>>,
     width: u32,
     height: u32,
-    channels: usize,
-) -> Result<()> {
+    orientation: Orientation,
+}
+
+impl Target<'_, '_> {
+    fn write<C: colortype::ColorType>(self, data: &[C::Inner]) -> tiff::TiffResult<()>
+    where
+        [C::Inner]: tiff::encoder::TiffValue,
+    {
+        let mut image = self.encoder.new_image::<C>(self.width, self.height)?;
+        if self.orientation != Orientation::Identity {
+            image
+                .encoder()
+                .write_tag(Tag::Orientation, self.orientation.tiff_value())?;
+        }
+        image.write_data(data)
+    }
+}
+
+fn write_tiff_image(pixels: &PixelData, target: Target, channels: usize) -> Result<()> {
     match (pixels, channels) {
-        (PixelData::U8(data), 1) => encoder.write_image::<colortype::Gray8>(width, height, data),
-        (PixelData::U8(data), 3) => encoder.write_image::<colortype::RGB8>(width, height, data),
-        (PixelData::U16(data), 1) => encoder.write_image::<colortype::Gray16>(width, height, data),
-        (PixelData::U16(data), 3) => encoder.write_image::<colortype::RGB16>(width, height, data),
-        (PixelData::I8(data), 1) => encoder.write_image::<colortype::GrayI8>(width, height, data),
-        (PixelData::U32(data), 1) => encoder.write_image::<colortype::Gray32>(width, height, data),
-        (PixelData::U32(data), 3) => encoder.write_image::<colortype::RGB32>(width, height, data),
-        (PixelData::I32(data), 1) => encoder.write_image::<colortype::GrayI32>(width, height, data),
-        (PixelData::U64(data), 1) => encoder.write_image::<colortype::Gray64>(width, height, data),
-        (PixelData::U64(data), 3) => encoder.write_image::<colortype::RGB64>(width, height, data),
-        (PixelData::I64(data), 1) => encoder.write_image::<colortype::GrayI64>(width, height, data),
-        (PixelData::F32(data), 1) => {
-            encoder.write_image::<colortype::Gray32Float>(width, height, data)
-        }
-        (PixelData::F32(data), 3) => {
-            encoder.write_image::<colortype::RGB32Float>(width, height, data)
-        }
+        (PixelData::U8(data), 1) => target.write::<colortype::Gray8>(data),
+        (PixelData::U8(data), 3) => target.write::<colortype::RGB8>(data),
+        (PixelData::U16(data), 1) => target.write::<colortype::Gray16>(data),
+        (PixelData::U16(data), 3) => target.write::<colortype::RGB16>(data),
+        (PixelData::I8(data), 1) => target.write::<colortype::GrayI8>(data),
+        (PixelData::U32(data), 1) => target.write::<colortype::Gray32>(data),
+        (PixelData::U32(data), 3) => target.write::<colortype::RGB32>(data),
+        (PixelData::I32(data), 1) => target.write::<colortype::GrayI32>(data),
+        (PixelData::U64(data), 1) => target.write::<colortype::Gray64>(data),
+        (PixelData::U64(data), 3) => target.write::<colortype::RGB64>(data),
+        (PixelData::I64(data), 1) => target.write::<colortype::GrayI64>(data),
+        (PixelData::F32(data), 1) => target.write::<colortype::Gray32Float>(data),
+        (PixelData::F32(data), 3) => target.write::<colortype::RGB32Float>(data),
         _ => return Err(ImageError::UnsupportedFormat),
     }
     .map_err(encode_error)

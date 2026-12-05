@@ -179,7 +179,10 @@ XBINNING = Some(Integer(1))
 ```
 
 `Image::save` writes `DATASUM` and `CHECKSUM` cards, as `write_fits` does.
-A file saved again gets fresh cards in place of the old ones.
+A file saved again gets fresh cards in place of the old ones. It also writes
+`ROWORDER = 'TOP-DOWN'`, since `Image::new` takes the top row first, as
+camera drivers deliver it. A buffer with the bottom row first needs
+`set_orientation`, which [Image Orientation](./orientation.md) describes.
 
 To write a WCS into an `Image`, add the cards from `wcs.to_keywords()` with
 `set_keyword`. Each `WcsKeyword` converts into a `Keyword` with `From`.

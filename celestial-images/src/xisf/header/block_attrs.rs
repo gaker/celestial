@@ -119,6 +119,7 @@ fn parse_byte_order(value: &str) -> Result<ByteOrder> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::orientation::Orientation;
     use crate::xisf::header::color_space::ColorSpace;
     use crate::xisf::header::compression::XisfCompression;
     use crate::xisf::header::location::DataLocation;
@@ -141,6 +142,7 @@ mod tests {
             checksum: None,
             block_defect: None,
             id: None,
+            orientation: Orientation::Identity,
         }
     }
 

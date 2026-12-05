@@ -278,6 +278,7 @@ pub(crate) fn attribute_text(attr: &Attribute) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::orientation::Orientation;
     use crate::core::types::ByteOrder;
     use crate::fits::header::keywords::KeywordValue;
     use crate::xisf::header::block_attrs::BlockDefect;
@@ -783,6 +784,7 @@ mod tests {
             checksum: None,
             block_defect: None,
             id: None,
+            orientation: Orientation::Identity,
         });
 
         // The reader rejects an end tag with no open element, so the fixture
@@ -992,6 +994,7 @@ mod tests {
             checksum: None,
             block_defect: None,
             id: None,
+            orientation: Orientation::Identity,
         };
 
         let normal_data = vec![
@@ -1028,6 +1031,7 @@ mod tests {
             checksum: None,
             block_defect: None,
             id: None,
+            orientation: Orientation::Identity,
         };
 
         let normal_data: Vec<u8> = vec![

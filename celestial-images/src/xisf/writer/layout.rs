@@ -199,6 +199,7 @@ pub(super) fn validate_data_length(data_len: usize, geometry: &[usize]) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::orientation::Orientation;
     use crate::xisf::header::image_info::ImageInfo;
     use crate::xisf::header::property::{XisfProperty, XisfPropertyValue};
 
@@ -219,6 +220,7 @@ mod tests {
                 checksum: None,
                 block_defect: None,
                 id: None,
+                orientation: Orientation::Identity,
             },
             data: vec![0u8; size as usize],
             keywords: Vec::new(),

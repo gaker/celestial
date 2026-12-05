@@ -1,3 +1,4 @@
+use crate::core::orientation::Orientation;
 use crate::core::types::ByteOrder;
 use crate::xisf::errors::{Result, XisfError};
 use crate::xisf::header::block_attrs::BlockAttrs;
@@ -28,6 +29,7 @@ pub(super) fn image_defaults() -> ImageInfo {
         checksum: None,
         block_defect: None,
         id: None,
+        orientation: Orientation::Identity,
     }
 }
 
@@ -49,6 +51,7 @@ pub(super) fn parse_image_element(element: &BytesStart) -> Result<ImageInfo> {
             "bounds" => bounds = Some(parse_bounds(&value)),
             "colorSpace" => info.color_space = ColorSpace::parse(&value),
             "id" => info.id = Some(value),
+            "orientation" => info.orientation = parse_orientation(&value)?,
             "pixelStorage" => info.pixel_storage = PixelStorage::parse(&value),
             "location" => {
                 has_location = true;
@@ -63,6 +66,15 @@ pub(super) fn parse_image_element(element: &BytesStart) -> Result<ImageInfo> {
     }
     apply_bounds(&mut info, &mut block, bounds);
     Ok(block.into_image_info(info))
+}
+
+// XISF 1.0 section 11.5.2 lists the eight values.
+fn parse_orientation(value: &str) -> Result<Orientation> {
+    Orientation::from_xisf(value).ok_or_else(|| {
+        XisfError::InvalidFormat(format!(
+            "orientation=\"{value}\" is not an XISF orientation"
+        ))
+    })
 }
 
 fn record_missing_location(info: &mut ImageInfo) {

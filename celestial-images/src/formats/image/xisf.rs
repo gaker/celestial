@@ -29,6 +29,7 @@ impl Image {
         let dimensions = info.geometry.clone();
         let sample_format = info.sample_format.clone();
         let stored_interleaved = info.stores_interleaved();
+        let orientation = info.orientation;
 
         let stored = xisf.read_stored_samples(index).map_err(ImageError::Xisf)?;
         let keywords = describing_keywords(xisf.image_keywords(index).unwrap_or_default());
@@ -36,13 +37,15 @@ impl Image {
         let (keywords, xisf_properties) = with_solution_keywords(keywords, properties);
 
         let pixels = pixel_data(&sample_format, stored);
-        Ok(Self::from_parts(
+        let mut image = Self::from_parts(
             pixels,
             dimensions,
             keywords,
             xisf_properties,
             stored_interleaved,
-        ))
+        );
+        image.orientation = orientation;
+        Ok(image)
     }
 
     pub(super) fn save_xisf(&self, path: &Path) -> Result<()> {
@@ -57,6 +60,9 @@ impl Image {
         } else {
             write_xisf_pixels(&mut writer, &self.pixels, width, height, channels)?;
         }
+        writer
+            .set_image_orientation(0, self.orientation)
+            .map_err(ImageError::Xisf)?;
 
         write_xisf_file(writer, &self.keywords, &self.xisf_properties, path)
             .map_err(ImageError::Xisf)
@@ -936,12 +942,12 @@ mod tests {
     }
 
     // The names a save writes for the image's keywords, without the cards
-    // the FITS writer adds for the data unit, its checksums and the FITS standard
-    // reference.
+    // the FITS writer adds for the data unit, its checksums, its row order
+    // and the FITS standard reference.
     fn saved_names(img: &Image, path: &Path) -> Vec<String> {
         let added = [
             "SIMPLE", "BITPIX", "NAXIS", "NAXIS1", "NAXIS2", "EXTEND", "COMMENT", "DATASUM",
-            "CHECKSUM",
+            "CHECKSUM", "ROWORDER",
         ];
         img.save(path).unwrap();
         Image::open(path)

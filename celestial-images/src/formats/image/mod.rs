@@ -22,6 +22,7 @@ mod fits_compressed_write_tests;
 mod fits_other_hdus_tests;
 pub(super) mod fits_scaling;
 mod metadata;
+mod orientation;
 pub(crate) mod processing;
 
 #[cfg(feature = "standard-formats")]
@@ -37,6 +38,7 @@ use super::format::ImageFormat;
 use super::kind::ImageKind;
 use super::pixel_data::{with_samples, PixelData};
 use crate::core::errors::{ImageError, Result};
+use crate::core::orientation::Orientation;
 use crate::core::sample_order::to_planar;
 use crate::core::shape::plane_shape;
 use crate::fits::header::keywords::{find_keyword, find_last_keyword, set_keyword, Keyword};
@@ -62,6 +64,7 @@ pub struct Image {
     pub dimensions: Vec<usize>,
     pub keywords: Vec<Keyword>,
     pub xisf_properties: Vec<XisfProperty>,
+    orientation: Orientation,
     other_hdus: OtherHdus,
 }
 
@@ -84,6 +87,7 @@ impl Image {
             dimensions: dimensions.into(),
             keywords: Vec::new(),
             xisf_properties: Vec::new(),
+            orientation: Orientation::Identity,
             other_hdus: OtherHdus::default(),
         }
     }
@@ -103,6 +107,7 @@ impl Image {
             dimensions,
             keywords,
             xisf_properties,
+            orientation: Orientation::Identity,
             other_hdus: OtherHdus::default(),
         };
         match (stored_interleaved, img.has_rgb_planes()) {

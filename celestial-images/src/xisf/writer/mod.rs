@@ -6,6 +6,7 @@ mod xml;
 
 use data_type::XisfDataType;
 
+use crate::core::orientation::Orientation;
 use crate::core::shape::plane_dimensions;
 use crate::fits::header::keywords::{set_keyword, Keyword};
 use crate::xisf::errors::{Result, XisfError};
@@ -155,6 +156,13 @@ impl<W: Write + Seek> XisfWriter<W> {
         Ok(())
     }
 
+    // Sets the orientation attribute of image `image`.
+    pub fn set_image_orientation(&mut self, image: usize, orientation: Orientation) -> Result<()> {
+        let data = self.images.get_mut(image).ok_or_else(|| no_image(image))?;
+        data.info.orientation = orientation;
+        Ok(())
+    }
+
     // Keywords and properties added here belong to image 0. Replaces every
     // keyword of the same name with one; `add_keyword` appends.
     pub fn set_keyword(&mut self, name: &str, value: &str) {
@@ -294,6 +302,7 @@ fn image_info(geometry: Vec<usize>, sample_format: SampleFormat, bounds: (f64, f
         checksum: None,
         block_defect: None,
         id: None,
+        orientation: Orientation::Identity,
     }
 }
 
