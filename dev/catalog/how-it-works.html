@@ -36,7 +36,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-d3669b6c.js";
+            window.path_to_searchindex_js = "../searchindex-705aae48.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-1af05ec6.js"></script>
@@ -239,7 +239,7 @@ there, so a search never reads past the end of the map. Opening a version
 1 file fails with a message to rebuild it: version 1 numbered some cells
 wrongly, and its stars would land in the wrong places.</p>
 <h2 id="what-the-order-and-the-cap-trade"><a class="header" href="#what-the-order-and-the-cap-trade">What the order and the cap trade</a></h2>
-<p>A catalog to magnitude 18.5 has more than 419 million stars. Almost all of them are
+<p>A catalog to magnitude 18.5 has 416 million stars. Almost all of them are
 faint stars along the Milky Way, and few uses need them all. <code>forge</code>
 thins them with a <strong>cap</strong>: each cell keeps only its brightest N stars.
 Two settings then decide what’s in the file: the order sets the cell
@@ -286,20 +286,20 @@ reaches it.</p>
 <h2 id="where-the-stars-come-from"><a class="header" href="#where-the-stars-come-from">Where the stars come from</a></h2>
 <p><code>forge</code> builds the file from two sources:</p>
 <ul>
-<li><strong>Gaia DR3</strong>, every star brighter than the magnitude limit, G 18.5 for
+<li><strong>Gaia DR4</strong>, every star brighter than the magnitude limit, G 18.5 for
 the pre-built files. Positions, proper motions and parallaxes are at
-J2016.0.</li>
+J2017.5.</li>
 <li><strong>Hipparcos</strong>, from the new reduction of van Leeuwen (2007), for stars
-brighter than Hp 7.5. Gaia has no 5- or 6-parameter astrometry for some
-of the brightest stars, and Hipparcos fills them in. <code>forge</code> moves each
-Hipparcos position from J1991.25 to J2016.0, so the whole file has one
+brighter than Hp 7.5. Gaia has no parallax or proper motion for some of
+the brightest stars, and Hipparcos fills them in. <code>forge</code> moves each
+Hipparcos position from J1991.25 to J2017.5, so the whole file has one
 epoch.</li>
 </ul>
-<p>A star in both catalogs keeps its Gaia record when Gaia has a 5- or
-6-parameter solution for it, and its Hipparcos record otherwise. <code>forge</code>
-finds the stars in both through Gaia’s Hipparcos cross-match table. The
-table has no entry for about 4,200 of the 23,270 Hipparcos stars, and
-<code>forge</code> pairs about 4,100 of those with the nearest Gaia record within 2″
+<p>A star in both catalogs keeps its Gaia record when Gaia measured its
+parallax and proper motion, and its Hipparcos record otherwise. <code>forge</code>
+finds the stars in both through Gaia’s Hipparcos cross-match. The
+cross-match gives no DR4 source for 4,872 of the 23,270 Hipparcos stars,
+and <code>forge</code> pairs 4,776 of those with the nearest Gaia record within 2″
 of the right magnitude. <a href="./forge.html#merge">Build a Catalog with forge</a>
 gives the limits.</p>
 <h2 id="edge-cases"><a class="header" href="#edge-cases">Edge cases</a></h2>
@@ -309,8 +309,8 @@ more searches the whole sky, and for the full file that’s 111 million
 results at 80 bytes each, about 8.9 GB. To visit every star, loop over
 the cells with <code>Catalog::stars_in_pixel</code> instead.</li>
 <li><strong>Fast-moving stars near the edge of a search.</strong> A search picks cells
-by the stored J2016.0 positions, then matches on the moved ones. A star
-that was outside every cell the circle touches in 2016, but has moved
+by the stored J2017.5 positions, then matches on the moved ones. A star
+that was outside every cell the circle touches in 2017, but has moved
 inside the circle by your date, isn’t returned. Barnard’s Star, the
 fastest, moves 10.4″ a year, so even ten years from the catalog epoch
 this needs a fast star within about 2′ of the circle’s edge.</li>

@@ -36,7 +36,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-d3669b6c.js";
+            window.path_to_searchindex_js = "../searchindex-705aae48.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-1af05ec6.js"></script>
@@ -182,7 +182,7 @@ rotation. Finding that out from the stars in the image is called plate
 solving, and the answer is a WCS (World Coordinate System), the mapping
 from pixel coordinates to sky coordinates that FITS headers store.</p>
 <p><code>celestial-solver</code> is a plate solver. It detects the stars in your image,
-matches them against a Gaia DR3 and Hipparcos star catalog, and fits a WCS
+matches them against a Gaia DR4 and Hipparcos star catalog, and fits a WCS
 with lens distortion terms. This page solves one image from the command
 line and then from Rust.</p>
 <h2 id="what-you-need"><a class="header" href="#what-you-need">What you need</a></h2>
@@ -205,12 +205,12 @@ SCT. Point <code>image-solver</code> at the image and the catalog:</p>
 <pre><code class="language-sh">image-solver --image m106.fit --catalog catalog-standard.bin
 </code></pre>
 <pre><code class="language-text">================================================================================
-Creation time ............ 2026-11-29 17:42:41 UTC
-Creation software ........ Celestial Image Solver v0.1.1-alpha.2
-Reference catalog ........ Gaia DR3 - Celestial Catalog v0.1.1-alpha.2
+Creation time ............ 2026-12-09 07:21:03 UTC
+Creation software ........ Celestial Image Solver v0.4.0
+Reference catalog ........ Gaia - Celestial Catalog v0.4.0
 Linear transformation matrix (sky = matrix * pixel):
- -1.17033237e-5  +1.59491498e-4  -1.26803744e-1
- -1.59558955e-4  -1.18413163e-5  +1.96232683e-1
+ -1.17033156e-5  +1.59491503e-4  -1.26803757e-1
+ -1.59558898e-4  -1.18409409e-5  +1.96232285e-1
 Projection ............... Gnomonic (TAN-SIP)
 Projection origin ........ [1164.500000 880.500000] px -&gt; [RA: 12 18 54.266  Dec: +47 18 38.81]
 Resolution ............... 0.575 arcsec/px (linear approximation)
@@ -221,38 +221,38 @@ Focal distance ........... 2725.60 mm
 Pixel size ............... 7.60 um
 Field of view ............ 22' 18.6" x 16' 52.5"
 Image dimensions ......... 2328 x 1760 px
-Image center ............. RA: 12 18 54.240  Dec: +47 18 39.12  ex: -0.026787 px  ey: -0.025739 px
+Image center ............. RA: 12 18 54.240  Dec: +47 18 39.12  ex: -0.027108 px  ey: -0.025952 px
 Image bounds:
-   top-left          RA: 12 18 09.389  Dec: +47 30 21.12  ex: +0.011043 px  ey: +0.014759 px
-   top-right         RA: 12 17 59.911  Dec: +47 08 08.03  ex: -0.019714 px  ey: +0.026397 px
-   bottom-left       RA: 12 19 48.782  Dec: +47 29 06.58  ex: +0.016245 px  ey: -0.003358 px
-   bottom-right      RA: 12 19 38.740  Dec: +47 06 55.42  ex: +0.002875 px  ey: -0.030406 px
+   top-left          RA: 12 18 09.389  Dec: +47 30 21.12  ex: +0.011132 px  ey: +0.014848 px
+   top-right         RA: 12 17 59.911  Dec: +47 08 08.02  ex: -0.019177 px  ey: +0.026502 px
+   bottom-left       RA: 12 19 48.782  Dec: +47 29 06.59  ex: +0.016334 px  ey: -0.003343 px
+   bottom-right      RA: 12 19 38.740  Dec: +47 06 55.42  ex: +0.002807 px  ey: -0.030419 px
 SIP distortion order ..... A=3, B=3
-  A_2_0  +7.960367e-7
-  A_1_1  -6.321852e-7
-  A_0_2  +1.379057e-7
-  A_3_0  -1.541029e-9
-  A_2_1  -4.614312e-10
-  A_1_2  -2.109124e-9
-  A_0_3  -7.964577e-10
-  B_2_0  -1.469285e-7
-  B_1_1  +4.951556e-7
-  B_0_2  -5.844659e-7
-  B_3_0  -5.513422e-10
-  B_2_1  -1.434648e-9
-  B_1_2  -5.377468e-10
-  B_0_3  -8.729534e-10
+  A_2_0  +7.968910e-7
+  A_1_1  -6.349478e-7
+  A_0_2  +1.377692e-7
+  A_3_0  -1.538939e-9
+  A_2_1  -4.656667e-10
+  A_1_2  -2.106723e-9
+  A_0_3  -7.919424e-10
+  B_2_0  -1.460453e-7
+  B_1_1  +4.946103e-7
+  B_0_2  -5.842750e-7
+  B_3_0  -5.513244e-10
+  B_2_1  -1.435290e-9
+  B_1_2  -5.372384e-10
+  B_0_3  -8.728177e-10
 Control points ........... 24
-Linear RMS ............... 0.5607 px
-SIP RMS .................. 0.2055 px
-Weighted SIP RMS ......... 0.2056 px
+Linear RMS ............... 0.5608 px
+SIP RMS .................. 0.2056 px
+Weighted SIP RMS ......... 0.2057 px
 Improvement .............. 63.3%
 ================================================================================
 --- timings ---
-  open file:   2.5ms
-  solve:       50.6ms
-  save files:  2.4us
-  total:       53.0ms
+  open file:   2.4ms
+  solve:       50.1ms
+  save files:  0.1us
+  total:       52.5ms
 </code></pre>
 <p>The lines to read first:</p>
 <ul>

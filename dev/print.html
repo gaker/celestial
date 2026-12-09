@@ -37,7 +37,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-d3669b6c.js";
+            window.path_to_searchindex_js = "searchindex-705aae48.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-1af05ec6.js"></script>
@@ -226,7 +226,7 @@ fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
 <tr><td><code>celestial-ephemeris</code></td><td>compute Sun, Moon and planet positions from VSOP2013 and ELP/MPP02, or read JPL SPK kernels</td></tr>
 <tr><td><code>celestial-wcs</code></td><td>convert between pixel and sky coordinates with FITS WCS headers</td></tr>
 <tr><td><code>celestial-images</code></td><td>read and write FITS, XISF, SER, PNG and TIFF</td></tr>
-<tr><td><code>celestial-catalog</code></td><td>run cone searches on a Gaia DR3 and Hipparcos star catalog</td></tr>
+<tr><td><code>celestial-catalog</code></td><td>run cone searches on a Gaia DR4 and Hipparcos star catalog</td></tr>
 <tr><td><code>celestial-solver</code></td><td>plate-solve an image and write the WCS solution back to its header</td></tr>
 <tr><td><code>celestial-pointing</code></td><td>fit and apply pointing models for equatorial mounts</td></tr>
 </tbody>
@@ -6598,14 +6598,14 @@ screen.</li>
 </ul>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="star-catalog"><a class="header" href="#star-catalog">Star Catalog</a></h1>
-<p><code>celestial-catalog</code> searches a star catalog built from Gaia DR3 and
+<p><code>celestial-catalog</code> searches a star catalog built from Gaia DR4 and
 Hipparcos. The catalog is one file, and you search it by sky position.</p>
 <h2 id="the-problem-it-solves"><a class="header" href="#the-problem-it-solves">The problem it solves</a></h2>
 <p>A plate solver, a pointing run and a finder chart all ask the same
 question: which stars are within this radius of this position, and how
-bright are they? Gaia DR3 can answer it, but the full release is 701 GB of
-compressed CSV in 3,386 files. Cut to magnitude 18.5 it’s still more
-than 419 million stars and 23 GB, far too much to load at startup. Most of those
+bright are they? Gaia DR4 can answer it, but its source catalog is 581 GB
+of parquet in 2,813 files. Cut to magnitude 18.5 it’s still 416 million
+stars and 23 GB, far too much to load at startup. Most of those
 stars are faint ones along the Milky Way, which you’d throw away anyway.</p>
 <p>The crate’s <code>forge</code> tool cuts the survey down to the brightest stars in
 each patch of sky and writes them to one file, sorted by position. The
@@ -6638,24 +6638,25 @@ fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
     }
     Ok(())
 }</code></pre>
-<pre><code class="language-text">   66714384142368256  RA  56.87125°  Dec +24.10494°  mag  2.85  0.111° away
-   65283232316451328  RA  56.45680°  Dec +24.36754°  mag  3.86  0.367° away
-   65271996684817280  RA  56.21900°  Dec +24.11313°  mag  3.70  0.485° away
-   66526127137440128  RA  57.29069°  Dec +24.05321°  mag  3.62  0.498° away
+<pre><code class="language-text">   66714384142368256  RA  56.87126°  Dec +24.10492°  mag  2.87  0.111° away
+   65283232316451328  RA  56.45681°  Dec +24.36752°  mag  3.85  0.367° away
+   65271996684817280  RA  56.21901°  Dec +24.11311°  mag  3.70  0.485° away
+   66526127137440128  RA  57.29070°  Dec +24.05319°  mag  3.61  0.498° away
 </code></pre>
 <p>Those are Alcyone, Maia, Electra and Atlas, nearest first. The long
-numbers are Gaia DR3 source IDs. Positions are ICRS degrees at the
-catalog epoch, J2016.0, unless you ask for another date.</p>
+numbers are Gaia DR4 source IDs. Positions are ICRS degrees at the
+catalog epoch, J2017.5, unless you ask for another date.</p>
 <h2 id="what-you-get"><a class="header" href="#what-you-get">What you get</a></h2>
 <ul>
 <li><strong>Searches that read only what they need.</strong> The file is memory-mapped,
 and <code>Catalog::stars_in_pixel</code> hands back a slice that points into the
 map. Nothing is parsed per star, so a 1° search around the Trapezium
-returns 7,668 stars from the 6.2 GB file in under a millisecond once
+returns 7,778 stars from the 6.2 GB file in under a millisecond once
 the pages are in memory.</li>
 <li><strong>Proper motion to your date.</strong> Give a search an epoch and it moves each
-star from J2016.0 to that date before it measures the distance. Barnard’s
-Star moves 107″ between 2016 and 2026, so this matters for nearby stars.</li>
+star from J2017.5 to that date before it measures the distance. Barnard’s
+Star moves 91″ between mid-2017 and 2026, so this matters for nearby
+stars.</li>
 <li><strong>Gaia’s quality flags.</strong> Each record says whether it has a proper motion
 and parallax, whether Gaia’s astrometry for it is suspect, and whether it
 came from Hipparcos. You can drop doubtful stars before you use them.</li>
@@ -6677,7 +6678,7 @@ Hipparcos Hp for stars brighter than about 7.5 that came from Hipparcos.
 There are no BP/RP colors and no radial velocities.</li>
 <li><strong>A few bright stars appear twice.</strong> Gaia’s Hipparcos cross-match table
 has no entry for some bright stars, and <code>forge merge</code> pairs those by
-position and magnitude. About a dozen keep both records, within 2″ of
+position and magnitude. 36 keep both records, within 2″ of
 each other, because their Hp and G differ by more than the pairing
 allows. <a href="#merge">Build a Catalog with forge</a> gives the limits.</li>
 <li><strong>Catalog places only.</strong> A search returns ICRS positions. Aberration,
@@ -6698,9 +6699,9 @@ File</a>.</li>
 Command</a>.</li>
 <li>To search from your own code, read <a href="#search-the-catalog-from-rust">Search the Catalog from
 Rust</a>.</li>
-<li>To build a file yourself from Gaia DR3 and Hipparcos, read <a href="#build-a-catalog-with-forge">Build a
+<li>To build a file yourself from Gaia DR4 and Hipparcos, read <a href="#build-a-catalog-with-forge">Build a
 Catalog with forge</a>. Download a pre-built file first if you
-can: the build needs about 800 GB of disk.</li>
+can: the build needs about 680 GB of disk.</li>
 <li>To understand how the file is laid out and what the size settings do,
 read <a href="#how-the-catalog-file-works">How the Catalog File Works</a>.</li>
 <li>For how the plate solver uses the catalog, and how each size did on real
@@ -6710,15 +6711,15 @@ section.</li>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="get-a-catalog-file"><a class="header" href="#get-a-catalog-file">Get a Catalog File</a></h1>
 <p>Every search needs a catalog file. Building one from the survey data
-means downloading 701 GB and needs about 800 GB of disk, so start with a
+means downloading 609 GB and needs about 680 GB of disk, so start with a
 pre-built file. This page
 covers downloading one, checking it, and picking the size that fits your
 work.</p>
 <h2 id="download-a-pre-built-file"><a class="header" href="#download-a-pre-built-file">Download a pre-built file</a></h2>
 <p>The <a href="https://www.dropbox.com/scl/fo/qfixpij6puo3wxo9k1lvq/AKSFVW_Dpoq-5rv5mudNY90?rlkey=j86pm4vsjs1ys5p3iwj3du0s7&amp;st=g857gf1n&amp;dl=0">catalog
 folder</a>
-on Dropbox has three files. All three hold stars down to magnitude 18.5,
-with positions at epoch J2016.0. They differ in how many stars each patch
+on Dropbox has three files. All three hold Gaia DR4 and Hipparcos stars
+down to magnitude 18.5, with positions at epoch J2017.5. They differ in how many stars each patch
 of sky keeps:</p>
 <div class="table-wrapper">
 <table>
@@ -6727,8 +6728,8 @@ of sky keeps:</p>
 </thead>
 <tbody>
 <tr><td><code>catalog-small.bin</code></td><td>6</td><td>100</td><td>4,915,200</td><td>276 MB</td></tr>
-<tr><td><code>catalog-standard.bin</code></td><td>8</td><td>50</td><td>38,841,656</td><td>2.2 GB</td></tr>
-<tr><td><code>catalog-full.bin</code></td><td>8</td><td>200</td><td>111,072,265</td><td>6.2 GB</td></tr>
+<tr><td><code>catalog-standard.bin</code></td><td>8</td><td>50</td><td>38,846,798</td><td>2.2 GB</td></tr>
+<tr><td><code>catalog-full.bin</code></td><td>8</td><td>200</td><td>111,116,896</td><td>6.2 GB</td></tr>
 </tbody>
 </table>
 </div>
@@ -6757,7 +6758,7 @@ download fails here:</p>
 nside: 64
 npix: 49152
 Total stars: 4915200
-Epoch: J2016.0
+Epoch: J2017.5
 Magnitude limit: 18.50
 Average stars per pixel: 100.0
 File size: 276037696 bytes (263.25 MB)
@@ -6781,19 +6782,19 @@ which each file keeps every star, measured over all of its cells:</p>
 <tr><th>File</th><th>Half the sky</th><th>90% of the sky</th><th>Everywhere</th></tr>
 </thead>
 <tbody>
-<tr><td><code>catalog-small.bin</code></td><td>G 13.1</td><td>G 11.7</td><td>G 9.7</td></tr>
+<tr><td><code>catalog-small.bin</code></td><td>G 13.1</td><td>G 11.7</td><td>G 9.8</td></tr>
 <tr><td><code>catalog-standard.bin</code></td><td>G 16.1</td><td>G 14.0</td><td>G 10.4</td></tr>
 <tr><td><code>catalog-full.bin</code></td><td>G 18.5</td><td>G 15.8</td><td>G 12.1</td></tr>
 </tbody>
 </table>
 </div>
 <p>Read the small file’s row as: in half the sky it keeps every star
-brighter than G 13.1, and nowhere does it drop a star brighter than G 9.7.
+brighter than G 13.1, and nowhere does it drop a star brighter than G 9.8.
 The faintest values come from cells along the Milky Way, where all of a
 55′ cell’s 100 brightest stars can be brighter than G 10.</p>
 <h3 id="when-the-small-file-is-enough"><a class="header" href="#when-the-small-file-is-enough">When the small file is enough</a></h3>
 <ul>
-<li><strong>Bright stars.</strong> Any search for stars brighter than G 9.7 returns the
+<li><strong>Bright stars.</strong> Any search for stars brighter than G 9.8 returns the
 same stars from all three files. Choosing alignment stars, listing
 targets for a pointing run or drawing a finder chart to that magnitude
 doesn’t need the larger downloads.</li>
@@ -6818,15 +6819,21 @@ of the sky, the small file doesn’t have them.</li>
 <h2 id="credit-the-data"><a class="header" href="#credit-the-data">Credit the data</a></h2>
 <p>The pre-built files are derived from:</p>
 <ul>
-<li><strong>Gaia DR3</strong>: European Space Agency (ESA) mission Gaia, processed by the
-Gaia Data Processing and Analysis Consortium (DPAC). Gaia DR3 is
-licensed under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.
-See the <a href="https://gaia.aip.de/cms/credit/">Gaia credit page</a> for how to
-cite it.</li>
+<li><strong>Gaia DR4</strong>: European Space Agency (ESA) mission Gaia, processed by the
+Gaia Data Processing and Analysis Consortium (DPAC). ESA <a href="https://www.cosmos.esa.int/web/gaia-users/license">distributes
+Gaia data</a> under <a href="https://creativecommons.org/licenses/by-nc/3.0/igo/">CC BY-NC
+3.0 IGO</a>, which does
+not allow commercial use. For commercial use, see ESA’s <a href="https://www.cosmos.esa.int/web/esdc/terms-and-conditions">terms and
+conditions</a>. The
+<a href="https://gaia.aip.de/cms/credit/">Gaia credit page</a> says how to cite it.</li>
 <li><strong>Hipparcos</strong>: the new reduction of the Hipparcos data (van Leeuwen
-2007), matched to Gaia with the Gaia EDR3 Hipparcos2 best-neighbour table.</li>
+2007, A&amp;A 474, 653,
+<a href="https://doi.org/10.1051/0004-6361:20078357">doi:10.1051/0004-6361:20078357</a>),
+matched to Gaia with the Gaia EDR3 Hipparcos2 best-neighbour table and the
+Gaia DR4 DR3-neighbourhood table. Hipparcos is an ESA mission, and ESA’s
+terms and conditions ask for “Credit: ESA” on Hipparcos data.</li>
 </ul>
-<p>If you use a catalog file in published work, cite Gaia DR3 as ESA asks.</p>
+<p>If you use a catalog file in published work, cite Gaia DR4 as ESA asks.</p>
 <h2 id="next-steps"><a class="header" href="#next-steps">Next steps</a></h2>
 <ul>
 <li>To search from the shell, read <a href="#the-query-catalog-command">The query-catalog
@@ -6855,7 +6862,7 @@ runs a cone search.</p>
 nside: 64
 npix: 49152
 Total stars: 4915200
-Epoch: J2016.0
+Epoch: J2017.5
 Magnitude limit: 18.50
 Average stars per pixel: 100.0
 File size: 276037696 bytes (263.25 MB)
@@ -6870,18 +6877,19 @@ every star brighter than magnitude 4 within half a degree of Alcyone, in
 the Pleiades:</p>
 <pre><code class="language-sh">query-catalog --catalog catalog-small.bin search 3h47m24s +24d07m00s --radius 0.5 --mag-max 4
 </code></pre>
-<pre><code class="language-text">   1:    66714384142368256 RA=3ʰ 47ᵐ 29.0992ˢ Dec=+24° 6' 17.7896" Mag= 2.85 Dist=0.0227° Source=HIPPARCOS
-   2:    66526127137440128 RA=3ʰ 49ᵐ 9.7653ˢ Dec=+24° 3' 11.5626" Mag= 3.62 Dist=0.4073° Source=GAIA
-   3:    65283232316451328 RA=3ʰ 45ᵐ 49.6310ˢ Dec=+24° 22' 3.1491" Mag= 3.86 Dist=0.4376° Source=GAIA
+<pre><code class="language-text">   1:    66714384142368256 RA=3ʰ 47ᵐ 29.1024ˢ Dec=+24° 6' 17.6977" Mag= 2.87 Dist=0.0227° Source=GAIA
+   2:    66526127137440128 RA=3ʰ 49ᵐ 9.7674ˢ Dec=+24° 3' 11.4939" Mag= 3.61 Dist=0.4073° Source=GAIA
+   3:    65283232316451328 RA=3ʰ 45ᵐ 49.6333ˢ Dec=+24° 22' 3.0803" Mag= 3.85 Dist=0.4376° Source=GAIA
 
 Total results: 3
 </code></pre>
 <p>Results come nearest first. Each row has the source ID, the position, the
 magnitude, the distance from the search center and where the record came
-from. Alcyone’s row says <code>HIPPARCOS</code> but carries a Gaia source ID. Gaia
-has no 5- or 6-parameter astrometric solution for Alcyone, so the catalog
-keeps the Hipparcos record and labels it with the Gaia ID. A Hipparcos
-star with no Gaia match shows its HIP number negated, such as <code>-17608</code>.</p>
+from. A row that says <code>HIPPARCOS</code> is a star whose Gaia record lacks a
+parallax or proper motion, so the catalog keeps the Hipparcos record. It
+carries the Gaia source ID when the cross-match found one, and its HIP
+number negated when it didn’t: Sirius, which Gaia doesn’t measure, shows
+as <code>-32349</code>.</p>
 <p>RA and Dec take decimal degrees or sexagesimal. RA accepts <code>18h36m56s</code> or
 <code>18:36:56</code>, and Dec accepts <code>+38d47m01s</code> or <code>-5:22:30</code>.</p>
 <h3 id="negative-declinations"><a class="header" href="#negative-declinations">Negative declinations</a></h3>
@@ -6895,24 +6903,24 @@ parser reads it as a flag and stops:</p>
 stars nearest the Trapezium in Orion:</p>
 <pre><code class="language-sh">query-catalog --catalog catalog-small.bin search --radius 0.2 --limit 3 -- 5h35m17s -5:23:28
 </code></pre>
-<pre><code class="language-text">   1:  3017364063331140224 RA=5ʰ 35ᵐ 16.7328ˢ Dec=-5° 23' 25.2252" Mag= 9.98 Dist=0.0014° Source=GAIA
-   2:  3017364063330718080 RA=5ʰ 35ᵐ 16.4687ˢ Dec=-5° 23' 22.9059" Mag= 4.96 Dist=0.0026° Source=GAIA
-   3:  3017364063330465152 RA=5ʰ 35ᵐ 17.2594ˢ Dec=-5° 23' 16.5645" Mag= 6.58 Dist=0.0034° Source=GAIA
+<pre><code class="language-text">   1:  3017364063331140224 RA=5ʰ 35ᵐ 16.7333ˢ Dec=-5° 23' 25.2279" Mag= 9.98 Dist=0.0013° Source=GAIA
+   2:  3017364063330718080 RA=5ʰ 35ᵐ 16.4689ˢ Dec=-5° 23' 22.9044" Mag= 4.98 Dist=0.0026° Source=GAIA
+   3:  3017364063330465152 RA=5ʰ 35ᵐ 17.2596ˢ Dec=-5° 23' 16.5639" Mag= 6.60 Dist=0.0034° Source=GAIA
 
 Total results: 3
 </code></pre>
 <h2 id="move-stars-to-a-date"><a class="header" href="#move-stars-to-a-date">Move stars to a date</a></h2>
-<p>Positions in the file are at J2016.0. For a nearby star that’s a long
+<p>Positions in the file are at J2017.5. For a nearby star that’s a long
 time: Barnard’s Star moves more than 10″ a year. <code>--date</code> moves every star
 to 00:00 UTC on a calendar date before the search measures distances:</p>
-<pre><code class="language-sh">query-catalog --catalog catalog-small.bin search --radius 0.1 --mag-max 9 --date 2026-04-10 --raw 269.4485 4.7394
+<pre><code class="language-sh">query-catalog --catalog catalog-small.bin search --radius 0.1 --mag-max 9 --date 2026-04-10 --raw 269.4482 4.7437
 </code></pre>
-<pre><code class="language-text">   1:  4472832130942575872 RA=269.446208° Dec=+4.768985° Mag= 8.19 Dist=0.0297° Source=GAIA
+<pre><code class="language-text">   1:  4472832822427129472 RA=269.446207° Dec=+4.768990° Mag= 8.23 Dist=0.0254° Source=GAIA
 
 Total results: 1
 </code></pre>
 <p>The search center is Barnard’s Star’s catalog place, and by 2026 the star
-is 0.0297°, or 107″, away from it. <code>--epoch</code> does the same with a TT
+is 0.0254°, or 91″, away from it. <code>--epoch</code> does the same with a TT
 Julian Date, such as <code>--epoch 2461140.5</code>. The two flags conflict, so pass
 one or the other. <code>--raw</code> prints decimal degrees instead of sexagesimal.</p>
 <h2 id="get-json-or-csv"><a class="header" href="#get-json-or-csv">Get JSON or CSV</a></h2>
@@ -6923,18 +6931,18 @@ read:</p>
 <pre><code class="language-text">[
   {
     "source_id": 3017364063331140224,
-    "ra_deg": 83.81971981441534,
-    "dec_deg": -5.3903403413178115,
-    "mag": 9.975762,
-    "distance_deg": 0.0013502099081598566,
+    "ra_deg": 83.81972198538219,
+    "dec_deg": -5.390341082813274,
+    "mag": 9.984656,
+    "distance_deg": 0.0013480121729706146,
     "source": "GAIA"
   },
   {
     "source_id": 3017364063330718080,
-    "ra_deg": 83.81861966629604,
-    "dec_deg": -5.389696084726389,
-    "mag": 4.9609604,
-    "distance_deg": 0.0026190410447155922,
+    "ra_deg": 83.8186206023732,
+    "dec_deg": -5.389695678925772,
+    "mag": 4.9838147,
+    "distance_deg": 0.0026184762200394465,
     "source": "GAIA"
   }
 ]
@@ -6942,8 +6950,8 @@ read:</p>
 <pre><code class="language-sh">query-catalog --catalog catalog-small.bin search --radius 0.2 --limit 2 --format csv -- 5h35m17s -5:23:28
 </code></pre>
 <pre><code class="language-text">source_id,ra_deg,dec_deg,mag,distance_deg,source
-3017364063331140224,83.81971981441534,-5.3903403413178115,9.975762,0.0013502099081598566,GAIA
-3017364063330718080,83.81861966629604,-5.389696084726389,4.9609604,0.0026190410447155922,GAIA
+3017364063331140224,83.81972198538219,-5.390341082813274,9.984656,0.0013480121729706146,GAIA
+3017364063330718080,83.8186206023732,-5.389695678925772,4.9838147,0.0026184762200394465,GAIA
 </code></pre>
 <p>In both formats, <code>ra_deg</code> and <code>dec_deg</code> are the moved position when you
 pass <code>--date</code> or <code>--epoch</code>.</p>
@@ -7011,10 +7019,10 @@ fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
     }
     Ok(())
 }</code></pre>
-<pre><code class="language-text">   66714384142368256  RA  56.87125°  Dec +24.10494°  mag  2.85  0.111° away
-   65283232316451328  RA  56.45680°  Dec +24.36754°  mag  3.86  0.367° away
-   65271996684817280  RA  56.21900°  Dec +24.11313°  mag  3.70  0.485° away
-   66526127137440128  RA  57.29069°  Dec +24.05321°  mag  3.62  0.498° away
+<pre><code class="language-text">   66714384142368256  RA  56.87126°  Dec +24.10492°  mag  2.87  0.111° away
+   65283232316451328  RA  56.45681°  Dec +24.36752°  mag  3.85  0.367° away
+   65271996684817280  RA  56.21901°  Dec +24.11311°  mag  3.70  0.485° away
+   66526127137440128  RA  57.29070°  Dec +24.05319°  mag  3.61  0.498° away
 </code></pre>
 <p><code>Catalog::open</code> maps the file and checks its header and index, so a bad
 file fails here instead of partway through a search. It reads no star
@@ -7032,7 +7040,7 @@ epoch they’re the stored position.</li>
 nearest ones after sorting. Leave both <code>None</code> to get every star in the
 cone.</p>
 <h2 id="read-a-stars-fields"><a class="header" href="#read-a-stars-fields">Read a star’s fields</a></h2>
-<p>A <code>StarRecord</code> holds the Gaia DR3 source ID, the position and proper
+<p>A <code>StarRecord</code> holds the Gaia DR4 source ID, the position and proper
 motion at the catalog epoch, the parallax, one magnitude and a set of
 flags. The flags say which of the other fields you can trust:</p>
 <pre><code class="language-rust ignore">use celestial_catalog::query::catalog::{
@@ -7043,11 +7051,11 @@ use celestial_catalog::query::cone::{cone_search, ConeSearchParams};
 
 fn describe(star: &amp;StarRecord) -&gt; String {
     let id = if star.flags &amp; FLAG_SOURCE_HIPPARCOS == 0 {
-        format!("Gaia DR3 {}", star.source_id)
+        format!("Gaia DR4 {}", star.source_id)
     } else if star.source_id &lt; 0 {
         format!("HIP {}", -star.source_id)
     } else {
-        format!("Hipparcos, Gaia DR3 {}", star.source_id)
+        format!("Hipparcos, Gaia DR4 {}", star.source_id)
     };
     let motion = if star.flags &amp; FLAG_HAS_PROPER_MOTION != 0 {
         format!("pm {:+.1}, {:+.1} mas/yr", star.pmra, star.pmdec)
@@ -7078,29 +7086,32 @@ fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
     }
     Ok(())
 }</code></pre>
-<pre><code class="language-text">Hipparcos, Gaia DR3 66714384142368256: mag 2.85, pm +19.3, -43.7 mas/yr, parallax 8.09 mas
-Gaia DR3 65205373152172032: mag 4.17, pm +13.1, -48.4 mas/yr, parallax 7.07 mas, RUWE &gt; 1.4
-Gaia DR3 65283232316451328: mag 3.86, pm +19.5, -45.5 mas/yr, parallax 7.67 mas, RUWE &gt; 1.4
-Gaia DR3 65271996684817280: mag 3.70, pm +20.5, -46.1 mas/yr, parallax 8.35 mas, RUWE &gt; 1.4
-Gaia DR3 66526127137440128: mag 3.62, pm +19.1, -46.2 mas/yr, parallax 8.12 mas, RUWE &gt; 1.4
-Gaia DR3 65296907494549120: mag 4.26, pm +16.3, -47.2 mas/yr, parallax 9.54 mas, RUWE &gt; 1.4
+<pre><code class="language-text">Gaia DR4 66714384142368256: mag 2.87, pm +20.4, -44.4 mas/yr, parallax 6.80 mas
+Gaia DR4 65205373152172032: mag 4.17, pm +14.5, -47.4 mas/yr, parallax 7.01 mas
+Gaia DR4 65283232316451328: mag 3.85, pm +20.9, -46.0 mas/yr, parallax 7.45 mas
+Gaia DR4 65271996684817280: mag 3.70, pm +20.8, -45.9 mas/yr, parallax 7.37 mas
+Gaia DR4 66526127137440128: mag 3.61, pm +19.2, -45.9 mas/yr, parallax 7.03 mas
+Gaia DR4 65296907494549120: mag 4.29, pm +19.3, -42.6 mas/yr, parallax 7.71 mas, RUWE &gt; 1.4
 </code></pre>
 <p>Raising the limit to 4.5 brings in Merope and Taygeta, and shows three
 things about the records:</p>
 <ul>
-<li><strong>Source IDs.</strong> A Gaia record has its Gaia DR3 source ID. A Hipparcos
+<li><strong>Source IDs.</strong> A Gaia record has its Gaia DR4 source ID. A Hipparcos
 record has the Gaia ID of its cross-match when there is one, and its HIP
-number negated when there isn’t. Alcyone, the first line, is a Hipparcos
-record because Gaia has no proper motion or parallax for it.</li>
+number negated when there isn’t. Every line here is a Gaia record,
+because Gaia measured the parallax and proper motion of all six stars.
+A star that Gaia measured less well, such as one with position only,
+keeps its Hipparcos record instead.</li>
 <li><strong>Stars without a cross-match.</strong> Gaia’s Hipparcos cross-match table has
-no entry for Merope, <code>Gaia DR3 65205373152172032</code>, or Taygeta, <code>Gaia DR3 65296907494549120</code>. <code>forge merge</code> paired each Hipparcos record with the
+no entry for Merope, <code>Gaia DR4 65205373152172032</code>, or Taygeta, <code>Gaia DR4 65296907494549120</code>. <code>forge merge</code> paired each Hipparcos record with the
 Gaia record 0.07″ or 0.13″ from it, and kept the Gaia record because
-each has a 5- or 6-parameter solution. A negative-ID record is a Hipparcos star
-that nothing paired, or one whose Gaia record has no proper motion.</li>
-<li><strong>Gaia’s bright stars are often flagged.</strong> All five Gaia records here
-have RUWE above 1.4, which says Gaia’s astrometric solution for them
-fits poorly. Check the flag before you use a bright Gaia star as a
-reference position.</li>
+Gaia measured its parallax and proper motion. A negative-ID record is a
+Hipparcos star that nothing paired, or one whose Gaia record has no
+proper motion.</li>
+<li><strong>Check RUWE on bright stars.</strong> Taygeta’s record has RUWE above 1.4,
+which says Gaia’s astrometric solution for it fits poorly. Bright stars
+are hard for Gaia, so check the flag before you use one as a reference
+position.</li>
 </ul>
 <p><code>pmra</code> includes the cos(Dec) factor, as Gaia gives it, so it’s the motion
 across the sky. A record without <code>FLAG_HAS_PROPER_MOTION</code> or
@@ -7116,16 +7127,13 @@ place when you move it to an epoch.</p>
 <tr><td><code>FLAG_HAS_PROPER_MOTION</code></td><td><code>pmra</code> and <code>pmdec</code> are measured</td></tr>
 <tr><td><code>FLAG_HAS_PARALLAX</code></td><td><code>parallax</code> is measured</td></tr>
 <tr><td><code>FLAG_RUWE_SUSPECT</code></td><td>Gaia RUWE is above 1.4, so the astrometric solution may be poor</td></tr>
-<tr><td><code>FLAG_NO_5PARAM</code></td><td>Gaia has no 5-parameter solution: a 6-parameter one, or position only</td></tr>
-<tr><td><code>FLAG_BP_RP_EXCESS_SUSPECT</code></td><td>Gaia’s BP/RP flux excess is high, a sign of a blend or an extended source</td></tr>
 <tr><td><code>FLAG_SOURCE_HIPPARCOS</code></td><td>the record came from Hipparcos, and <code>mag</code> is Hp</td></tr>
-<tr><td><code>FLAG_5_OR_6_PARAM</code></td><td>Gaia has a 5- or 6-parameter solution</td></tr>
-<tr><td><code>FLAG_DUPLICATED_SOURCE</code></td><td>Gaia flagged the source as duplicated during its processing</td></tr>
+<tr><td><code>FLAG_GAIA_FULL_ASTROMETRY</code></td><td>the Gaia record has a measured parallax and proper motion</td></tr>
 </tbody>
 </table>
 </div>
 <h2 id="move-stars-to-your-date"><a class="header" href="#move-stars-to-your-date">Move stars to your date</a></h2>
-<p>Every position in the file is at the catalog epoch, J2016.0 for the
+<p>Every position in the file is at the catalog epoch, J2017.5 for the
 pre-built files. Set <code>epoch</code> to a TT Julian Date and the search moves each
 star to that date, using its proper motion and parallax, before it
 measures distances:</p>
@@ -7141,10 +7149,10 @@ fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
     let utc: UTC = "2026-04-10T14:00:00Z".parse()?;
     let epoch = utc.to_tai()?.to_tt()?.to_julian_date();
 
-    // Barnard's Star, searched at its J2016.0 catalog position.
+    // Barnard's Star, searched at its J2017.5 catalog position.
     let stars = cone_search(&amp;catalog, &amp;ConeSearchParams {
-        ra_deg: 269.4485,
-        dec_deg: 4.7394,
+        ra_deg: 269.4482,
+        dec_deg: 4.7437,
         radius_deg: 0.1,
         max_mag: Some(9.0),
         max_results: None,
@@ -7158,22 +7166,22 @@ fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
     }
     Ok(())
 }</code></pre>
-<pre><code class="language-text">catalog: RA 269.448503°  Dec +4.739420°
-2026:    RA 269.446207°  Dec +4.768989°
-106.8" from the search center
+<pre><code class="language-text">catalog: RA 269.448167°  Dec +4.743738°
+2026:    RA 269.446207°  Dec +4.768994°
+91.3" from the search center
 </code></pre>
-<p><code>s.star</code> keeps the stored J2016.0 place, and <code>s.ra_deg</code> and <code>s.dec_deg</code>
+<p><code>s.star</code> keeps the stored J2017.5 place, and <code>s.ra_deg</code> and <code>s.dec_deg</code>
 hold the moved one. The search matches on the moved place, so a star that
 has moved out of the cone isn’t returned.</p>
 <p>The catalog has no radial velocities, so the motion uses zero for them.
 For Barnard’s Star, which has the largest proper motion of any star, that
-leaves out about 0.07″ over these ten years. The
+leaves out about 0.05″ over these nine years. The
 moved place is still an ICRS catalog place. To get where the star appears
 from your site, pass it to <code>celestial-coords</code>, as <a href="#find-the-altitude-and-azimuth-of-a-star">Find the Altitude and
 Azimuth of a Star</a> does.</p>
 <p>Moving a star costs more than reading it. A 1° search around the
-Trapezium returns 7,668 stars from the full file, and once the file’s
-pages were in memory it took 0.6 ms without an epoch and 3.6 ms with
+Trapezium returns 7,778 stars from the full file, and once the file’s
+pages were in memory it took 0.6 ms without an epoch and 3.5 ms with
 one.</p>
 <h2 id="read-a-cell-directly"><a class="header" href="#read-a-cell-directly">Read a cell directly</a></h2>
 <p>A cone search is built on two lower-level calls. <code>ang2pix_nest</code> gives the
@@ -7196,10 +7204,10 @@ fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
     Ok(())
 }</code></pre>
 <pre><code class="language-text">pixel 463: 100 stars
-brightest mag 3.70, faintest mag 12.65
+brightest mag 3.70, faintest mag 12.61
 </code></pre>
 <p>This is the small file’s cap at work: the cell is 55′ across, and it keeps
-its 100 brightest stars, down to magnitude 12.65. Use the order from the
+its 100 brightest stars, down to magnitude 12.61. Use the order from the
 file’s header, because the cell numbers depend on it. A pixel number past
 the end of the grid returns an empty slice.</p>
 <p>Reading cells is useful when you want to walk the whole sky, such as
@@ -7220,7 +7228,7 @@ fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
 }</code></pre>
 <pre><code class="language-text">order 6, 49152 pixels
 4915200 stars to magnitude 18.5
-positions at J2016.0
+positions at J2017.5
 276037696 bytes
 </code></pre>
 <p><code>epoch</code> is a Julian year. <code>CatalogHeader</code> also implements <code>Display</code>, which
@@ -7274,35 +7282,37 @@ Image</a>.</li>
 </ul>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="build-a-catalog-with-forge"><a class="header" href="#build-a-catalog-with-forge">Build a Catalog with forge</a></h1>
-<p><code>forge</code> builds a catalog file from the Gaia DR3 and Hipparcos source
+<p><code>forge</code> builds a catalog file from the Gaia DR4 and Hipparcos source
 data. Use it when the <a href="#get-a-catalog-file">pre-built files</a> don’t fit: you
 want a different magnitude limit, a different HEALPix order or cap, or a
 catalog you built and checked yourself.</p>
 <h2 id="before-you-start"><a class="header" href="#before-you-start">Before you start</a></h2>
-<p>The build is slow and needs a lot of disk, almost all of it for Gaia:</p>
+<p>The download is the slow part, and it needs a lot of disk:</p>
 <ul>
-<li><strong>The download is 701 GB</strong> in 3,386 compressed CSV files from ESA. At a
-steady 100 Mbit/s that’s about 16 hours.</li>
-<li><strong>The build needs about 800 GB of disk</strong>: the 701 GB of source files,
-plus about 75 GB of working files at magnitude 18.5. The Gaia ingest and
-the merged file are 23.5 GB each, and <code>build-index</code> writes a third file
-of that size while it sorts.</li>
-<li><strong>The Gaia ingest reads every byte</strong> of the 701 GB, decompressing and
-parsing about 1.8 billion rows. It uses every core by default.</li>
+<li><strong>The download is 609 GB</strong> from ESA: 581 GB of Gaia source files in
+2,813 parquet files, and the 28 GB table that links Hipparcos stars to
+Gaia DR4. At a steady 100 Mbit/s that’s about 14 hours.</li>
+<li><strong>The build needs about 680 GB of disk</strong>: the source files, plus about
+70 GB of working files at magnitude 18.5. The Gaia ingest and the
+merged file are 23.3 GB each, and <code>build-index</code> writes a third file of
+that size while it sorts.</li>
 </ul>
-<p>Once the merged file exists, the last step is quick. Building each of the
-three pre-built files from it took 74 to 89 seconds on a 16-core Mac.
-You can try several orders and caps without repeating the slow steps.</p>
+<p>After that, the build is quick. The Gaia ingest reads only the eight
+columns forge needs out of each file’s 127, so it went through all 2.0
+billion rows in about a minute on a 16-core Mac. Building each of the
+three pre-built files from the merged file took 94 to 118 seconds, so you
+can try several orders and caps without repeating the earlier steps.</p>
 <h2 id="the-steps"><a class="header" href="#the-steps">The steps</a></h2>
 <p>Install <code>forge</code> with the <code>cli</code> feature, as <a href="#install-the-command-line-tools">Get a Catalog
 File</a> shows. The build
 runs in five steps:</p>
 <ol>
-<li><code>download-gaia</code> fetches the Gaia DR3 source files.</li>
+<li><code>download-gaia</code> fetches the Gaia DR4 source files and the table that
+links Hipparcos stars to them.</li>
 <li><code>ingest-gaia</code> reads them and keeps the stars brighter than a magnitude
 limit.</li>
-<li><code>ingest-hipparcos</code> reads the Hipparcos catalog and moves its positions
-to the Gaia epoch, J2016.0.</li>
+<li><code>ingest-hipparcos</code> reads the Hipparcos catalog, links its stars to
+Gaia, and moves its positions to the Gaia epoch, J2017.5.</li>
 <li><code>merge</code> combines the two and drops the Gaia or Hipparcos copy of each
 star that’s in both.</li>
 <li><code>build-index</code> sorts the stars into HEALPix cells, applies the cap and
@@ -7313,9 +7323,14 @@ writes the catalog file.</li>
 <code>--verbose</code> (<code>-v</code>). The examples use <code>/data/gaia</code> for the Gaia files,
 <code>/data/hip</code> for the Hipparcos files and <code>/data/work</code> for the working
 directory.</p>
-<h2 id="download-gaia-dr3"><a class="header" href="#download-gaia-dr3">Download Gaia DR3</a></h2>
-<pre><code class="language-sh">forge download-gaia --output /data/gaia
+<h2 id="download-gaia-dr4"><a class="header" href="#download-gaia-dr4">Download Gaia DR4</a></h2>
+<pre><code class="language-sh">forge download-gaia --output /data/gaia/GaiaSource
+forge download-gaia --table dr3-neighbourhood --output /data/gaia/Dr3Neighbourhood
 </code></pre>
+<p>The first command fetches the source catalog, and the second fetches
+<code>Dr3Neighbourhood</code>, ESA’s table that links each Gaia DR3 source to the
+DR4 sources near it. <code>ingest-hipparcos</code> needs that table, because the
+Hipparcos cross-match that ESA publishes still names Gaia DR3 sources.</p>
 <p><code>download-gaia</code> lists the files on ESA’s server and downloads four at a
 time. Change that with <code>--concurrency</code>. Each failed file is retried up to
 three times (<code>--retries</code>), and <code>--limit 10</code> downloads only the first ten
@@ -7326,89 +7341,109 @@ output directory, so you can stop it and run it again: the rerun skips
 every file that the manifest lists with the same size and ETag. If you got
 the files some other way, there’s no manifest. The command then hashes each
 local file of the right size, skips the ones whose MD5 matches ESA’s
-<code>_MD5SUM.txt</code>, and adds them to the manifest. Hashing all 3,386 files reads
-all of the roughly 750 GB once, which is limited by disk speed but takes far less
-time than downloading it again. A file that doesn’t match is downloaded
-again.</p>
-<p>Each file name gives the range of HEALPix level-8 pixels that the file
-holds: <code>GaiaSource_000000-003111.csv.gz</code> holds pixels 0 to 3111, and the
-3,386 files cover pixels 0 to 786431 once each. Unless you pass <code>--limit</code>,
-the command checks that ESA’s listing covers the sky that way and stops
-if it doesn’t, because a listing cut short would leave files out.
-<code>--allow-partial-sky</code> downloads such a listing anyway.</p>
+<code>_MD5SUM.txt</code>, and adds them to the manifest. Hashing all 2,813 source
+files reads the 581 GB once, which is limited by disk speed but takes far
+less time than downloading it again. A file that doesn’t match is
+downloaded again.</p>
+<p>The files keep ESA’s layout under <code>--output</code>:
+<code>data/region=0013/sector_001/GaiaSource_0013_001_002.parquet</code> is the
+second file of region <code>0013</code>. A region is a HEALPix cell: the first
+character is one of the 12 base cells, 0 to B, and each later digit picks
+one of four cells at the next order. The 1,788 regions cover the sky
+once. Unless you pass <code>--limit</code>, the command checks that ESA’s listing
+covers the sky that way and stops if it doesn’t, because a listing cut
+short would leave files out. <code>--allow-partial-sky</code> downloads such a
+listing anyway.</p>
 <h2 id="ingest-gaia"><a class="header" href="#ingest-gaia">Ingest Gaia</a></h2>
-<pre><code class="language-sh">forge ingest-gaia --path /data/gaia --output /data/work --mag-limit 18.5
+<pre><code class="language-sh">forge ingest-gaia --path /data/gaia/GaiaSource --output /data/work --mag-limit 18.5
 </code></pre>
 <p>This keeps every Gaia star brighter than G 18.5 and writes them to
-<code>/data/work/gaia_ingest.bin</code>. The pre-built files used 18.5, which keeps
-more than 419 million stars. The default limit is 15.0. Each half magnitude fainter
+<code>/data/work/gaia_ingest.bin</code>. It finds the files anywhere under <code>--path</code>,
+so ESA’s region folders can stay as they are. The pre-built files used
+18.5, which keeps 416 million stars. The default limit is 15.0. Each half magnitude fainter
 adds a lot of stars, so pick the faintest limit you need rather than the
 faintest you can store.</p>
 <p>The command processes files in parallel, one per core unless you pass
 <code>--threads</code>. It writes a part file for each input file and joins them at
 the end, deleting the parts. If a run stops partway, the next run skips
-every input file that already has a part file. If a file fails to
-decompress or parse, the command lists it in <code>failed_files.log</code> and
+every input file that already has a part file. A file fails if one of
+its rows has a <code>ref_epoch</code> other than J2017.5, since forge stores every
+place at that epoch. If a file fails to
+read, the command lists it in <code>failed_files.log</code> and
 doesn’t write <code>gaia_ingest.bin</code>, so a damaged download can’t produce an
 incomplete catalog.</p>
-<p>Before it reads any file, the command checks the file names. If a file
-is missing, it lists the pixels that no file covers and stops:</p>
-<pre><code class="language-text">Error: The .csv.gz files in "/data/gaia" do not cover the sky once. GaiaSource_AAAAAA-BBBBBB.csv.gz holds HEALPix level-8 pixels AAAAAA to BBBBBB, and the 3,386 Gaia DR3 files cover pixels 000000-786431 once each:
-  pixels 467168-467207 have no file
-  pixels 467355-467400 have no file
+<p>Before it reads any file, the command checks the file names. If a
+region is missing, it lists the order-6 HEALPix cells that no file covers
+and stops:</p>
+<pre><code class="language-text">Error: The GaiaSource files in "/data/gaia/GaiaSource" do not cover the sky once. Each file holds part of a HEALPix region, and the 1,788 Gaia DR4 regions cover the order-6 pixels 00000-49151 once each:
+  pixels 28711-28712 have no region
 Add or remove files until they cover the sky once, then rerun. To build a catalog of part of the sky, pass --allow-partial-sky.
 </code></pre>
-<p>Those two gaps are four files in Ophiuchus, about 4.5 deg² of sky. The
+<p>That gap is two neighbouring regions, three files and about 1.7 deg² of
+sky. The check also reports a gap in a region’s file numbers, but it
+can’t tell that a region’s last file is missing. The manifest that
+<code>download-gaia</code> keeps catches that. The
 join at the end checks the part file names the same way, so part files
 left over from another set of input files can’t add a second copy of a
 patch of sky. To build from part of the sky on purpose, pass
 <code>--allow-partial-sky</code>. With <code>--no-concat</code>, a gap is only a warning,
-because the run that joins the parts checks them.</p>
+because the run that joins the parts checks them. Neither flag allows a
+file that appears twice or a region that overlaps another, since either
+would put the same stars in the catalog twice.</p>
 <p>To change the magnitude limit after an interrupted run, delete the
 <code>gaia_part_*.bin</code> files first. They hold the old limit’s stars, and the
 join refuses parts with a different limit.</p>
 <h2 id="ingest-hipparcos"><a class="header" href="#ingest-hipparcos">Ingest Hipparcos</a></h2>
-<pre><code class="language-sh">forge ingest-hipparcos --workdir /data/hip --output /data/work --mag-limit 7.5
+<pre><code class="language-sh">forge ingest-hipparcos --workdir /data/hip --dr3-neighbourhood /data/gaia/Dr3Neighbourhood \
+    --output /data/work --mag-limit 7.5
 </code></pre>
-<p>Gaia DR3 has no usable astrometry for some of the brightest stars, so
-the catalog takes them from Hipparcos. The command reads <code>hip2.dat</code>, the
+<p>Gaia has no usable astrometry for some of the brightest stars, so the
+catalog takes them from Hipparcos. The command reads <code>hip2.dat</code>, the
 Hipparcos new reduction (van Leeuwen 2007), and Gaia’s Hipparcos
 cross-match table <code>Hipparcos2BestNeighbour.csv</code> from <code>--workdir</code>. When a
 file is missing, it downloads the compressed copy from CDS or ESA and
 unpacks it, so the first run fetches about 11 MB.</p>
+<p>ESA’s cross-match links Hipparcos stars to Gaia DR3 sources, not DR4 ones,
+so the command follows each link one step further through
+<code>Dr3Neighbourhood</code>, to the DR4 source that ESA marks as the probable
+match. That works for 96.8% of the stars with a DR3 link. A DR3 source
+with no probable match, or more than one, leaves its star unlinked, and
+<code>merge</code> pairs it by position instead.</p>
 <p>The pre-built files used <code>--mag-limit 7.5</code>, which keeps 23,270 Hipparcos
-stars. The default is 7.0. The command moves each star from the Hipparcos
-epoch, J1991.25, to J2016.0, and writes <code>hipparcos_ingest.bin</code> and
-<code>hipparcos_shared_matches.bin</code> to <code>--output</code>.</p>
+stars, 18,398 of them linked to a DR4 source. The default is 7.0. The
+command moves each star from the Hipparcos epoch, J1991.25, to J2017.5,
+and writes <code>hipparcos_ingest.bin</code> and <code>hipparcos_shared_matches.bin</code> to
+<code>--output</code>.</p>
 <h2 id="merge"><a class="header" href="#merge">Merge</a></h2>
 <pre><code class="language-sh">forge merge --workdir /data/work
 </code></pre>
 <p><code>merge</code> writes <code>merged.bin</code> with every star from both ingests, once. For a
-star in both, it keeps the Gaia record when Gaia has a 5- or 6-parameter
-astrometric solution for it, and the Hipparcos record otherwise.</p>
-<p>It finds most stars in both through the cross-match table. The table has
-no entry for about 4,200 of the 23,270 Hipparcos stars, so <code>merge</code> pairs
-each of those by position. It takes the nearest Gaia record within 2″
-whose G is at most 2.0 mag brighter or 1.0 mag fainter than the star’s
-Hp. Both places are at J2016.0. The limits come from these sources of
+star in both, it keeps the Gaia record when Gaia measured its parallax
+and proper motion, and the Hipparcos record otherwise.</p>
+<p>It finds most stars in both through the cross-match. The cross-match
+gives no DR4 source for 4,872 of the 23,270 Hipparcos stars, so <code>merge</code>
+pairs each of those by position. It takes the nearest Gaia record within
+2″ whose G is at most 2.0 mag brighter or 1.0 mag fainter than the
+star’s Hp. Both places are at J2017.5. The limits come from these sources of
 difference:</p>
 <ul>
-<li><strong>Position.</strong> The Hipparcos place has moved 24.75 years from J1991.25.
-The catalog errors give 18 mas of uncertainty for the median star, but
+<li><strong>Position.</strong> The Hipparcos place has moved 26.25 years from J1991.25.
+The catalog errors give 19 mas of uncertainty for the median star, but
 a binary’s orbit curves its path, and an acceleration of 6.5 mas/yr²
-moves it 2″ off the straight line in that time.</li>
+moves it 2.2″ off the straight line in that time. Of the stars the
+cross-match links, 99.995% are within 2″ of their Gaia place.</li>
 <li><strong>Magnitude.</strong> Hp and G are different bands. G reaches further into the
 red, so a red giant’s G is up to about 2 mag brighter than its Hp. G is
 fainter than Hp when Gaia splits a pair that Hipparcos measured as one
 star: each star of an equal pair is 0.75 mag fainter than both.</li>
 </ul>
-<p>At the pre-built files’ magnitude limits this pairs about 4,100 stars.
-For about 40 of them a second Gaia record also qualifies, usually the
-other star of a pair, and that record stays. A Gaia record that two Hipparcos stars
-pick is dropped, and both Hipparcos records stay, as for a Gaia source
-that the cross-match table gives to two stars. About a dozen stars keep
-both records, because the two magnitudes differ by more than the limits
-allow.</p>
+<p>At the pre-built files’ magnitude limits this pairs 4,776 stars. For 217
+of them a second Gaia record also qualifies, usually the other star of a
+pair, and that record stays. A Gaia record that two Hipparcos stars pick
+is dropped, and both Hipparcos records stay, as for a Gaia source that
+the cross-match gives to two stars. Another 36 stars keep both records,
+because the two magnitudes differ by more than the limits allow, and 60
+have no Gaia record within 2″.</p>
 <h2 id="build-the-index"><a class="header" href="#build-the-index">Build the index</a></h2>
 <p><code>build-index</code> is where the three pre-built files differ. These are the
 commands that made them, each from the same <code>merged.bin</code>:</p>
@@ -7429,16 +7464,16 @@ the end of the run that built <code>catalog-small.bin</code>:</p>
 HEALPix order: 6
 nside: 64
 npix: 49152
-Epoch: J2016
+Epoch: J2017.5
 Magnitude limit: 18.50
-Total stars before cap: 419445381
+Total stars before cap: 416470338
 Total stars after cap: 4915200
-Stars removed by cap: 414530181
+Stars removed by cap: 411555138
 Cells at cap: 49152 / 49152 non-empty (100.0%)
 Empty pixels: 0
 Stars per pixel (non-empty): min=100, max=100, mean=100.0, median=100
 Output file size: 276037696 bytes (0.26 GB)
-Elapsed time: 88.64s
+Elapsed time: 117.70s
 
 Validating output...
   Pixel 0: 100 stars verified
@@ -7528,7 +7563,7 @@ there, so a search never reads past the end of the map. Opening a version
 1 file fails with a message to rebuild it: version 1 numbered some cells
 wrongly, and its stars would land in the wrong places.</p>
 <h2 id="what-the-order-and-the-cap-trade"><a class="header" href="#what-the-order-and-the-cap-trade">What the order and the cap trade</a></h2>
-<p>A catalog to magnitude 18.5 has more than 419 million stars. Almost all of them are
+<p>A catalog to magnitude 18.5 has 416 million stars. Almost all of them are
 faint stars along the Milky Way, and few uses need them all. <code>forge</code>
 thins them with a <strong>cap</strong>: each cell keeps only its brightest N stars.
 Two settings then decide what’s in the file: the order sets the cell
@@ -7575,20 +7610,20 @@ reaches it.</p>
 <h2 id="where-the-stars-come-from"><a class="header" href="#where-the-stars-come-from">Where the stars come from</a></h2>
 <p><code>forge</code> builds the file from two sources:</p>
 <ul>
-<li><strong>Gaia DR3</strong>, every star brighter than the magnitude limit, G 18.5 for
+<li><strong>Gaia DR4</strong>, every star brighter than the magnitude limit, G 18.5 for
 the pre-built files. Positions, proper motions and parallaxes are at
-J2016.0.</li>
+J2017.5.</li>
 <li><strong>Hipparcos</strong>, from the new reduction of van Leeuwen (2007), for stars
-brighter than Hp 7.5. Gaia has no 5- or 6-parameter astrometry for some
-of the brightest stars, and Hipparcos fills them in. <code>forge</code> moves each
-Hipparcos position from J1991.25 to J2016.0, so the whole file has one
+brighter than Hp 7.5. Gaia has no parallax or proper motion for some of
+the brightest stars, and Hipparcos fills them in. <code>forge</code> moves each
+Hipparcos position from J1991.25 to J2017.5, so the whole file has one
 epoch.</li>
 </ul>
-<p>A star in both catalogs keeps its Gaia record when Gaia has a 5- or
-6-parameter solution for it, and its Hipparcos record otherwise. <code>forge</code>
-finds the stars in both through Gaia’s Hipparcos cross-match table. The
-table has no entry for about 4,200 of the 23,270 Hipparcos stars, and
-<code>forge</code> pairs about 4,100 of those with the nearest Gaia record within 2″
+<p>A star in both catalogs keeps its Gaia record when Gaia measured its
+parallax and proper motion, and its Hipparcos record otherwise. <code>forge</code>
+finds the stars in both through Gaia’s Hipparcos cross-match. The
+cross-match gives no DR4 source for 4,872 of the 23,270 Hipparcos stars,
+and <code>forge</code> pairs 4,776 of those with the nearest Gaia record within 2″
 of the right magnitude. <a href="#merge">Build a Catalog with forge</a>
 gives the limits.</p>
 <h2 id="edge-cases-13"><a class="header" href="#edge-cases-13">Edge cases</a></h2>
@@ -7598,8 +7633,8 @@ more searches the whole sky, and for the full file that’s 111 million
 results at 80 bytes each, about 8.9 GB. To visit every star, loop over
 the cells with <code>Catalog::stars_in_pixel</code> instead.</li>
 <li><strong>Fast-moving stars near the edge of a search.</strong> A search picks cells
-by the stored J2016.0 positions, then matches on the moved ones. A star
-that was outside every cell the circle touches in 2016, but has moved
+by the stored J2017.5 positions, then matches on the moved ones. A star
+that was outside every cell the circle touches in 2017, but has moved
 inside the circle by your date, isn’t returned. Barnard’s Star, the
 fastest, moves 10.4″ a year, so even ten years from the catalog epoch
 this needs a fast star within about 2′ of the circle’s edge.</li>
@@ -7625,7 +7660,7 @@ rotation. Finding that out from the stars in the image is called plate
 solving, and the answer is a WCS (World Coordinate System), the mapping
 from pixel coordinates to sky coordinates that FITS headers store.</p>
 <p><code>celestial-solver</code> is a plate solver. It detects the stars in your image,
-matches them against a Gaia DR3 and Hipparcos star catalog, and fits a WCS
+matches them against a Gaia DR4 and Hipparcos star catalog, and fits a WCS
 with lens distortion terms. This page solves one image from the command
 line and then from Rust.</p>
 <h2 id="what-you-need"><a class="header" href="#what-you-need">What you need</a></h2>
@@ -7648,12 +7683,12 @@ SCT. Point <code>image-solver</code> at the image and the catalog:</p>
 <pre><code class="language-sh">image-solver --image m106.fit --catalog catalog-standard.bin
 </code></pre>
 <pre><code class="language-text">================================================================================
-Creation time ............ 2026-11-29 17:42:41 UTC
-Creation software ........ Celestial Image Solver v0.1.1-alpha.2
-Reference catalog ........ Gaia DR3 - Celestial Catalog v0.1.1-alpha.2
+Creation time ............ 2026-12-09 07:21:03 UTC
+Creation software ........ Celestial Image Solver v0.4.0
+Reference catalog ........ Gaia - Celestial Catalog v0.4.0
 Linear transformation matrix (sky = matrix * pixel):
- -1.17033237e-5  +1.59491498e-4  -1.26803744e-1
- -1.59558955e-4  -1.18413163e-5  +1.96232683e-1
+ -1.17033156e-5  +1.59491503e-4  -1.26803757e-1
+ -1.59558898e-4  -1.18409409e-5  +1.96232285e-1
 Projection ............... Gnomonic (TAN-SIP)
 Projection origin ........ [1164.500000 880.500000] px -&gt; [RA: 12 18 54.266  Dec: +47 18 38.81]
 Resolution ............... 0.575 arcsec/px (linear approximation)
@@ -7664,38 +7699,38 @@ Focal distance ........... 2725.60 mm
 Pixel size ............... 7.60 um
 Field of view ............ 22' 18.6" x 16' 52.5"
 Image dimensions ......... 2328 x 1760 px
-Image center ............. RA: 12 18 54.240  Dec: +47 18 39.12  ex: -0.026787 px  ey: -0.025739 px
+Image center ............. RA: 12 18 54.240  Dec: +47 18 39.12  ex: -0.027108 px  ey: -0.025952 px
 Image bounds:
-   top-left          RA: 12 18 09.389  Dec: +47 30 21.12  ex: +0.011043 px  ey: +0.014759 px
-   top-right         RA: 12 17 59.911  Dec: +47 08 08.03  ex: -0.019714 px  ey: +0.026397 px
-   bottom-left       RA: 12 19 48.782  Dec: +47 29 06.58  ex: +0.016245 px  ey: -0.003358 px
-   bottom-right      RA: 12 19 38.740  Dec: +47 06 55.42  ex: +0.002875 px  ey: -0.030406 px
+   top-left          RA: 12 18 09.389  Dec: +47 30 21.12  ex: +0.011132 px  ey: +0.014848 px
+   top-right         RA: 12 17 59.911  Dec: +47 08 08.02  ex: -0.019177 px  ey: +0.026502 px
+   bottom-left       RA: 12 19 48.782  Dec: +47 29 06.59  ex: +0.016334 px  ey: -0.003343 px
+   bottom-right      RA: 12 19 38.740  Dec: +47 06 55.42  ex: +0.002807 px  ey: -0.030419 px
 SIP distortion order ..... A=3, B=3
-  A_2_0  +7.960367e-7
-  A_1_1  -6.321852e-7
-  A_0_2  +1.379057e-7
-  A_3_0  -1.541029e-9
-  A_2_1  -4.614312e-10
-  A_1_2  -2.109124e-9
-  A_0_3  -7.964577e-10
-  B_2_0  -1.469285e-7
-  B_1_1  +4.951556e-7
-  B_0_2  -5.844659e-7
-  B_3_0  -5.513422e-10
-  B_2_1  -1.434648e-9
-  B_1_2  -5.377468e-10
-  B_0_3  -8.729534e-10
+  A_2_0  +7.968910e-7
+  A_1_1  -6.349478e-7
+  A_0_2  +1.377692e-7
+  A_3_0  -1.538939e-9
+  A_2_1  -4.656667e-10
+  A_1_2  -2.106723e-9
+  A_0_3  -7.919424e-10
+  B_2_0  -1.460453e-7
+  B_1_1  +4.946103e-7
+  B_0_2  -5.842750e-7
+  B_3_0  -5.513244e-10
+  B_2_1  -1.435290e-9
+  B_1_2  -5.372384e-10
+  B_0_3  -8.728177e-10
 Control points ........... 24
-Linear RMS ............... 0.5607 px
-SIP RMS .................. 0.2055 px
-Weighted SIP RMS ......... 0.2056 px
+Linear RMS ............... 0.5608 px
+SIP RMS .................. 0.2056 px
+Weighted SIP RMS ......... 0.2057 px
 Improvement .............. 63.3%
 ================================================================================
 --- timings ---
-  open file:   2.5ms
-  solve:       50.6ms
-  save files:  2.4us
-  total:       53.0ms
+  open file:   2.4ms
+  solve:       50.1ms
+  save files:  0.1us
+  total:       52.5ms
 </code></pre>
 <p>The lines to read first:</p>
 <ul>
@@ -7917,7 +7952,7 @@ an order of 2 or more was chosen.</li>
 <code>AP_p_q</code> and <code>BP_p_q</code> coefficients so that readers can map sky to pixel as
 well as pixel to sky. Positions are ICRS, at the epoch of the image:
 catalog stars are moved by their proper motion from the catalog epoch,
-J2016.0, to the date in the header.</p>
+J2017.5, to the date in the header.</p>
 <h2 id="limits-4"><a class="header" href="#limits-4">Limits</a></h2>
 <ul>
 <li><strong>There is no blind solving.</strong> The solver searches around a position
@@ -7952,7 +7987,7 @@ picks the patch, and the plate scale sets its size and the spacing of the
 stars in it. Without them, the solver would have to compare against the
 whole sky at every scale, which is slower and needs a different kind of
 index.</p>
-<p>The epoch matters less. The catalog positions are for J2016.0, and the
+<p>The epoch matters less. The catalog positions are for J2017.5, and the
 solver moves each star by its proper motion to the date of the image. For
 most stars that’s well under a pixel, but nearby stars move by arcseconds
 per decade.</p>
@@ -8092,13 +8127,12 @@ the biggest thing you’ll download. It comes in three sizes, from 276 MB to
 6.2 GB. Which one you need depends mostly on how much sky your images
 cover.</p>
 <h2 id="what-the-catalog-holds"><a class="header" href="#what-the-catalog-holds">What the catalog holds</a></h2>
-<p>Each catalog is built from Gaia DR3, with Hipparcos stars merged in.
-Where Gaia’s cross-match table links a Hipparcos star to its Gaia record,
-the file keeps one copy. <code>forge</code> pairs most stars without a link by
-position and magnitude, and about a dozen bright stars still appear
-twice; <a href="#where-the-stars-come-from">Where the stars come from</a> has the details. Every
+<p>Each catalog is built from Gaia DR4, with Hipparcos stars merged in.
+Where Gaia’s cross-match links a Hipparcos star to its Gaia record, the
+file keeps one copy. <code>forge</code> pairs most stars without a link by position
+and magnitude, and 36 bright stars still appear twice; <a href="#where-the-stars-come-from">Where the stars come from</a> has the details. Every
 file holds stars down to Gaia G magnitude 18.5, with positions and proper
-motions at epoch J2016.0. The solver moves each star to the date of your
+motions at epoch J2017.5. The solver moves each star to the date of your
 image before it matches.</p>
 <p>The stars are sorted into HEALPix pixels, a scheme that divides the sky
 into cells of equal area. The file is memory-mapped, so opening it reads
@@ -8120,8 +8154,8 @@ folder</a>.</p>
 <tr><th>File</th><th>HEALPix order</th><th>Cell size</th><th>Stars per cell</th><th>Stars</th><th>Size</th><th>Most stars per square degree</th></tr>
 </thead>
 <tbody>
-<tr><td><code>catalog-full.bin</code></td><td>8</td><td>13.7’</td><td>200</td><td>111,072,265</td><td>6.2 GB</td><td>3,812</td></tr>
-<tr><td><code>catalog-standard.bin</code></td><td>8</td><td>13.7’</td><td>50</td><td>38,841,656</td><td>2.2 GB</td><td>953</td></tr>
+<tr><td><code>catalog-full.bin</code></td><td>8</td><td>13.7’</td><td>200</td><td>111,116,896</td><td>6.2 GB</td><td>3,812</td></tr>
+<tr><td><code>catalog-standard.bin</code></td><td>8</td><td>13.7’</td><td>50</td><td>38,846,798</td><td>2.2 GB</td><td>953</td></tr>
 <tr><td><code>catalog-small.bin</code></td><td>6</td><td>55’</td><td>100</td><td>4,915,200</td><td>276 MB</td><td>119</td></tr>
 </tbody>
 </table>
@@ -8146,12 +8180,12 @@ it was solved with <code>--focal-length 2900</code>.</p>
 </thead>
 <tbody>
 <tr><td>M106</td><td>22’ x 17’</td><td>24</td><td>24</td><td>10, no SIP</td></tr>
-<tr><td>Jellyfish nebula</td><td>42’ x 28’</td><td>197</td><td>128</td><td>41</td></tr>
-<tr><td>Cygnus Wall</td><td>2.0° x 1.3°</td><td>520</td><td>520</td><td>180</td></tr>
-<tr><td>Elephant’s Trunk</td><td>2.0° x 1.3°</td><td>560</td><td>560</td><td>171</td></tr>
-<tr><td>Rosette nebula</td><td>2.3° x 1.7°</td><td>733</td><td>733</td><td>403</td></tr>
-<tr><td>Bode’s galaxies, L</td><td>4.1° x 3.1°</td><td>844</td><td>844</td><td>844</td></tr>
-<tr><td>Bode’s galaxies, Hα</td><td>4.1° x 3.1°</td><td>783</td><td>783</td><td>783</td></tr>
+<tr><td>Jellyfish nebula</td><td>42’ x 28’</td><td>196</td><td>126</td><td>40</td></tr>
+<tr><td>Cygnus Wall</td><td>2.0° x 1.3°</td><td>507</td><td>507</td><td>178</td></tr>
+<tr><td>Elephant’s Trunk</td><td>2.0° x 1.3°</td><td>551</td><td>551</td><td>174</td></tr>
+<tr><td>Rosette nebula</td><td>2.3° x 1.7°</td><td>720</td><td>720</td><td>403</td></tr>
+<tr><td>Bode’s galaxies, L</td><td>4.1° x 3.1°</td><td>834</td><td>834</td><td>834</td></tr>
+<tr><td>Bode’s galaxies, Hα</td><td>4.1° x 3.1°</td><td>776</td><td>776</td><td>776</td></tr>
 </tbody>
 </table>
 </div>
@@ -8173,8 +8207,8 @@ refractor is in this range.</li>
 default in these pages.</li>
 <li><strong>Fields under about 20’, or crowded fields along the Milky Way:</strong>
 <code>catalog-full.bin</code>. A long-focus SCT or a small sensor is in this range,
-and on the 42’ jellyfish frame the full catalog gave 197 stars against
-128 for standard.</li>
+and on the 42’ jellyfish frame the full catalog gave 196 stars against
+126 for standard.</li>
 </ul>
 <p>If you aren’t sure, start with the standard file. If the solve reports
 few control points, or fails with a <code>NoMatch</code> error on a narrow field, try

@@ -36,7 +36,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-d3669b6c.js";
+            window.path_to_searchindex_js = "../searchindex-705aae48.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-1af05ec6.js"></script>
@@ -177,15 +177,15 @@
                     <main>
                         <h1 id="get-a-catalog-file"><a class="header" href="#get-a-catalog-file">Get a Catalog File</a></h1>
 <p>Every search needs a catalog file. Building one from the survey data
-means downloading 701 GB and needs about 800 GB of disk, so start with a
+means downloading 609 GB and needs about 680 GB of disk, so start with a
 pre-built file. This page
 covers downloading one, checking it, and picking the size that fits your
 work.</p>
 <h2 id="download-a-pre-built-file"><a class="header" href="#download-a-pre-built-file">Download a pre-built file</a></h2>
 <p>The <a href="https://www.dropbox.com/scl/fo/qfixpij6puo3wxo9k1lvq/AKSFVW_Dpoq-5rv5mudNY90?rlkey=j86pm4vsjs1ys5p3iwj3du0s7&amp;st=g857gf1n&amp;dl=0">catalog
 folder</a>
-on Dropbox has three files. All three hold stars down to magnitude 18.5,
-with positions at epoch J2016.0. They differ in how many stars each patch
+on Dropbox has three files. All three hold Gaia DR4 and Hipparcos stars
+down to magnitude 18.5, with positions at epoch J2017.5. They differ in how many stars each patch
 of sky keeps:</p>
 <div class="table-wrapper">
 <table>
@@ -194,8 +194,8 @@ of sky keeps:</p>
 </thead>
 <tbody>
 <tr><td><code>catalog-small.bin</code></td><td>6</td><td>100</td><td>4,915,200</td><td>276 MB</td></tr>
-<tr><td><code>catalog-standard.bin</code></td><td>8</td><td>50</td><td>38,841,656</td><td>2.2 GB</td></tr>
-<tr><td><code>catalog-full.bin</code></td><td>8</td><td>200</td><td>111,072,265</td><td>6.2 GB</td></tr>
+<tr><td><code>catalog-standard.bin</code></td><td>8</td><td>50</td><td>38,846,798</td><td>2.2 GB</td></tr>
+<tr><td><code>catalog-full.bin</code></td><td>8</td><td>200</td><td>111,116,896</td><td>6.2 GB</td></tr>
 </tbody>
 </table>
 </div>
@@ -224,7 +224,7 @@ download fails here:</p>
 nside: 64
 npix: 49152
 Total stars: 4915200
-Epoch: J2016.0
+Epoch: J2017.5
 Magnitude limit: 18.50
 Average stars per pixel: 100.0
 File size: 276037696 bytes (263.25 MB)
@@ -248,19 +248,19 @@ which each file keeps every star, measured over all of its cells:</p>
 <tr><th>File</th><th>Half the sky</th><th>90% of the sky</th><th>Everywhere</th></tr>
 </thead>
 <tbody>
-<tr><td><code>catalog-small.bin</code></td><td>G 13.1</td><td>G 11.7</td><td>G 9.7</td></tr>
+<tr><td><code>catalog-small.bin</code></td><td>G 13.1</td><td>G 11.7</td><td>G 9.8</td></tr>
 <tr><td><code>catalog-standard.bin</code></td><td>G 16.1</td><td>G 14.0</td><td>G 10.4</td></tr>
 <tr><td><code>catalog-full.bin</code></td><td>G 18.5</td><td>G 15.8</td><td>G 12.1</td></tr>
 </tbody>
 </table>
 </div>
 <p>Read the small file’s row as: in half the sky it keeps every star
-brighter than G 13.1, and nowhere does it drop a star brighter than G 9.7.
+brighter than G 13.1, and nowhere does it drop a star brighter than G 9.8.
 The faintest values come from cells along the Milky Way, where all of a
 55′ cell’s 100 brightest stars can be brighter than G 10.</p>
 <h3 id="when-the-small-file-is-enough"><a class="header" href="#when-the-small-file-is-enough">When the small file is enough</a></h3>
 <ul>
-<li><strong>Bright stars.</strong> Any search for stars brighter than G 9.7 returns the
+<li><strong>Bright stars.</strong> Any search for stars brighter than G 9.8 returns the
 same stars from all three files. Choosing alignment stars, listing
 targets for a pointing run or drawing a finder chart to that magnitude
 doesn’t need the larger downloads.</li>
@@ -285,15 +285,21 @@ of the sky, the small file doesn’t have them.</li>
 <h2 id="credit-the-data"><a class="header" href="#credit-the-data">Credit the data</a></h2>
 <p>The pre-built files are derived from:</p>
 <ul>
-<li><strong>Gaia DR3</strong>: European Space Agency (ESA) mission Gaia, processed by the
-Gaia Data Processing and Analysis Consortium (DPAC). Gaia DR3 is
-licensed under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.
-See the <a href="https://gaia.aip.de/cms/credit/">Gaia credit page</a> for how to
-cite it.</li>
+<li><strong>Gaia DR4</strong>: European Space Agency (ESA) mission Gaia, processed by the
+Gaia Data Processing and Analysis Consortium (DPAC). ESA <a href="https://www.cosmos.esa.int/web/gaia-users/license">distributes
+Gaia data</a> under <a href="https://creativecommons.org/licenses/by-nc/3.0/igo/">CC BY-NC
+3.0 IGO</a>, which does
+not allow commercial use. For commercial use, see ESA’s <a href="https://www.cosmos.esa.int/web/esdc/terms-and-conditions">terms and
+conditions</a>. The
+<a href="https://gaia.aip.de/cms/credit/">Gaia credit page</a> says how to cite it.</li>
 <li><strong>Hipparcos</strong>: the new reduction of the Hipparcos data (van Leeuwen
-2007), matched to Gaia with the Gaia EDR3 Hipparcos2 best-neighbour table.</li>
+2007, A&amp;A 474, 653,
+<a href="https://doi.org/10.1051/0004-6361:20078357">doi:10.1051/0004-6361:20078357</a>),
+matched to Gaia with the Gaia EDR3 Hipparcos2 best-neighbour table and the
+Gaia DR4 DR3-neighbourhood table. Hipparcos is an ESA mission, and ESA’s
+terms and conditions ask for “Credit: ESA” on Hipparcos data.</li>
 </ul>
-<p>If you use a catalog file in published work, cite Gaia DR3 as ESA asks.</p>
+<p>If you use a catalog file in published work, cite Gaia DR4 as ESA asks.</p>
 <h2 id="next-steps"><a class="header" href="#next-steps">Next steps</a></h2>
 <ul>
 <li>To search from the shell, read <a href="./query-catalog.html">The query-catalog
