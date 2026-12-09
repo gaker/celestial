@@ -3,7 +3,8 @@
 use celestial_catalog::query::catalog::Catalog;
 use std::path::Path;
 
-// The smallest of the three published catalog files: order 6, at most 100 stars per cell.
+// The smallest of the three published catalog files, built from Gaia DR4: order 6, at most
+// 100 stars per cell.
 // data/ is not in git, so the tests skip when the file is absent.
 const TEST_CATALOG: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/data/catalog-small.bin");
 
@@ -31,7 +32,7 @@ fn test_catalog_open() {
     assert_eq!(header.nside, 64);
     assert_eq!(header.npix, 49152);
     assert!(header.total_stars > 0);
-    assert_eq!(header.epoch, 2016.0);
+    assert_eq!(header.epoch, 2017.5);
 }
 
 #[test]
