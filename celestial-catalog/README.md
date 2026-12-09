@@ -163,7 +163,7 @@ query-catalog --catalog catalog-standard.bin search --limit 3 -- 5h35m17s -5:23:
 The pre-built catalog is derived from:
 
 - **Gaia DR4**: European Space Agency (ESA) mission Gaia ([gaia.esa.int](https://www.cosmos.esa.int/gaia)), processed by the Gaia Data Processing and Analysis Consortium ([DPAC](https://www.cosmos.esa.int/web/gaia/dpac/consortium)). ESA [distributes Gaia data](https://www.cosmos.esa.int/web/gaia-users/license) under [CC BY-NC 3.0 IGO](https://creativecommons.org/licenses/by-nc/3.0/igo/), which does not allow commercial use. For commercial use of Gaia data, see ESA's [terms and conditions](https://www.cosmos.esa.int/web/esdc/terms-and-conditions). The [Gaia credit page](https://gaia.aip.de/cms/credit/) gives the full citation requirements. The Hipparcos stars are linked to Gaia through the Gaia EDR3 Hipparcos2 best-neighbour table and the Gaia DR4 DR3-neighbourhood table.
-- **Hipparcos**: ESA Hipparcos and Tycho Catalogues (ESA, 1997). Public domain.
+- **Hipparcos**: the new reduction of the Hipparcos data, van Leeuwen 2007, A&A 474, 653 ([doi:10.1051/0004-6361:20078357](https://doi.org/10.1051/0004-6361:20078357)), from CDS catalogue I/311. Hipparcos is an ESA mission, and ESA's [terms and conditions](https://www.cosmos.esa.int/web/esdc/terms-and-conditions) ask for "Credit: ESA" on Hipparcos data.
 
 If you use the pre-built catalog in published work, please cite Gaia DR4 per ESA's guidelines.
 

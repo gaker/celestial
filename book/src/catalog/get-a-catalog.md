@@ -130,8 +130,11 @@ The pre-built files are derived from:
   conditions](https://www.cosmos.esa.int/web/esdc/terms-and-conditions). The
   [Gaia credit page](https://gaia.aip.de/cms/credit/) says how to cite it.
 - **Hipparcos**: the new reduction of the Hipparcos data (van Leeuwen
-  2007), matched to Gaia with the Gaia EDR3 Hipparcos2 best-neighbour table
-  and the Gaia DR4 DR3-neighbourhood table.
+  2007, A&A 474, 653,
+  [doi:10.1051/0004-6361:20078357](https://doi.org/10.1051/0004-6361:20078357)),
+  matched to Gaia with the Gaia EDR3 Hipparcos2 best-neighbour table and the
+  Gaia DR4 DR3-neighbourhood table. Hipparcos is an ESA mission, and ESA's
+  terms and conditions ask for "Credit: ESA" on Hipparcos data.
 
 If you use a catalog file in published work, cite Gaia DR4 as ESA asks.
 
