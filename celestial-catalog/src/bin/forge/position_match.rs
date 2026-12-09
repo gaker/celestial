@@ -2,7 +2,7 @@
 // number, with a Gaia record at its place. merge requires both inputs at one epoch, J2017.5,
 // so the stored places compare directly.
 
-use celestial_catalog::query::catalog::{StarRecord, FLAG_5_OR_6_PARAM};
+use celestial_catalog::query::catalog::{StarRecord, FLAG_GAIA_FULL_ASTROMETRY};
 use celestial_core::constants::{ARCSEC_TO_RAD, DEG_TO_RAD};
 use celestial_core::math::angular_separation;
 use std::collections::HashMap;
@@ -46,13 +46,13 @@ pub(crate) struct PositionMatcher {
     faintest_g: f64,
 }
 
-// The outcome of the fallback. A Gaia record replaces the Hipparcos record when it has a 5- or
-// 6-parameter solution, and is dropped otherwise, as for a cross-matched pair.
+// The outcome of the fallback. A Gaia record replaces the Hipparcos record when it has a
+// parallax and proper motion, and is dropped otherwise, as for a cross-matched pair.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct PositionMatches {
     // HIP-numbered source IDs of the Hipparcos records that a Gaia record replaces.
     pub(crate) hipparcos_replaced: Vec<i64>,
-    // Gaia records dropped: matches without a 5- or 6-parameter solution, and records that
+    // Gaia records dropped: matches without a parallax and proper motion, and records that
     // more than one Hipparcos star picked.
     pub(crate) gaia_dropped: Vec<i64>,
     // Hipparcos stars with two or more qualifying Gaia records, paired with the nearest.
@@ -162,7 +162,7 @@ impl Unlinked {
         let candidate = Nearest {
             separation_rad,
             gaia_id: gaia.source_id,
-            gaia_wins: gaia.flags & FLAG_5_OR_6_PARAM != 0,
+            gaia_wins: gaia.flags & FLAG_GAIA_FULL_ASTROMETRY != 0,
         };
         let closer = |n: &Nearest| (separation_rad, gaia.source_id) < (n.separation_rad, n.gaia_id);
         if self.nearest.as_ref().is_none_or(closer) {
@@ -190,7 +190,7 @@ mod tests {
     #[test]
     fn test_hipparcos_records_with_a_cross_match_are_not_matched() {
         let hip = [star(5, 10.0, 30.0, 6.0, FLAG_SOURCE_HIPPARCOS)];
-        let gaia = [star(6, 10.0, 30.0, 6.0, FLAG_5_OR_6_PARAM)];
+        let gaia = [star(6, 10.0, 30.0, 6.0, FLAG_GAIA_FULL_ASTROMETRY)];
         assert_eq!(matches(&hip, &gaia), PositionMatches::default());
     }
 
@@ -198,7 +198,7 @@ mod tests {
     #[test]
     fn test_match_across_ra_zero_near_the_pole() {
         let hip = [star(-1, 359.0, 89.9999, 6.0, FLAG_SOURCE_HIPPARCOS)];
-        let gaia = [star(7, 1.0, 89.9999, 6.0, FLAG_5_OR_6_PARAM)];
+        let gaia = [star(7, 1.0, 89.9999, 6.0, FLAG_GAIA_FULL_ASTROMETRY)];
         assert_eq!(matches(&hip, &gaia).hipparcos_replaced, [-1]);
     }
 
@@ -218,7 +218,7 @@ mod tests {
         let hip = [star(-1, 10.0, 30.0, 6.0, FLAG_SOURCE_HIPPARCOS)];
         let mut matcher = PositionMatcher::new(hip);
         assert_eq!(matcher.faintest_g, 7.0);
-        matcher.offer(&star(3, 10.0, 30.0, 7.01, FLAG_5_OR_6_PARAM));
+        matcher.offer(&star(3, 10.0, 30.0, 7.01, FLAG_GAIA_FULL_ASTROMETRY));
         assert_eq!(matcher.finish(), PositionMatches::default());
     }
 }

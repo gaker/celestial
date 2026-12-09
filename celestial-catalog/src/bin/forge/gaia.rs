@@ -6,7 +6,8 @@ use crate::intermediate;
 use crate::parquet_columns::{self, read_column};
 use anyhow::Context;
 use celestial_catalog::query::catalog::{
-    StarRecord, FLAG_5_OR_6_PARAM, FLAG_HAS_PARALLAX, FLAG_HAS_PROPER_MOTION, FLAG_RUWE_SUSPECT,
+    StarRecord, FLAG_GAIA_FULL_ASTROMETRY, FLAG_HAS_PARALLAX, FLAG_HAS_PROPER_MOTION,
+    FLAG_RUWE_SUSPECT,
 };
 use parquet::basic::Type as PhysicalType;
 use parquet::data_type::{DoubleType, FloatType, Int64Type};
@@ -233,7 +234,7 @@ fn astrometry_flags(has_pm: bool, has_parallax: bool) -> u16 {
         flags |= FLAG_HAS_PARALLAX;
     }
     if has_pm && has_parallax {
-        flags |= FLAG_5_OR_6_PARAM;
+        flags |= FLAG_GAIA_FULL_ASTROMETRY;
     }
     flags
 }
@@ -412,7 +413,7 @@ pub(crate) mod tests {
         ];
         let (stars, _) = read(&[&rows]);
         let flags: Vec<u16> = stars.iter().map(|s| s.flags).collect();
-        let full = FLAG_HAS_PROPER_MOTION | FLAG_HAS_PARALLAX | FLAG_5_OR_6_PARAM;
+        let full = FLAG_HAS_PROPER_MOTION | FLAG_HAS_PARALLAX | FLAG_GAIA_FULL_ASTROMETRY;
         assert_eq!(flags, [full, 0, FLAG_HAS_PARALLAX, FLAG_HAS_PARALLAX]);
         assert_eq!((stars[3].pmra, stars[3].pmdec), (0.0, 0.0));
     }

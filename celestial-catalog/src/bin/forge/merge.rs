@@ -15,7 +15,7 @@ use crate::cli::{Cli, MergeArgs};
 use crate::intermediate::{self, Header, Kind, HEADER_SIZE};
 use crate::merge_report::{print_samples, print_stats, MergeStats};
 use crate::position_match::{PositionMatcher, PositionMatches};
-use celestial_catalog::query::catalog::{StarRecord, FLAG_5_OR_6_PARAM};
+use celestial_catalog::query::catalog::{StarRecord, FLAG_GAIA_FULL_ASTROMETRY};
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{BufReader, BufWriter, Read, Write};
@@ -154,7 +154,7 @@ fn find_matches(
     for _ in 0..header.records {
         let star = intermediate::read_record(&mut reader)?;
         if hipparcos_ids.contains(&star.source_id) {
-            if star.flags & FLAG_5_OR_6_PARAM != 0 {
+            if star.flags & FLAG_GAIA_FULL_ASTROMETRY != 0 {
                 gaia_wins.insert(star.source_id);
             }
         } else if matcher.may_match(&star) && !shared.contains(&star.source_id) {
@@ -317,7 +317,7 @@ pub(crate) mod tests {
         write_inputs(
             dir.path(),
             &hip,
-            &[star(100, 10.1, 20.1, 3.1, FLAG_5_OR_6_PARAM)],
+            &[star(100, 10.1, 20.1, 3.1, FLAG_GAIA_FULL_ASTROMETRY)],
         );
         write_file(dir.path(), shared, records);
         let err = format!("{:#}", merge(dir.path()).unwrap_err());
@@ -454,17 +454,23 @@ pub(crate) mod tests {
                 56.58,
                 23.95 + 0.07 * ARCSEC,
                 4.17,
-                FLAG_5_OR_6_PARAM,
+                FLAG_GAIA_FULL_ASTROMETRY,
             ),
             star(65296907494549120, 56.30, 24.47 - 0.13 * ARCSEC, 4.26, 0),
-            star(300, 56.30, 24.47 + 60.0 * ARCSEC, 4.3, FLAG_5_OR_6_PARAM),
+            star(
+                300,
+                56.30,
+                24.47 + 60.0 * ARCSEC,
+                4.3,
+                FLAG_GAIA_FULL_ASTROMETRY,
+            ),
         ];
         write_inputs(dir.path(), &hip, &gaia);
         merge(dir.path()).unwrap();
         let expected = [
             (-17531, 4.27, hip_flag),
-            (65205373152172032, 4.17, FLAG_5_OR_6_PARAM),
-            (300, 4.3, FLAG_5_OR_6_PARAM),
+            (65205373152172032, 4.17, FLAG_GAIA_FULL_ASTROMETRY),
+            (300, 4.3, FLAG_GAIA_FULL_ASTROMETRY),
         ];
         assert_eq!(merged_records(dir.path()), expected);
     }
@@ -475,7 +481,7 @@ pub(crate) mod tests {
     fn test_position_match_needs_2_arcsec_and_hp_minus_g_from_minus_1_to_plus_2() {
         let dir = tempfile::tempdir().unwrap();
         let hip_flag = FLAG_SOURCE_HIPPARCOS;
-        let full = FLAG_5_OR_6_PARAM;
+        let full = FLAG_GAIA_FULL_ASTROMETRY;
         let hip: Vec<StarRecord> = (1..=6)
             .map(|n| star(-n, 10.0 * n as f64, 30.0, 6.0, hip_flag))
             .collect();
@@ -500,8 +506,20 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let hip = [star(-1, 10.0, 30.0, 6.0, FLAG_SOURCE_HIPPARCOS)];
         let gaia = [
-            star(11, 10.0, 30.0 + 1.2 * ARCSEC, 6.5, FLAG_5_OR_6_PARAM),
-            star(12, 10.0, 30.0 - 0.3 * ARCSEC, 6.6, FLAG_5_OR_6_PARAM),
+            star(
+                11,
+                10.0,
+                30.0 + 1.2 * ARCSEC,
+                6.5,
+                FLAG_GAIA_FULL_ASTROMETRY,
+            ),
+            star(
+                12,
+                10.0,
+                30.0 - 0.3 * ARCSEC,
+                6.6,
+                FLAG_GAIA_FULL_ASTROMETRY,
+            ),
         ];
         write_inputs(dir.path(), &hip, &gaia);
         merge(dir.path()).unwrap();
@@ -518,7 +536,7 @@ pub(crate) mod tests {
             star(100, 10.0, 30.0, 6.0, hip_flag),
             star(-7, 10.0, 30.0 + 0.5 * ARCSEC, 6.0, hip_flag),
         ];
-        let gaia = [star(100, 10.0, 30.0, 6.0, FLAG_5_OR_6_PARAM)];
+        let gaia = [star(100, 10.0, 30.0, 6.0, FLAG_GAIA_FULL_ASTROMETRY)];
         write_inputs(dir.path(), &hip, &gaia);
         merge(dir.path()).unwrap();
         let ids: Vec<i64> = merged_records(dir.path()).iter().map(|r| r.0).collect();
@@ -535,17 +553,17 @@ pub(crate) mod tests {
             star(-8, 10.0, 30.0 + 0.4 * ARCSEC, 6.0, hip_flag),
             star(-9, 10.0, 30.0 - 0.4 * ARCSEC, 6.1, hip_flag),
         ];
-        let gaia = [star(800, 10.0, 30.0, 6.0, FLAG_5_OR_6_PARAM)];
+        let gaia = [star(800, 10.0, 30.0, 6.0, FLAG_GAIA_FULL_ASTROMETRY)];
         write_inputs(dir.path(), &hip, &gaia);
         merge(dir.path()).unwrap();
         let ids: Vec<i64> = merged_records(dir.path()).iter().map(|r| r.0).collect();
         assert_eq!(ids, [-8, -9]);
     }
 
-    // Cross-matches with a 5-parameter, a 6-parameter and a 2-parameter Gaia solution, a
+    // Cross-matches with two Gaia records that have full astrometry and one that doesn't, a
     // Hipparcos star without a match and a Gaia star without a match.
     #[test]
-    fn test_gaia_record_replaces_hipparcos_only_with_5_or_6_parameters() {
+    fn test_gaia_record_replaces_hipparcos_only_with_full_astrometry() {
         let dir = tempfile::tempdir().unwrap();
         let hip_flag = FLAG_SOURCE_HIPPARCOS;
         let hip = [
@@ -555,10 +573,16 @@ pub(crate) mod tests {
             star(-5, 13.0, 23.0, 6.0, hip_flag),
         ];
         let gaia = [
-            star(100, 10.1, 20.1, 3.1, FLAG_5_OR_6_PARAM),
-            star(101, 11.1, 21.1, 4.1, FLAG_5_OR_6_PARAM | FLAG_RUWE_SUSPECT),
+            star(100, 10.1, 20.1, 3.1, FLAG_GAIA_FULL_ASTROMETRY),
+            star(
+                101,
+                11.1,
+                21.1,
+                4.1,
+                FLAG_GAIA_FULL_ASTROMETRY | FLAG_RUWE_SUSPECT,
+            ),
             star(102, 12.1, 22.1, 5.1, FLAG_HAS_PARALLAX),
-            star(300, 14.1, 24.1, 15.0, FLAG_5_OR_6_PARAM),
+            star(300, 14.1, 24.1, 15.0, FLAG_GAIA_FULL_ASTROMETRY),
         ];
         write_inputs(dir.path(), &hip, &gaia);
         merge(dir.path()).unwrap();
@@ -570,9 +594,9 @@ pub(crate) mod tests {
         let expected = [
             (102, 5.0, hip_flag),
             (-5, 6.0, hip_flag),
-            (100, 3.1, FLAG_5_OR_6_PARAM),
-            (101, 4.1, FLAG_5_OR_6_PARAM | FLAG_RUWE_SUSPECT),
-            (300, 15.0, FLAG_5_OR_6_PARAM),
+            (100, 3.1, FLAG_GAIA_FULL_ASTROMETRY),
+            (101, 4.1, FLAG_GAIA_FULL_ASTROMETRY | FLAG_RUWE_SUSPECT),
+            (300, 15.0, FLAG_GAIA_FULL_ASTROMETRY),
         ];
         assert_eq!(merged, expected);
     }

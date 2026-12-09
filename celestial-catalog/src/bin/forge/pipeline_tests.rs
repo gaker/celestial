@@ -10,8 +10,8 @@ use crate::intermediate::{self, Kind};
 use crate::merge::tests::merge;
 use crate::{build_index, ingest_hipparcos};
 use celestial_catalog::query::catalog::{
-    Catalog, FLAG_5_OR_6_PARAM, FLAG_HAS_PARALLAX, FLAG_HAS_PROPER_MOTION, FLAG_RUWE_SUSPECT,
-    FLAG_SOURCE_HIPPARCOS,
+    Catalog, FLAG_GAIA_FULL_ASTROMETRY, FLAG_HAS_PARALLAX, FLAG_HAS_PROPER_MOTION,
+    FLAG_RUWE_SUSPECT, FLAG_SOURCE_HIPPARCOS,
 };
 use std::path::Path;
 
@@ -132,7 +132,7 @@ fn test_hip2_and_gaia_rows_build_the_expected_catalog() {
         .collect();
     stars.sort_by_key(|s| s.0);
     let hip = FLAG_SOURCE_HIPPARCOS | FLAG_HAS_PROPER_MOTION | FLAG_HAS_PARALLAX;
-    let gaia = FLAG_HAS_PROPER_MOTION | FLAG_HAS_PARALLAX | FLAG_5_OR_6_PARAM;
+    let gaia = FLAG_HAS_PROPER_MOTION | FLAG_HAS_PARALLAX | FLAG_GAIA_FULL_ASTROMETRY;
     let expected = [
         (-71683, 219.86536271398137, -60.83168012233422, 0.1373, hip),
         (1000, 101.28438393198812, -16.722061239765043, -1.0876, hip),

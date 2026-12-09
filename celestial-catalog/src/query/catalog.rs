@@ -157,9 +157,8 @@ pub const FLAG_HAS_PARALLAX: u16 = 1 << 1;
 pub const FLAG_RUWE_SUSPECT: u16 = 1 << 2;
 /// Star originates from Hipparcos, not Gaia.
 pub const FLAG_SOURCE_HIPPARCOS: u16 = 1 << 5;
-// The Gaia record has a measured parallax and proper motion: a 5- or 6-parameter solution, or
-// a Gaia DR4 binary-star solution with more parameters.
-pub const FLAG_5_OR_6_PARAM: u16 = 1 << 6;
+// The Gaia record has a measured parallax and proper motion. Hipparcos records never set it.
+pub const FLAG_GAIA_FULL_ASTROMETRY: u16 = 1 << 6;
 // Catalogs built from Gaia DR3 (epoch 2016.0) also set bits 3, 4 and 7, for a solution other
 // than 5-parameter, a high BP/RP flux excess and a duplicated source. Gaia DR4 has no
 // equivalent of them, so they are not defined here.

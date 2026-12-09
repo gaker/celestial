@@ -164,7 +164,7 @@ These are all the flags, as constants in `query::catalog`:
 | `FLAG_HAS_PARALLAX` | `parallax` is measured |
 | `FLAG_RUWE_SUSPECT` | Gaia RUWE is above 1.4, so the astrometric solution may be poor |
 | `FLAG_SOURCE_HIPPARCOS` | the record came from Hipparcos, and `mag` is Hp |
-| `FLAG_5_OR_6_PARAM` | the Gaia record has a measured parallax and proper motion |
+| `FLAG_GAIA_FULL_ASTROMETRY` | the Gaia record has a measured parallax and proper motion |
 
 ## Move stars to your date
 
