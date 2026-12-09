@@ -46,10 +46,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 ```text
-   66714384142368256  RA  56.87125°  Dec +24.10494°  mag  2.85  0.111° away
-   65283232316451328  RA  56.45680°  Dec +24.36754°  mag  3.86  0.367° away
-   65271996684817280  RA  56.21900°  Dec +24.11313°  mag  3.70  0.485° away
-   66526127137440128  RA  57.29069°  Dec +24.05321°  mag  3.62  0.498° away
+   66714384142368256  RA  56.87126°  Dec +24.10492°  mag  2.87  0.111° away
+   65283232316451328  RA  56.45681°  Dec +24.36752°  mag  3.85  0.367° away
+   65271996684817280  RA  56.21901°  Dec +24.11311°  mag  3.70  0.485° away
+   66526127137440128  RA  57.29070°  Dec +24.05319°  mag  3.61  0.498° away
 ```
 
 `Catalog::open` maps the file and checks its header and index, so a bad
@@ -71,7 +71,7 @@ cone.
 
 ## Read a star's fields
 
-A `StarRecord` holds the Gaia DR3 source ID, the position and proper
+A `StarRecord` holds the Gaia DR4 source ID, the position and proper
 motion at the catalog epoch, the parallax, one magnitude and a set of
 flags. The flags say which of the other fields you can trust:
 
@@ -84,11 +84,11 @@ use celestial_catalog::query::cone::{cone_search, ConeSearchParams};
 
 fn describe(star: &StarRecord) -> String {
     let id = if star.flags & FLAG_SOURCE_HIPPARCOS == 0 {
-        format!("Gaia DR3 {}", star.source_id)
+        format!("Gaia DR4 {}", star.source_id)
     } else if star.source_id < 0 {
         format!("HIP {}", -star.source_id)
     } else {
-        format!("Hipparcos, Gaia DR3 {}", star.source_id)
+        format!("Hipparcos, Gaia DR4 {}", star.source_id)
     };
     let motion = if star.flags & FLAG_HAS_PROPER_MOTION != 0 {
         format!("pm {:+.1}, {:+.1} mas/yr", star.pmra, star.pmdec)
@@ -122,31 +122,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 ```text
-Hipparcos, Gaia DR3 66714384142368256: mag 2.85, pm +19.3, -43.7 mas/yr, parallax 8.09 mas
-Gaia DR3 65205373152172032: mag 4.17, pm +13.1, -48.4 mas/yr, parallax 7.07 mas, RUWE > 1.4
-Gaia DR3 65283232316451328: mag 3.86, pm +19.5, -45.5 mas/yr, parallax 7.67 mas, RUWE > 1.4
-Gaia DR3 65271996684817280: mag 3.70, pm +20.5, -46.1 mas/yr, parallax 8.35 mas, RUWE > 1.4
-Gaia DR3 66526127137440128: mag 3.62, pm +19.1, -46.2 mas/yr, parallax 8.12 mas, RUWE > 1.4
-Gaia DR3 65296907494549120: mag 4.26, pm +16.3, -47.2 mas/yr, parallax 9.54 mas, RUWE > 1.4
+Gaia DR4 66714384142368256: mag 2.87, pm +20.4, -44.4 mas/yr, parallax 6.80 mas
+Gaia DR4 65205373152172032: mag 4.17, pm +14.5, -47.4 mas/yr, parallax 7.01 mas
+Gaia DR4 65283232316451328: mag 3.85, pm +20.9, -46.0 mas/yr, parallax 7.45 mas
+Gaia DR4 65271996684817280: mag 3.70, pm +20.8, -45.9 mas/yr, parallax 7.37 mas
+Gaia DR4 66526127137440128: mag 3.61, pm +19.2, -45.9 mas/yr, parallax 7.03 mas
+Gaia DR4 65296907494549120: mag 4.29, pm +19.3, -42.6 mas/yr, parallax 7.71 mas, RUWE > 1.4
 ```
 
 Raising the limit to 4.5 brings in Merope and Taygeta, and shows three
 things about the records:
 
-- **Source IDs.** A Gaia record has its Gaia DR3 source ID. A Hipparcos
+- **Source IDs.** A Gaia record has its Gaia DR4 source ID. A Hipparcos
   record has the Gaia ID of its cross-match when there is one, and its HIP
-  number negated when there isn't. Alcyone, the first line, is a Hipparcos
-  record because Gaia has no proper motion or parallax for it.
+  number negated when there isn't. Every line here is a Gaia record,
+  because Gaia measured the parallax and proper motion of all six stars.
+  A star that Gaia measured less well, such as one with position only,
+  keeps its Hipparcos record instead.
 - **Stars without a cross-match.** Gaia's Hipparcos cross-match table has
-  no entry for Merope, `Gaia DR3 65205373152172032`, or Taygeta, `Gaia DR3
+  no entry for Merope, `Gaia DR4 65205373152172032`, or Taygeta, `Gaia DR4
   65296907494549120`. `forge merge` paired each Hipparcos record with the
   Gaia record 0.07″ or 0.13″ from it, and kept the Gaia record because
-  each has a 5- or 6-parameter solution. A negative-ID record is a Hipparcos star
-  that nothing paired, or one whose Gaia record has no proper motion.
-- **Gaia's bright stars are often flagged.** All five Gaia records here
-  have RUWE above 1.4, which says Gaia's astrometric solution for them
-  fits poorly. Check the flag before you use a bright Gaia star as a
-  reference position.
+  Gaia measured its parallax and proper motion. A negative-ID record is a
+  Hipparcos star that nothing paired, or one whose Gaia record has no
+  proper motion.
+- **Check RUWE on bright stars.** Taygeta's record has RUWE above 1.4,
+  which says Gaia's astrometric solution for it fits poorly. Bright stars
+  are hard for Gaia, so check the flag before you use one as a reference
+  position.
 
 `pmra` includes the cos(Dec) factor, as Gaia gives it, so it's the motion
 across the sky. A record without `FLAG_HAS_PROPER_MOTION` or
@@ -165,7 +168,7 @@ These are all the flags, as constants in `query::catalog`:
 
 ## Move stars to your date
 
-Every position in the file is at the catalog epoch, J2016.0 for the
+Every position in the file is at the catalog epoch, J2017.5 for the
 pre-built files. Set `epoch` to a TT Julian Date and the search moves each
 star to that date, using its proper motion and parallax, before it
 measures distances:
@@ -183,10 +186,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let utc: UTC = "2026-04-10T14:00:00Z".parse()?;
     let epoch = utc.to_tai()?.to_tt()?.to_julian_date();
 
-    // Barnard's Star, searched at its J2016.0 catalog position.
+    // Barnard's Star, searched at its J2017.5 catalog position.
     let stars = cone_search(&catalog, &ConeSearchParams {
-        ra_deg: 269.4485,
-        dec_deg: 4.7394,
+        ra_deg: 269.4482,
+        dec_deg: 4.7437,
         radius_deg: 0.1,
         max_mag: Some(9.0),
         max_results: None,
@@ -203,25 +206,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 ```text
-catalog: RA 269.448503°  Dec +4.739420°
-2026:    RA 269.446207°  Dec +4.768989°
-106.8" from the search center
+catalog: RA 269.448167°  Dec +4.743738°
+2026:    RA 269.446207°  Dec +4.768994°
+91.3" from the search center
 ```
 
-`s.star` keeps the stored J2016.0 place, and `s.ra_deg` and `s.dec_deg`
+`s.star` keeps the stored J2017.5 place, and `s.ra_deg` and `s.dec_deg`
 hold the moved one. The search matches on the moved place, so a star that
 has moved out of the cone isn't returned.
 
 The catalog has no radial velocities, so the motion uses zero for them.
 For Barnard's Star, which has the largest proper motion of any star, that
-leaves out about 0.07″ over these ten years. The
+leaves out about 0.05″ over these nine years. The
 moved place is still an ICRS catalog place. To get where the star appears
 from your site, pass it to `celestial-coords`, as [Find the Altitude and
 Azimuth of a Star](../coords/star-altaz.md) does.
 
 Moving a star costs more than reading it. A 1° search around the
-Trapezium returns 7,668 stars from the full file, and once the file's
-pages were in memory it took 0.6 ms without an epoch and 3.6 ms with
+Trapezium returns 7,778 stars from the full file, and once the file's
+pages were in memory it took 0.6 ms without an epoch and 3.5 ms with
 one.
 
 ## Read a cell directly
@@ -251,11 +254,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ```text
 pixel 463: 100 stars
-brightest mag 3.70, faintest mag 12.65
+brightest mag 3.70, faintest mag 12.61
 ```
 
 This is the small file's cap at work: the cell is 55′ across, and it keeps
-its 100 brightest stars, down to magnitude 12.65. Use the order from the
+its 100 brightest stars, down to magnitude 12.61. Use the order from the
 file's header, because the cell numbers depend on it. A pixel number past
 the end of the grid returns an empty slice.
 
@@ -284,7 +287,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```text
 order 6, 49152 pixels
 4915200 stars to magnitude 18.5
-positions at J2016.0
+positions at J2017.5
 276037696 bytes
 ```
 

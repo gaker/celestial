@@ -59,7 +59,7 @@ Pick the crate for the job. Each README has an example and the details.
 | [`celestial-ephemeris`](celestial-ephemeris) | compute Sun, Moon and planet positions from VSOP2013 and ELP/MPP02, or read JPL SPK kernels |
 | [`celestial-wcs`](celestial-wcs) | convert between pixel and sky coordinates with FITS WCS headers, including SIP and TPV distortion |
 | [`celestial-images`](celestial-images) | read and write FITS, XISF, SER, PNG and TIFF, and stretch and debayer images |
-| [`celestial-catalog`](celestial-catalog) | run cone searches on a Gaia DR3 and Hipparcos catalog, and build the catalog file |
+| [`celestial-catalog`](celestial-catalog) | run cone searches on a Gaia DR4 and Hipparcos catalog, and build the catalog file |
 | [`celestial-solver`](celestial-solver) | plate-solve an image and write the WCS solution back to its header |
 | [`celestial-pointing`](celestial-pointing) | fit and apply pointing models for equatorial mounts, from code or an interactive shell |
 
