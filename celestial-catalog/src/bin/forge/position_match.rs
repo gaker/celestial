@@ -1,5 +1,5 @@
 // Pairs each Hipparcos record that has no cross-match, whose source_id is its negated HIP
-// number, with a Gaia record at its place. merge requires both inputs at one epoch, J2016.0,
+// number, with a Gaia record at its place. merge requires both inputs at one epoch, J2017.5,
 // so the stored places compare directly.
 
 use celestial_catalog::query::catalog::{StarRecord, FLAG_5_OR_6_PARAM};
@@ -7,20 +7,20 @@ use celestial_core::constants::{ARCSEC_TO_RAD, DEG_TO_RAD};
 use celestial_core::math::angular_separation;
 use std::collections::HashMap;
 
-// The radius covers the error of a Hipparcos place moved 24.75 years from J1991.25. From the
-// hip2.dat errors, that is 18 mas at the median and 88 mas at the 99th percentile for the
-// stars without a cross-match. A linear motion also leaves out orbital acceleration:
-// 0.5 * g * 24.75^2 is 0.3" for g = 1 mas/yr^2 and 2" for 6.5 mas/yr^2, and 11% of those
-// stars have a Hipparcos acceleration solution. Gaia DR3 position errors add little: under
-// 0.1 mas for a 5-parameter solution brighter than G 13. On the pairs that the cross-match
-// table links, 99.98% are closer than 2".
+// The radius covers the error of a Hipparcos place moved 26.25 years from J1991.25. From the
+// hip2.dat errors, that is 19 mas at the median and 94 mas at the 99th percentile for the
+// stars brighter than Hp 7.5 without a cross-match. A linear motion also leaves out orbital
+// acceleration: 0.5 * g * 26.25^2 is 0.34" for g = 1 mas/yr^2 and 2.2" for 6.5 mas/yr^2, and
+// 10% of those stars have a Hipparcos acceleration solution. Gaia position errors add little:
+// under 0.1 mas for a full solution brighter than G 13. On the 18,396 pairs that the
+// cross-match links, 99.995% are closer than 2" and the farthest is 2.2".
 const MATCH_RADIUS_ARCSEC: f64 = 2.0;
 
 // Hp and G are different bands. G reaches further into the red than Hp, so Hp - G grows with
 // colour: near 0 for blue stars and up to about +2 for the reddest giants. Hp - G falls below
 // 0 when Gaia resolves a pair that Hipparcos measured as one star: each star of an equal pair
 // is 0.75 mag fainter than the two together, and -1.0 adds 0.25 mag for photometric error and
-// variability. On the pairs that the cross-match table links, 99.7% fall in this window.
+// variability. On the pairs that the cross-match links, 99.8% fall in this window.
 const MIN_HP_MINUS_G: f64 = -1.0;
 const MAX_HP_MINUS_G: f64 = 2.0;
 
