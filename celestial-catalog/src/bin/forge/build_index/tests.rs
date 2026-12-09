@@ -36,7 +36,7 @@ fn build_error(dir: &Path, order: u32) -> String {
 
 fn write_merged(dir: &Path, stars: &[StarRecord]) {
     let records = stars.len() as u64;
-    write_file(dir, header(Kind::Merged, records, 2016.0, 18.5), stars);
+    write_file(dir, header(Kind::Merged, records, 2017.5, 18.5), stars);
 }
 
 // Every catalog star, as (pixel, source_id, mag), in file order.
@@ -66,8 +66,8 @@ fn test_ingest_merge_build_and_open() {
         star(201, 10.0001, 20.0001, 12.0, 0),
         star(202, 90.0, 89.99, 18.25, 0),
     ];
-    write_hipparcos(dir.path(), header(Kind::Hipparcos, 2, 2016.0, 7.0), &hip);
-    write_file(dir.path(), header(Kind::Gaia, 4, 2016.0, 18.5), &gaia);
+    write_hipparcos(dir.path(), header(Kind::Hipparcos, 2, 2017.5, 7.0), &hip);
+    write_file(dir.path(), header(Kind::Gaia, 4, 2017.5, 18.5), &gaia);
     merge(dir.path()).unwrap();
     let catalog = build(dir.path(), 3, None).unwrap();
     let mut expected = vec![
@@ -81,7 +81,7 @@ fn test_ingest_merge_build_and_open() {
     assert_eq!(contents(&catalog), expected);
     assert_eq!(catalog.header().total_stars, 5);
     assert_eq!(catalog.header().mag_limit, 18.5);
-    assert_eq!(catalog.header().epoch, 2016.0);
+    assert_eq!(catalog.header().epoch, 2017.5);
 }
 
 #[test]
@@ -145,7 +145,7 @@ fn test_empty_merged_catalog_builds_an_empty_catalog() {
 #[test]
 fn test_build_index_rejects_merged_count_without_records() {
     let dir = tempfile::tempdir().unwrap();
-    write_file(dir.path(), header(Kind::Merged, 10, 2016.0, 18.5), &[]);
+    write_file(dir.path(), header(Kind::Merged, 10, 2017.5, 18.5), &[]);
     let err = build_error(dir.path(), 2);
     assert!(
         err.contains("claims 10 records, but the file is 32 bytes"),
@@ -164,7 +164,7 @@ fn test_build_index_rejects_merged_file_shorter_than_header() {
 #[test]
 fn test_build_index_rejects_ingest_file_renamed_to_merged() {
     let dir = tempfile::tempdir().unwrap();
-    write_file(dir.path(), header(Kind::Gaia, 0, 2016.0, 18.5), &[]);
+    write_file(dir.path(), header(Kind::Gaia, 0, 2017.5, 18.5), &[]);
     std::fs::rename(
         dir.path().join("gaia_ingest.bin"),
         dir.path().join("merged.bin"),
@@ -300,7 +300,7 @@ fn test_build_index_rejects_refused_epoch_and_keeps_existing_output() {
     let kept = Catalog::open(output.join("catalog.bin")).unwrap();
     assert_eq!(
         (kept.header().total_stars, kept.header().epoch),
-        (1, 2016.0)
+        (1, 2017.5)
     );
     assert_eq!(temp_files(&output), Vec::<String>::new());
 }

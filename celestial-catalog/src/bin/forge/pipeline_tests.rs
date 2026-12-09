@@ -1,25 +1,34 @@
-// hip2.dat lines and Gaia DR3 CSV rows through ingest-hipparcos, ingest-gaia, merge and
+// hip2.dat lines and Gaia DR4 parquet rows through ingest-hipparcos, ingest-gaia, merge and
 // build-index, then Catalog::open.
 
 use crate::cli::{BuildIndexArgs, Cli, Commands, IngestHipparcosArgs};
-use crate::gaia::tests::{csv, row};
+use crate::dr3_neighbourhood::tests::write_neighbourhood;
+use crate::gaia::tests::{position_only, row, TestRow};
 use crate::hip2::tests::hip2_line;
-use crate::ingest_gaia::tests::{ingest, write_gz};
+use crate::ingest_gaia::tests::{ingest, write_source_file, Source};
 use crate::intermediate::{self, Kind};
 use crate::merge::tests::merge;
 use crate::{build_index, ingest_hipparcos};
 use celestial_catalog::query::catalog::{
-    Catalog, FLAG_5_OR_6_PARAM, FLAG_DUPLICATED_SOURCE, FLAG_HAS_PARALLAX, FLAG_HAS_PROPER_MOTION,
-    FLAG_NO_5PARAM, FLAG_SOURCE_HIPPARCOS,
+    Catalog, FLAG_GAIA_FULL_ASTROMETRY, FLAG_HAS_PARALLAX, FLAG_HAS_PROPER_MOTION,
+    FLAG_RUWE_SUSPECT, FLAG_SOURCE_HIPPARCOS,
 };
 use std::path::Path;
 
+// HIP numbers to EDR3 sources 10, 20 and 30, which Dr3Neighbourhood links to the DR4
+// sources 1000, 2000 and 3000.
 const CROSSMATCH: &str = "source_id,original_ext_source_id,angular_distance,\
 number_of_neighbours,xm_flag
-1000,32349,1.0,1,0
-2000,91262,1.0,1,0
-3000,11767,1.0,1,0
+10,32349,1.0,1,0
+20,91262,1.0,1,0
+30,11767,1.0,1,0
 ";
+const NEIGHBOURHOOD: [(i64, i64, bool); 4] = [
+    (1000, 10, true),
+    (2000, 20, true),
+    (2999, 20, false),
+    (3000, 30, true),
+];
 
 fn cli() -> Cli {
     Cli {
@@ -30,8 +39,8 @@ fn cli() -> Cli {
     }
 }
 
-// Sirius matches a 2-parameter Gaia record, Vega a 5-parameter one and Polaris a 6-parameter
-// one. Alpha Centauri A has no match.
+// Sirius matches a position-only Gaia record, and Vega and Polaris match records with full
+// astrometry. Alpha Centauri A has no match.
 fn write_hipparcos_inputs(dir: &Path) {
     let lines = [
         hip2_line(
@@ -72,24 +81,32 @@ fn write_hipparcos_inputs(dir: &Path) {
 }
 
 fn write_gaia_inputs(dir: &Path) {
-    std::fs::create_dir(dir).unwrap();
     let rows = [
-        row("1000", "101.287", "-16.716", "8.5", 3),
-        row("2000", "279.2347", "38.7836", "0.5", 31),
-        row("3000", "37.9546", "89.2641", "1.9", 95),
-        row("4000", "200.0", "-40.0", "12.0", 31).replace("\"False\"", "\"True\""),
-        row("5000", "null", "-40.0", "12.0", 31),
+        position_only(1000, 101.287, -16.716, 8.5),
+        row(2000, 279.2347, 38.7836, 0.5),
+        row(3000, 37.9546, 89.2641, 1.9),
+        TestRow {
+            ruwe: Some(2.0),
+            ..row(4000, 200.0, -40.0, 12.0)
+        },
+        TestRow {
+            ra: None,
+            ..row(5000, 200.0, -40.0, 12.0)
+        },
     ];
-    write_gz(&dir.join("GaiaSource_000000-003111.csv.gz"), &csv(&rows));
+    write_source_file(dir, "0", 1, Source::Rows(&rows));
 }
 
 fn run_pipeline(dir: &Path) -> Catalog {
     let hip_args = IngestHipparcosArgs {
         workdir: dir.join("hip"),
+        dr3_neighbourhood: dir.join("dr3"),
+        allow_partial_sky: true,
         mag_limit: 7.0,
         output: dir.join("work"),
     };
     std::fs::create_dir(&hip_args.workdir).unwrap();
+    write_neighbourhood(&hip_args.dr3_neighbourhood, "0", &NEIGHBOURHOOD);
     write_hipparcos_inputs(&hip_args.workdir);
     write_gaia_inputs(&dir.join("gaia"));
     ingest_hipparcos::run(&hip_args, &cli()).unwrap();
@@ -115,13 +132,13 @@ fn test_hip2_and_gaia_rows_build_the_expected_catalog() {
         .collect();
     stars.sort_by_key(|s| s.0);
     let hip = FLAG_SOURCE_HIPPARCOS | FLAG_HAS_PROPER_MOTION | FLAG_HAS_PARALLAX;
-    let gaia = FLAG_HAS_PROPER_MOTION | FLAG_HAS_PARALLAX | FLAG_5_OR_6_PARAM;
+    let gaia = FLAG_HAS_PROPER_MOTION | FLAG_HAS_PARALLAX | FLAG_GAIA_FULL_ASTROMETRY;
     let expected = [
-        (-71683, 219.86850784424806, -60.83187873405317, 0.1373, hip),
-        (1000, 101.28462149217447, -16.721551631891643, -1.0876, hip),
+        (-71683, 219.86536271398137, -60.83168012233422, 0.1373, hip),
+        (1000, 101.28438393198812, -16.722061239765043, -1.0876, hip),
         (2000, 279.2347, 38.7836, 0.5, gaia),
-        (3000, 37.9546, 89.2641, 1.9, gaia | FLAG_NO_5PARAM),
-        (4000, 200.0, -40.0, 12.0, gaia | FLAG_DUPLICATED_SOURCE),
+        (3000, 37.9546, 89.2641, 1.9, gaia),
+        (4000, 200.0, -40.0, 12.0, gaia | FLAG_RUWE_SUSPECT),
     ];
     assert_eq!(stars, expected);
     assert_eq!(catalog.header().total_stars, 5);
@@ -129,7 +146,7 @@ fn test_hip2_and_gaia_rows_build_the_expected_catalog() {
 }
 
 // HIP 5 and HIP 6 both match Gaia source 1005, and HIP 7 alone matches 1007.
-fn merge_shared_match(dir: &Path, params: u8) -> Vec<(i64, u16)> {
+fn merge_shared_match(dir: &Path, shared: TestRow) -> Vec<(i64, u16)> {
     let hipdir = dir.join("hip");
     std::fs::create_dir(&hipdir).unwrap();
     let astrometry = |ra| [ra, "0.2000000000", "10.00", "5.00", "-5.00"];
@@ -139,23 +156,19 @@ fn merge_shared_match(dir: &Path, params: u8) -> Vec<(i64, u16)> {
         hip2_line(7, astrometry("0.7000000000"), "7.2000"),
     ];
     std::fs::write(hipdir.join("hip2.dat"), lines.join("\n") + "\n").unwrap();
-    let crossmatch = "source_id,original_ext_source_id\n1005,5\n1005,6\n1007,7\n";
+    let crossmatch = "source_id,original_ext_source_id\n15,5\n15,6\n17,7\n";
     std::fs::write(hipdir.join("Hipparcos2BestNeighbour.csv"), crossmatch).unwrap();
+    write_neighbourhood(&dir.join("dr3"), "0", &[(1005, 15, true), (1007, 17, true)]);
     let hip_args = IngestHipparcosArgs {
         workdir: hipdir,
+        dr3_neighbourhood: dir.join("dr3"),
+        allow_partial_sky: true,
         mag_limit: 9.0,
         output: dir.join("work"),
     };
     ingest_hipparcos::run(&hip_args, &cli()).unwrap();
-    std::fs::create_dir(dir.join("gaia")).unwrap();
-    let rows = [
-        row("1005", "28.6", "11.4", "7.0", params),
-        row("1007", "40.1", "11.4", "7.2", 3),
-    ];
-    write_gz(
-        &dir.join("gaia/GaiaSource_000000-003111.csv.gz"),
-        &csv(&rows),
-    );
+    let rows = [shared, position_only(1007, 40.1, 11.4, 7.2)];
+    write_source_file(&dir.join("gaia"), "0", 1, Source::Rows(&rows));
     ingest(&dir.join("gaia"), &dir.join("work"), false).unwrap();
     merge(&dir.join("work")).unwrap();
     let (header, mut reader) = intermediate::open(&dir.join("work"), Kind::Merged).unwrap();
@@ -165,24 +178,19 @@ fn merge_shared_match(dir: &Path, params: u8) -> Vec<(i64, u16)> {
         .collect()
 }
 
-fn assert_shared_match_keeps_both_hipparcos_records(params: u8) {
+fn assert_shared_match_keeps_both_hipparcos_records(shared: TestRow) {
     let dir = tempfile::tempdir().unwrap();
     let hip = FLAG_SOURCE_HIPPARCOS;
     let expected = [(-5, hip), (-6, hip), (1007, hip)];
-    assert_eq!(
-        merge_shared_match(dir.path(), params),
-        expected,
-        "params {params}"
-    );
+    assert_eq!(merge_shared_match(dir.path(), shared), expected);
 }
 
 #[test]
-fn test_two_hip_stars_on_a_5_or_6_parameter_source_keep_their_records() {
-    assert_shared_match_keeps_both_hipparcos_records(31);
-    assert_shared_match_keeps_both_hipparcos_records(95);
+fn test_two_hip_stars_on_a_source_with_full_astrometry_keep_their_records() {
+    assert_shared_match_keeps_both_hipparcos_records(row(1005, 28.6, 11.4, 7.0));
 }
 
 #[test]
-fn test_two_hip_stars_on_a_2_parameter_source_get_unique_ids() {
-    assert_shared_match_keeps_both_hipparcos_records(3);
+fn test_two_hip_stars_on_a_position_only_source_get_unique_ids() {
+    assert_shared_match_keeps_both_hipparcos_records(position_only(1005, 28.6, 11.4, 7.0));
 }

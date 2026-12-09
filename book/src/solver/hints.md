@@ -16,7 +16,7 @@ stars in it. Without them, the solver would have to compare against the
 whole sky at every scale, which is slower and needs a different kind of
 index.
 
-The epoch matters less. The catalog positions are for J2016.0, and the
+The epoch matters less. The catalog positions are for J2017.5, and the
 solver moves each star by its proper motion to the date of the image. For
 most stars that's well under a pixel, but nearby stars move by arcseconds
 per decade.

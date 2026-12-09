@@ -48,7 +48,7 @@ impl ManifestStore {
             size: file.size,
             downloaded: true,
         };
-        manifest.files.insert(file.filename.clone(), entry);
+        manifest.files.insert(file.path.clone(), entry);
         save_manifest(&manifest, &self.path)
     }
 }
@@ -93,12 +93,12 @@ pub(crate) fn plan_downloads<'a>(
 }
 
 fn is_already_good(file: &RemoteFile, manifest: &Manifest, output_dir: &Path) -> bool {
-    if !has_size(&output_dir.join(&file.filename), file.size) {
+    if !has_size(&output_dir.join(&file.path), file.size) {
         return false;
     }
     manifest
         .files
-        .get(&file.filename)
+        .get(&file.path)
         .is_some_and(|entry| entry.etag == file.etag && entry.size == file.size && entry.downloaded)
 }
 
@@ -139,10 +139,10 @@ mod tests {
             size: 3,
             downloaded: true,
         };
-        manifest.files.insert("a.csv.gz".to_string(), entry);
+        manifest.files.insert("a.parquet".to_string(), entry);
         save_manifest(&manifest, &path).unwrap();
         let loaded = load_manifest(&path).unwrap();
-        let entry = &loaded.files["a.csv.gz"];
+        let entry = &loaded.files["a.parquet"];
         assert_eq!(
             (entry.etag.as_str(), entry.size, entry.downloaded),
             ("e", 3, true)

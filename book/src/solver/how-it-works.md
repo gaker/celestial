@@ -164,7 +164,7 @@ The FITS header the solver writes combines them: `RA---TAN-SIP` and
 `AP_p_q` and `BP_p_q` coefficients so that readers can map sky to pixel as
 well as pixel to sky. Positions are ICRS, at the epoch of the image:
 catalog stars are moved by their proper motion from the catalog epoch,
-J2016.0, to the date in the header.
+J2017.5, to the date in the header.
 
 ## Limits
 

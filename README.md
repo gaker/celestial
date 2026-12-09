@@ -59,7 +59,7 @@ Pick the crate for the job. Each README has an example and the details.
 | [`celestial-ephemeris`](celestial-ephemeris) | compute Sun, Moon and planet positions from VSOP2013 and ELP/MPP02, or read JPL SPK kernels |
 | [`celestial-wcs`](celestial-wcs) | convert between pixel and sky coordinates with FITS WCS headers, including SIP and TPV distortion |
 | [`celestial-images`](celestial-images) | read and write FITS, XISF, SER, PNG and TIFF, and stretch and debayer images |
-| [`celestial-catalog`](celestial-catalog) | run cone searches on a Gaia DR3 and Hipparcos catalog, and build the catalog file |
+| [`celestial-catalog`](celestial-catalog) | run cone searches on a Gaia DR4 and Hipparcos catalog, and build the catalog file |
 | [`celestial-solver`](celestial-solver) | plate-solve an image and write the WCS solution back to its header |
 | [`celestial-pointing`](celestial-pointing) | fit and apply pointing models for equatorial mounts, from code or an interactive shell |
 
@@ -101,4 +101,4 @@ cargo clippy --workspace -- -D warnings
 
 ## License
 
-Licensed under either Apache 2.0 or MIT.
+Licensed under either Apache 2.0 or MIT. These licences cover the code. The pre-built star catalog files are derived from Gaia data, which ESA distributes under CC BY-NC 3.0 IGO. See the [celestial-catalog README](celestial-catalog/README.md#data-sources-and-attribution).

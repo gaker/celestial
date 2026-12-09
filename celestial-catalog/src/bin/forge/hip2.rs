@@ -1,7 +1,7 @@
 // Records of hip2.dat, the Hipparcos new reduction (van Leeuwen 2007, CDS catalogue I/311),
-// and their propagation from the Hipparcos epoch J1991.25 to the Gaia DR3 epoch.
+// and their propagation from the Hipparcos epoch J1991.25 to the Gaia DR4 epoch.
 
-use crate::gaia::GAIA_DR3_EPOCH;
+use crate::gaia::GAIA_DR4_EPOCH;
 use crate::intermediate;
 use celestial_catalog::query::catalog::{
     StarRecord, FLAG_HAS_PARALLAX, FLAG_HAS_PROPER_MOTION, FLAG_SOURCE_HIPPARCOS,
@@ -26,7 +26,7 @@ const PMDEC_MAS_YR: (usize, usize) = (60, 68);
 const HPMAG: (usize, usize) = (129, 136);
 const B_V: (usize, usize) = (152, 158);
 
-// A hip2.dat record: its J1991.25 astrometry and its place and motion at J2016.0.
+// A hip2.dat record: its J1991.25 astrometry and its place and motion at J2017.5.
 pub(crate) struct Hip2Star {
     pub(crate) hip: u32,
     pub(crate) hpmag: f32,
@@ -90,7 +90,7 @@ impl Hip2Star {
 }
 
 fn propagate(star: &CatalogStar) -> CoordResult<Place> {
-    let moved = star.propagate(&epoch(HIPPARCOS_EPOCH), &epoch(GAIA_DR3_EPOCH))?;
+    let moved = star.propagate(&epoch(HIPPARCOS_EPOCH), &epoch(GAIA_DR4_EPOCH))?;
     Ok(Place {
         ra: reduce_ra_deg(moved.ra.degrees()),
         dec: moved.dec.degrees(),
@@ -145,8 +145,8 @@ pub(crate) mod tests {
     }
 
     // hip2.dat fields of real stars, recovered exactly from the J1991.25 places behind the
-    // Hipparcos records of the shipped catalog. The expected J2016.0 places are the output of
-    // CatalogStar::propagate; erfa.pmsafe agrees to within 4 ulp in radians.
+    // Hipparcos records of the shipped catalog. The expected J2017.5 places are the output of
+    // CatalogStar::propagate; erfa.pmsafe agrees to within 1 ulp in radians.
     #[test]
     fn test_real_stars_propagate_as_catalog_star() {
         let cases = [
@@ -159,14 +159,14 @@ pub(crate) mod tests {
                     "-546.01",
                     "-1223.07",
                 ],
-                (101.28462149217447, -16.721551631891643),
-                (-546.0340532982693, -1223.0592238146976),
+                (101.28438393198812, -16.722061239765043),
+                (-546.0355106066169, -1223.0585684674725),
             ),
             // HIP 91262, Vega
             (
                 ["4.8735545728", "0.6768909262", "130.23", "200.94", "286.23"],
-                (279.23588048446805, 38.784961079827326),
-                (200.94554530484754, 286.2261062366564),
+                (279.23598789587527, 38.78508034065575),
+                (200.94588137621454, 286.22587020289336),
             ),
             // HIP 71683, alpha Centauri A
             (
@@ -177,8 +177,8 @@ pub(crate) mod tests {
                     "-3679.25",
                     "473.67",
                 ],
-                (219.86850784424806, -60.83187873405317),
-                (-3678.8734575708913, 476.57996333912325),
+                (219.86536271398137, -60.83168012233422),
+                (-3678.8505188600534, 476.75628694826486),
             ),
             // HIP 5336, mu Cassiopeiae
             (
@@ -189,14 +189,14 @@ pub(crate) mod tests {
                     "3422.23",
                     "-1598.93",
                 ],
-                (17.09476918322385, 54.91322830106515),
-                (3421.293969616139, -1600.9300512312352),
+                (17.097249132730294, 54.91256122164084),
+                (3421.2371782649284, -1601.0511838808884),
             ),
             // HIP 11767, Polaris
             (
                 ["0.6622851337", "1.5579531082", "7.54", "44.48", "-11.85"],
-                (37.9699512436537, 89.26405624686883),
-                (44.47507250741573, -11.868480329463171),
+                (37.97139399821533, 89.2640513014354),
+                (44.47477365976561, -11.86960015195117),
             ),
         ];
         for (astrometry, (ra, dec), (pmra, pmdec)) in cases {
@@ -210,16 +210,16 @@ pub(crate) mod tests {
         }
     }
 
-    // 10"/yr toward the pole from Dec 89.99 moves 0.069 degrees in 24.75 years, so the star
+    // 10"/yr toward the pole from Dec 89.99 moves 0.073 degrees in 26.25 years, so the star
     // crosses the pole and comes out on the far side at RA 1 rad + 180 degrees.
     #[test]
     fn test_star_near_the_pole_crosses_it() {
         let moved = place(["1.0000000000", "1.5706217940", "0.00", "0.00", "10000.00"]);
         let expected = Place {
             ra: 237.29577951308232,
-            dec: 89.94125002552929,
-            pmra: 7.846930551687332e-13,
-            pmdec: -9999.98560217442,
+            dec: 89.93708336523264,
+            pmra: 7.32727100987354e-13,
+            pmdec: -9999.983804107673,
         };
         assert_eq!(moved, expected);
     }
@@ -227,7 +227,7 @@ pub(crate) mod tests {
     #[test]
     fn test_ra_past_360_reduces_into_range() {
         let moved = place(["6.2831850000", "0.0000000000", "5.00", "1000.00", "0.00"]);
-        assert_eq!((moved.ra, moved.dec), (0.006857399873122728, 0.0));
+        assert_eq!((moved.ra, moved.dec), (0.007274066533419306, 0.0));
     }
 
     #[test]

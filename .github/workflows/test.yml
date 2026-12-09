@@ -32,8 +32,13 @@ jobs:
       - name: Install Rust
         uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
 
+      # Some code compiles only with a feature off, such as the debayer path
+      # without parallel, so clippy runs on both feature sets.
       - name: Run clippy
-        run: cargo clippy --workspace -- -D warnings
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run clippy with all features
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
   test:
     name: Test and coverage
@@ -62,12 +67,14 @@ jobs:
           tool: cargo-llvm-cov@0.9.2
 
       # Runs the unit and integration tests once, with coverage instrumentation.
+      # All features include forge and the other command-line tools. Tests that
+      # read data not in git are ignored.
       - name: Run tests with coverage
-        run: cargo llvm-cov --workspace --codecov --output-path codecov.json
+        run: cargo llvm-cov --workspace --all-features --codecov --output-path codecov.json
 
       # cargo llvm-cov runs doctests only on nightly, so run them separately.
       - name: Run doctests
-        run: cargo test --workspace --doc
+        run: cargo test --workspace --all-features --doc
 
       - name: Upload coverage to Codecov
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -104,10 +111,11 @@ jobs:
         uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
 
       - name: Run clippy
-        run: cargo clippy --workspace -- -D warnings
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
+      # Platform bugs turn up here, so one run reports every failing crate.
       - name: Run tests
-        run: cargo test --workspace
+        run: cargo test --workspace --all-features --no-fail-fast
 
   # Runs the checks release.yml runs before it publishes: versions, the
   # CHANGELOG.md entry, the tag, crates.io, and cargo package for every crate.

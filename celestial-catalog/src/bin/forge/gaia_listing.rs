@@ -1,20 +1,22 @@
-//! Lists the Gaia DR3 source files in the S3-compatible bucket that mirrors the ESA CDN.
+//! Lists the data files of a Gaia DR4 table in the S3-compatible bucket that mirrors the ESA
+//! CDN.
 //!
 //! The bucket answers with S3 ListObjects (version 1) pages. A page with
 //! `<IsTruncated>true</IsTruncated>` continues at its `NextMarker`, or at its last key when it
 //! has no `NextMarker`.
 
+use crate::gaia_coverage::is_layout_path;
+use crate::gaia_tables::GaiaTable;
 use crate::http::Downloader;
 use anyhow::Context;
 use quick_xml::events::{BytesRef, Event};
 use quick_xml::Reader;
 
-const LISTING_URL: &str =
-    "https://gaia.eu-1.cdn77-storage.com/?prefix=Gaia/gdr3/gaia_source/&delimiter=/";
-
 pub(crate) struct RemoteFile {
     pub(crate) key: String,
-    pub(crate) filename: String,
+    // The key without the table's key prefix: data/region=<region>/sector_<sector>/<file name>.
+    // download-gaia keeps this layout under its output directory.
+    pub(crate) path: String,
     pub(crate) size: u64,
     pub(crate) etag: String,
 }
@@ -27,16 +29,17 @@ struct ListingPage {
 
 pub(crate) fn list_remote_files(
     http: &Downloader,
+    table: GaiaTable,
     verbose: bool,
 ) -> anyhow::Result<Vec<RemoteFile>> {
     let mut files = Vec::new();
     let mut marker: Option<String> = None;
     loop {
-        let url = listing_url(marker.as_deref())?;
+        let url = listing_url(table, marker.as_deref())?;
         if verbose {
             eprintln!("Listing: {}", url);
         }
-        let page = parse_listing(&http.get_text(&url)?)?;
+        let page = parse_listing(&http.get_text(&url)?, table)?;
         files.extend(page.files);
         if verbose {
             eprintln!("  Total keys so far: {}", files.len());
@@ -51,16 +54,16 @@ pub(crate) fn list_remote_files(
     }
 }
 
-fn listing_url(marker: Option<&str>) -> anyhow::Result<String> {
-    let mut url = reqwest::Url::parse(LISTING_URL).context("Invalid listing URL")?;
+fn listing_url(table: GaiaTable, marker: Option<&str>) -> anyhow::Result<String> {
+    let mut url = reqwest::Url::parse(&table.listing_url()).context("Invalid listing URL")?;
     if let Some(marker) = marker {
         url.query_pairs_mut().append_pair("marker", marker);
     }
     Ok(url.into())
 }
 
-#[derive(Default)]
 struct ListingParser {
+    table: GaiaTable,
     // Names of the open elements, outermost first.
     open: Vec<String>,
     // Text of the innermost open element.
@@ -75,9 +78,9 @@ struct ListingParser {
     complete: bool,
 }
 
-fn parse_listing(xml: &str) -> anyhow::Result<ListingPage> {
+fn parse_listing(xml: &str, table: GaiaTable) -> anyhow::Result<ListingPage> {
     let mut reader = Reader::from_str(xml);
-    let mut parser = ListingParser::default();
+    let mut parser = ListingParser::new(table);
     loop {
         match reader
             .read_event()
@@ -106,6 +109,22 @@ fn resolve_reference(reference: &BytesRef) -> anyhow::Result<char> {
 }
 
 impl ListingParser {
+    fn new(table: GaiaTable) -> Self {
+        Self {
+            table,
+            open: Vec::new(),
+            text: String::new(),
+            key: None,
+            size: None,
+            etag: String::new(),
+            last_key: None,
+            files: Vec::new(),
+            next_marker: None,
+            is_truncated: None,
+            complete: false,
+        }
+    }
+
     // Text before a child element belongs to no field, so each element starts with none.
     fn open_element(&mut self, name: String) {
         self.text.clear();
@@ -146,11 +165,24 @@ impl ListingParser {
             .take()
             .with_context(|| format!("{} has no Size", key))?;
         let etag = std::mem::take(&mut self.etag);
-        if key.ends_with(".csv.gz") {
-            let filename = key.rsplit('/').next().unwrap_or(&key).to_string();
+        if key.ends_with(".parquet") {
+            // The path is joined to the output directory, so a key outside the layout, such
+            // as one with `..`, is refused.
+            let (prefix, naming) = (self.table.key_prefix(), self.table.naming());
+            let path = key
+                .strip_prefix(prefix)
+                .filter(|path| is_layout_path(path, naming))
+                .with_context(|| {
+                    format!(
+                        "{key} is not {prefix}data/region=<region>/sector_<sector>/\
+                         {}<region>_<sector>_<n>.parquet",
+                        naming.prefix
+                    )
+                })?
+                .to_string();
             let file = RemoteFile {
                 key: key.clone(),
-                filename,
+                path,
                 size,
                 etag,
             };
@@ -197,7 +229,9 @@ fn parse_bool(text: &str) -> anyhow::Result<bool> {
 mod tests {
     use super::*;
 
-    const PREFIX: &str = "Gaia/gdr3/gaia_source/";
+    const PREFIX: &str = "Gaia/gdr4/GaiaSource/";
+    const TABLE: GaiaTable = GaiaTable::GaiaSource;
+    const FILE: &str = "data/region=0013/sector_001/GaiaSource_0013_001_002.parquet";
 
     fn contents(name: &str, size: &str) -> String {
         format!(
@@ -215,7 +249,7 @@ mod tests {
     }
 
     fn parse_err(xml: &str) -> String {
-        match parse_listing(xml) {
+        match parse_listing(xml, TABLE) {
             Ok(page) => panic!("parsed {} files", page.files.len()),
             Err(e) => format!("{:#}", e),
         }
@@ -223,35 +257,72 @@ mod tests {
 
     #[test]
     fn test_listing_page_is_parsed() {
-        let body = contents("a.csv.gz", "12") + &contents("_MD5SUM.txt", "5");
+        let body = contents(FILE, "12") + &contents("_MD5SUM.txt", "5");
         let xml = listing(&(body + "<IsTruncated>false</IsTruncated>\n"));
-        let page = parse_listing(&xml).unwrap();
+        let page = parse_listing(&xml, TABLE).unwrap();
         assert_eq!(page.files.len(), 1);
         let file = &page.files[0];
-        assert_eq!(file.key, format!("{PREFIX}a.csv.gz"));
-        assert_eq!(file.filename, "a.csv.gz");
+        assert_eq!(file.key, format!("{PREFIX}{FILE}"));
+        assert_eq!(file.path, FILE);
         assert_eq!(file.size, 12);
-        assert_eq!(file.etag, "abca.csv.gz");
+        assert_eq!(file.etag, format!("abc{FILE}"));
         assert_eq!(page.next_marker, None);
     }
 
     #[test]
+    fn test_parquet_key_outside_the_layout_is_an_error() {
+        for path in [
+            "data/region=0013/sector_001/../../../GaiaSource_0013_001_002.parquet",
+            "data/region=0012/sector_001/GaiaSource_0013_001_002.parquet",
+            "data/x.parquet",
+        ] {
+            let xml = listing(&(contents(path, "1") + "<IsTruncated>false</IsTruncated>"));
+            let err = parse_err(&xml);
+            assert!(err.contains(&format!("{PREFIX}{path} is not")), "{err}");
+        }
+    }
+
+    #[test]
+    fn test_dr3_neighbourhood_keys_use_their_own_prefix_and_names() {
+        let table = GaiaTable::Dr3Neighbourhood;
+        let path = "data/region=0013/sector_001/Dr3Neighbourhood_0013_001_002.parquet";
+        let key = format!("Gaia/gdr4/Cross_match/Dr3Neighbourhood/{path}");
+        let contents = format!("<Contents><Key>{key}</Key><Size>1</Size><ETag>e</ETag></Contents>");
+        let xml = listing(&(contents + "<IsTruncated>false</IsTruncated>"));
+        let page = parse_listing(&xml, table).unwrap();
+        assert_eq!(page.files[0].path, path);
+        let err = match parse_listing(
+            &xml.replace("Dr3Neighbourhood_0013", "GaiaSource_0013"),
+            table,
+        ) {
+            Ok(_) => panic!("a GaiaSource name under Dr3Neighbourhood parsed"),
+            Err(e) => format!("{e:#}"),
+        };
+        assert!(
+            err.contains("Dr3Neighbourhood_<region>_<sector>_<n>.parquet"),
+            "{err}"
+        );
+    }
+
+    #[test]
     fn test_unparseable_size_is_an_error() {
-        let xml = listing(&(contents("a.csv.gz", "12x") + "<IsTruncated>false</IsTruncated>"));
+        let xml = listing(&(contents(FILE, "12x") + "<IsTruncated>false</IsTruncated>"));
         assert!(parse_err(&xml).contains("Invalid object size \"12x\""));
     }
 
     #[test]
     fn test_truncated_page_continues_at_next_marker() {
         let tail = "<IsTruncated>true</IsTruncated><NextMarker>m/x</NextMarker>";
-        let page = parse_listing(&listing(&(contents("a.csv.gz", "1") + tail))).unwrap();
+        let page = parse_listing(&listing(&(contents(FILE, "1") + tail)), TABLE).unwrap();
         assert_eq!(page.next_marker.as_deref(), Some("m/x"));
+        assert_eq!(page.files.len(), 1);
     }
 
     #[test]
     fn test_truncated_page_without_next_marker_continues_at_last_key() {
-        let body = contents("a.csv.gz", "1") + &contents("b.txt", "1");
-        let page = parse_listing(&listing(&(body + "<IsTruncated>true</IsTruncated>"))).unwrap();
+        let body = contents(FILE, "1") + &contents("b.txt", "1");
+        let page =
+            parse_listing(&listing(&(body + "<IsTruncated>true</IsTruncated>")), TABLE).unwrap();
         assert_eq!(page.next_marker, Some(format!("{PREFIX}b.txt")));
     }
 
@@ -263,44 +334,49 @@ mod tests {
 
     #[test]
     fn test_page_without_is_truncated_is_an_error() {
-        let xml = listing(&contents("a.csv.gz", "1"));
+        let xml = listing(&contents(FILE, "1"));
         assert!(parse_err(&xml).contains("no IsTruncated"));
     }
 
     #[test]
     fn test_cut_off_page_is_an_error() {
-        let xml = listing(&(contents("a.csv.gz", "1") + "<IsTruncated>false</IsTruncated>"));
+        let xml = listing(&(contents(FILE, "1") + "<IsTruncated>false</IsTruncated>"));
         let cut = &xml[..xml.find("</ListBucketResult>").unwrap()];
         assert!(parse_err(cut).contains("ends before </ListBucketResult>"));
     }
 
     #[test]
     fn test_unknown_entity_is_an_error() {
-        let body = contents("a&bogus;.csv.gz", "1") + "<IsTruncated>false</IsTruncated>";
+        let body = contents(&format!("{FILE}&bogus;"), "1") + "<IsTruncated>false</IsTruncated>";
         assert!(parse_err(&listing(&body)).contains("&bogus;"));
     }
 
     #[test]
     fn test_marker_is_url_encoded() {
-        let url = listing_url(Some("Gaia/gdr3/a b&c=d.csv.gz")).unwrap();
+        let base = "https://gaia-dr4.eu-1.cdn77-storage.com/?prefix=Gaia/gdr4/GaiaSource/data/";
+        let url = listing_url(TABLE, Some("Gaia/gdr4/a b&c=d.parquet")).unwrap();
         assert_eq!(
             url,
-            format!("{LISTING_URL}&marker=Gaia%2Fgdr3%2Fa+b%26c%3Dd.csv.gz")
+            format!("{base}&marker=Gaia%2Fgdr4%2Fa+b%26c%3Dd.parquet")
         );
-        assert_eq!(listing_url(None).unwrap(), LISTING_URL);
+        assert_eq!(listing_url(TABLE, None).unwrap(), base);
     }
 
     #[test]
     fn test_cdata_key_is_an_error() {
-        let body = "<Contents><Key><![CDATA[Gaia/a.csv.gz]]></Key><Size>1</Size><ETag>e</ETag>\
-                    </Contents><IsTruncated>false</IsTruncated>";
-        assert!(parse_err(&listing(body)).contains("CDATA in Key"));
+        let body = format!(
+            "<Contents><Key><![CDATA[{PREFIX}{FILE}]]></Key><Size>1</Size><ETag>e</ETag>\
+             </Contents><IsTruncated>false</IsTruncated>"
+        );
+        assert!(parse_err(&listing(&body)).contains("CDATA in Key"));
     }
 
     #[test]
     fn test_cdata_size_is_an_error() {
-        let body = "<Contents><Key>Gaia/a.csv.gz</Key><Size><![CDATA[1]]></Size><ETag>e</ETag>\
-                    </Contents><IsTruncated>false</IsTruncated>";
-        assert!(parse_err(&listing(body)).contains("CDATA in Size"));
+        let body = format!(
+            "<Contents><Key>{PREFIX}{FILE}</Key><Size><![CDATA[1]]></Size><ETag>e</ETag>\
+             </Contents><IsTruncated>false</IsTruncated>"
+        );
+        assert!(parse_err(&listing(&body)).contains("CDATA in Size"));
     }
 }

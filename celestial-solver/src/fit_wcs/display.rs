@@ -123,7 +123,7 @@ impl<'a> SolveDisplay<'a> {
         }
         writeln!(
             f,
-            "Reference catalog ........ Gaia DR3 - Celestial Catalog v{}",
+            "Reference catalog ........ Gaia - Celestial Catalog v{}",
             celestial_catalog::VERSION
         )
     }
@@ -447,6 +447,19 @@ mod tests {
         let text = format!("{}", display);
         assert!(!text.contains("Focal distance"));
         assert!(!text.contains("Pixel size"));
+    }
+
+    // The solve result doesn't record which Gaia release built the catalog, so the report
+    // must not name one.
+    #[test]
+    fn display_reference_catalog_names_no_gaia_release() {
+        let result = SolveResult::of_fit(sample_wcs(), None, Vec::new());
+        let text = SolveDisplay::new(&result).to_string();
+        let expected = format!(
+            "Reference catalog ........ Gaia - Celestial Catalog v{}\n",
+            celestial_catalog::VERSION
+        );
+        assert!(text.contains(&expected), "{text}");
     }
 
     fn square_wcs() -> WcsSolution {

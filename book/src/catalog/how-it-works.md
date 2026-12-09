@@ -68,7 +68,7 @@ wrongly, and its stars would land in the wrong places.
 
 ## What the order and the cap trade
 
-A catalog to magnitude 18.5 has more than 419 million stars. Almost all of them are
+A catalog to magnitude 18.5 has 416 million stars. Almost all of them are
 faint stars along the Milky Way, and few uses need them all. `forge`
 thins them with a **cap**: each cell keeps only its brightest N stars.
 Two settings then decide what's in the file: the order sets the cell
@@ -117,20 +117,20 @@ reaches it.
 
 `forge` builds the file from two sources:
 
-- **Gaia DR3**, every star brighter than the magnitude limit, G 18.5 for
+- **Gaia DR4**, every star brighter than the magnitude limit, G 18.5 for
   the pre-built files. Positions, proper motions and parallaxes are at
-  J2016.0.
+  J2017.5.
 - **Hipparcos**, from the new reduction of van Leeuwen (2007), for stars
-  brighter than Hp 7.5. Gaia has no 5- or 6-parameter astrometry for some
-  of the brightest stars, and Hipparcos fills them in. `forge` moves each
-  Hipparcos position from J1991.25 to J2016.0, so the whole file has one
+  brighter than Hp 7.5. Gaia has no parallax or proper motion for some of
+  the brightest stars, and Hipparcos fills them in. `forge` moves each
+  Hipparcos position from J1991.25 to J2017.5, so the whole file has one
   epoch.
 
-A star in both catalogs keeps its Gaia record when Gaia has a 5- or
-6-parameter solution for it, and its Hipparcos record otherwise. `forge`
-finds the stars in both through Gaia's Hipparcos cross-match table. The
-table has no entry for about 4,200 of the 23,270 Hipparcos stars, and
-`forge` pairs about 4,100 of those with the nearest Gaia record within 2″
+A star in both catalogs keeps its Gaia record when Gaia measured its
+parallax and proper motion, and its Hipparcos record otherwise. `forge`
+finds the stars in both through Gaia's Hipparcos cross-match. The
+cross-match gives no DR4 source for 4,872 of the 23,270 Hipparcos stars,
+and `forge` pairs 4,776 of those with the nearest Gaia record within 2″
 of the right magnitude. [Build a Catalog with forge](./forge.md#merge)
 gives the limits.
 
@@ -141,8 +141,8 @@ gives the limits.
   results at 80 bytes each, about 8.9 GB. To visit every star, loop over
   the cells with `Catalog::stars_in_pixel` instead.
 - **Fast-moving stars near the edge of a search.** A search picks cells
-  by the stored J2016.0 positions, then matches on the moved ones. A star
-  that was outside every cell the circle touches in 2016, but has moved
+  by the stored J2017.5 positions, then matches on the moved ones. A star
+  that was outside every cell the circle touches in 2017, but has moved
   inside the circle by your date, isn't returned. Barnard's Star, the
   fastest, moves 10.4″ a year, so even ten years from the catalog epoch
   this needs a fast star within about 2′ of the circle's edge.

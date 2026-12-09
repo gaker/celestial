@@ -1,15 +1,15 @@
 # Star Catalog
 
-`celestial-catalog` searches a star catalog built from Gaia DR3 and
+`celestial-catalog` searches a star catalog built from Gaia DR4 and
 Hipparcos. The catalog is one file, and you search it by sky position.
 
 ## The problem it solves
 
 A plate solver, a pointing run and a finder chart all ask the same
 question: which stars are within this radius of this position, and how
-bright are they? Gaia DR3 can answer it, but the full release is 701 GB of
-compressed CSV in 3,386 files. Cut to magnitude 18.5 it's still more
-than 419 million stars and 23 GB, far too much to load at startup. Most of those
+bright are they? Gaia DR4 can answer it, but its source catalog is 581 GB
+of parquet in 2,813 files. Cut to magnitude 18.5 it's still 416 million
+stars and 23 GB, far too much to load at startup. Most of those
 stars are faint ones along the Milky Way, which you'd throw away anyway.
 
 The crate's `forge` tool cuts the survey down to the brightest stars in
@@ -49,26 +49,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 ```text
-   66714384142368256  RA  56.87125°  Dec +24.10494°  mag  2.85  0.111° away
-   65283232316451328  RA  56.45680°  Dec +24.36754°  mag  3.86  0.367° away
-   65271996684817280  RA  56.21900°  Dec +24.11313°  mag  3.70  0.485° away
-   66526127137440128  RA  57.29069°  Dec +24.05321°  mag  3.62  0.498° away
+   66714384142368256  RA  56.87126°  Dec +24.10492°  mag  2.87  0.111° away
+   65283232316451328  RA  56.45681°  Dec +24.36752°  mag  3.85  0.367° away
+   65271996684817280  RA  56.21901°  Dec +24.11311°  mag  3.70  0.485° away
+   66526127137440128  RA  57.29070°  Dec +24.05319°  mag  3.61  0.498° away
 ```
 
 Those are Alcyone, Maia, Electra and Atlas, nearest first. The long
-numbers are Gaia DR3 source IDs. Positions are ICRS degrees at the
-catalog epoch, J2016.0, unless you ask for another date.
+numbers are Gaia DR4 source IDs. Positions are ICRS degrees at the
+catalog epoch, J2017.5, unless you ask for another date.
 
 ## What you get
 
 - **Searches that read only what they need.** The file is memory-mapped,
   and `Catalog::stars_in_pixel` hands back a slice that points into the
   map. Nothing is parsed per star, so a 1° search around the Trapezium
-  returns 7,668 stars from the 6.2 GB file in under a millisecond once
+  returns 7,778 stars from the 6.2 GB file in under a millisecond once
   the pages are in memory.
 - **Proper motion to your date.** Give a search an epoch and it moves each
-  star from J2016.0 to that date before it measures the distance. Barnard's
-  Star moves 107″ between 2016 and 2026, so this matters for nearby stars.
+  star from J2017.5 to that date before it measures the distance. Barnard's
+  Star moves 91″ between mid-2017 and 2026, so this matters for nearby
+  stars.
 - **Gaia's quality flags.** Each record says whether it has a proper motion
   and parallax, whether Gaia's astrometry for it is suspect, and whether it
   came from Hipparcos. You can drop doubtful stars before you use them.
@@ -90,7 +91,7 @@ catalog epoch, J2016.0, unless you ask for another date.
   There are no BP/RP colors and no radial velocities.
 - **A few bright stars appear twice.** Gaia's Hipparcos cross-match table
   has no entry for some bright stars, and `forge merge` pairs those by
-  position and magnitude. About a dozen keep both records, within 2″ of
+  position and magnitude. 36 keep both records, within 2″ of
   each other, because their Hp and G differ by more than the pairing
   allows. [Build a Catalog with forge](./forge.md#merge) gives the limits.
 - **Catalog places only.** A search returns ICRS positions. Aberration,
@@ -112,9 +113,9 @@ offline and fast.
   Command](./query-catalog.md).
 - To search from your own code, read [Search the Catalog from
   Rust](./search.md).
-- To build a file yourself from Gaia DR3 and Hipparcos, read [Build a
+- To build a file yourself from Gaia DR4 and Hipparcos, read [Build a
   Catalog with forge](./forge.md). Download a pre-built file first if you
-  can: the build needs about 800 GB of disk.
+  can: the build needs about 680 GB of disk.
 - To understand how the file is laid out and what the size settings do,
   read [How the Catalog File Works](./how-it-works.md).
 - For how the plate solver uses the catalog, and how each size did on real

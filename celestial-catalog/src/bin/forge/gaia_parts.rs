@@ -1,24 +1,26 @@
-// Part files of ingest-gaia, one per input CSV, and their concatenation into gaia_ingest.bin.
+// Part files of ingest-gaia, one per input parquet file, and their concatenation into
+// gaia_ingest.bin.
 // A part file has the gaia_ingest.bin layout: an intermediate header of kind Gaia, which
 // carries the magic, the record count, the epoch and the magnitude limit, then the records.
 
-use crate::gaia::{GaiaParser, RowCounts, GAIA_DR3_EPOCH};
-use crate::gaia_coverage::{self, PART_FILES};
+use crate::gaia::{GaiaReader, RowCounts, GAIA_DR4_EPOCH};
+use crate::gaia_coverage::{self, GAIA_SOURCE_FILES, PART_FILES};
 use crate::intermediate::{self, Header, Kind, HEADER_SIZE, RECORD_SIZE};
 use anyhow::Context;
 use std::fs::{self, File};
-use std::io::{BufRead, BufWriter, Read, Write};
+use std::io::{BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 
 const PART_PREFIX: &str = "gaia_part_";
 
-// Maps GaiaSource_000000-003111.csv.gz to gaia_part_000000-003111.bin in `output_dir`.
+// Maps GaiaSource_0013_001_002.parquet to gaia_part_0013_001_002.bin in `output_dir`.
 pub(crate) fn part_path(input: &Path, output_dir: &Path) -> Option<PathBuf> {
     let filename = input.file_name()?.to_str()?;
-    let numeric = filename
-        .strip_suffix(".csv.gz")?
-        .strip_prefix("GaiaSource_")?;
-    Some(output_dir.join(format!("{PART_PREFIX}{numeric}.bin")))
+    gaia_coverage::parse_name(filename, GAIA_SOURCE_FILES)?;
+    let stem = filename
+        .strip_prefix(GAIA_SOURCE_FILES.prefix)?
+        .strip_suffix(GAIA_SOURCE_FILES.suffix)?;
+    Some(output_dir.join(format!("{PART_PREFIX}{stem}.bin")))
 }
 
 pub(crate) fn part_exists(input: &Path, output_dir: &Path) -> bool {
@@ -27,15 +29,15 @@ pub(crate) fn part_exists(input: &Path, output_dir: &Path) -> bool {
         .is_some_and(|meta| meta.len() > 0)
 }
 
-// Writes the parser's rows to `output` through a temporary file, so an interrupted run leaves
+// Writes the reader's rows to `output` through a temporary file, so an interrupted run leaves
 // no part file that a later run would take as complete.
-pub(crate) fn write_part<R: BufRead>(
-    parser: GaiaParser<R>,
+pub(crate) fn write_part(
+    reader: GaiaReader,
     output: &Path,
     mag_limit: f32,
 ) -> anyhow::Result<RowCounts> {
     let temp_path = output.with_extension("bin.tmp");
-    let counts = write_records(parser, &temp_path, mag_limit).and_then(|counts| {
+    let counts = write_records(reader, &temp_path, mag_limit).and_then(|counts| {
         fs::rename(&temp_path, output)?;
         Ok(counts)
     });
@@ -45,18 +47,15 @@ pub(crate) fn write_part<R: BufRead>(
     counts
 }
 
-fn write_records<R: BufRead>(
-    mut parser: GaiaParser<R>,
-    path: &Path,
-    mag_limit: f32,
-) -> anyhow::Result<RowCounts> {
+fn write_records(mut reader: GaiaReader, path: &Path, mag_limit: f32) -> anyhow::Result<RowCounts> {
     let mut writer = BufWriter::new(File::create(path)?);
     writer.write_all(&[0u8; HEADER_SIZE])?;
-    while let Some(star) = parser.next() {
-        let star = star.with_context(|| format!("Error at data row {}", parser.counts().read))?;
+    while let Some(star) = reader.next() {
+        let star =
+            star.with_context(|| format!("Error after data row {}", reader.counts().read))?;
         intermediate::write_record(&mut writer, &star)?;
     }
-    let counts = parser.counts();
+    let counts = reader.counts();
     let header = gaia_header(counts.kept, mag_limit);
     intermediate::finish(writer, &header)?;
     Ok(counts)
@@ -66,7 +65,7 @@ fn gaia_header(records: u64, mag_limit: f32) -> Header {
     Header {
         kind: Kind::Gaia,
         records,
-        epoch: GAIA_DR3_EPOCH,
+        epoch: GAIA_DR4_EPOCH,
         mag_limit,
     }
 }
@@ -115,19 +114,12 @@ fn check_part_coverage(
                 .into_owned()
         })
         .collect();
-    let problems = gaia_coverage::find_problems(names.iter().map(String::as_str), PART_FILES);
-    if problems.is_empty() {
-        return Ok(());
-    }
-    let text = gaia_coverage::describe(&problems, &format!("The part files in {output_dir:?}"));
-    if allow_partial_sky {
-        eprintln!("Warning: {text}\nContinuing because of --allow-partial-sky.");
-        return Ok(());
-    }
-    anyhow::bail!(
-        "{text}\nDelete part files that don't belong to this set of Gaia files, ingest the \
-         missing ones, then rerun. To build a catalog of part of the sky, pass \
-         --allow-partial-sky."
+    gaia_coverage::check(
+        &gaia_coverage::find_problems(names.iter().map(String::as_str), PART_FILES),
+        &format!("The part files in {output_dir:?}"),
+        allow_partial_sky.then_some("--allow-partial-sky"),
+        "Delete part files that don't belong to this set of Gaia files, ingest the missing \
+         ones, then rerun.",
     )
 }
 
@@ -187,10 +179,10 @@ fn read_part_header(path: &Path, mag_limit: f32) -> anyhow::Result<Header> {
              and rerun"
         )
     })?;
-    if header.mag_limit != mag_limit || header.epoch != GAIA_DR3_EPOCH {
+    if header.mag_limit != mag_limit || header.epoch != GAIA_DR4_EPOCH {
         anyhow::bail!(
             "Part file {path:?} was written with mag_limit {} at epoch J{}, not {mag_limit} at \
-             J{GAIA_DR3_EPOCH}; delete the {PART_PREFIX}*.bin files and rerun",
+             J{GAIA_DR4_EPOCH}; delete the {PART_PREFIX}*.bin files and rerun",
             header.mag_limit,
             header.epoch
         );
@@ -221,27 +213,45 @@ fn delete_part_files(part_files: &[PathBuf]) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gaia::tests::{csv, row};
+    use crate::gaia::tests::{row, write_parquet, TestRow};
 
-    fn write_csv_part(path: &Path, rows: &[String]) -> RowCounts {
-        let text = csv(rows);
-        let parser = GaiaParser::new(std::io::Cursor::new(text), 18.5).unwrap();
-        write_part(parser, path, 18.5).unwrap()
+    fn write_test_part(path: &Path, rows: &[TestRow]) -> RowCounts {
+        let input = path.with_extension("parquet");
+        write_parquet(&input, rows);
+        write_part(GaiaReader::open(&input, 18.5).unwrap(), path, 18.5).unwrap()
     }
 
-    fn three_rows() -> [String; 3] {
+    fn three_rows() -> [TestRow; 3] {
         [
-            row("1", "10.0", "20.0", "12.0", 31),
-            row("2", "11.0", "21.0", "19.0", 31),
-            row("3", "12.0", "22.0", "12.0", 31).replace("\"False\"", "\"True\""),
+            row(1, 10.0, 20.0, 12.0),
+            row(2, 11.0, 21.0, 19.0),
+            row(3, 12.0, 22.0, 12.0),
         ]
+    }
+
+    #[test]
+    fn test_part_path_keeps_the_region_sector_and_number() {
+        let out = Path::new("out");
+        let input = Path::new("data/region=0013/sector_001/GaiaSource_0013_001_002.parquet");
+        assert_eq!(
+            part_path(input, out),
+            Some(out.join("gaia_part_0013_001_002.bin"))
+        );
+        assert_eq!(
+            part_path(Path::new("GaiaSource_000000-003111.csv.gz"), out),
+            None
+        );
+        assert_eq!(
+            part_path(Path::new("GaiaSource_C_001_001.parquet"), out),
+            None
+        );
     }
 
     #[test]
     fn test_write_part_file_counts_rows_read_and_rows_kept() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("part.bin");
-        let counts = write_csv_part(&path, &three_rows());
+        let counts = write_test_part(&path, &three_rows());
         assert_eq!((counts.read, counts.kept), (3, 2));
         let (header, _) = intermediate::open_path(&path, Kind::Gaia).unwrap();
         assert_eq!(header, gaia_header(2, 18.5));
@@ -251,8 +261,8 @@ mod tests {
     #[test]
     fn test_concatenated_parts_open_as_gaia_ingest() {
         let dir = tempfile::tempdir().unwrap();
-        for name in ["gaia_part_000.bin", "gaia_part_001.bin"] {
-            write_csv_part(&dir.path().join(name), &three_rows());
+        for name in ["gaia_part_000_001_001.bin", "gaia_part_000_001_002.bin"] {
+            write_test_part(&dir.path().join(name), &three_rows());
         }
         concatenate(dir.path(), 18.5, true).unwrap();
         let (header, mut reader) = intermediate::open(dir.path(), Kind::Gaia).unwrap();
@@ -262,7 +272,7 @@ mod tests {
             (star.source_id, star.ra, star.dec, star.mag),
             (1, 10.0, 20.0, 12.0)
         );
-        assert!(!dir.path().join("gaia_part_000.bin").exists());
+        assert!(!dir.path().join("gaia_part_000_001_001.bin").exists());
     }
 
     fn assert_concatenate_fails_and_keeps_parts(dir: &Path, names: &[&str], expected: &str) {
@@ -280,7 +290,7 @@ mod tests {
     #[test]
     fn test_part_without_header_is_rejected() {
         let dir = tempfile::tempdir().unwrap();
-        let names = ["gaia_part_000.bin", "gaia_part_001.bin"];
+        let names = ["gaia_part_000_001_001.bin", "gaia_part_000_001_002.bin"];
         for name in names {
             fs::write(dir.path().join(name), (1u64 << 63).to_le_bytes()).unwrap();
         }
@@ -290,8 +300,8 @@ mod tests {
     #[test]
     fn test_part_whose_count_disagrees_with_its_length_is_rejected() {
         let dir = tempfile::tempdir().unwrap();
-        let names = ["gaia_part_000.bin", "gaia_part_001.bin"];
-        write_csv_part(&dir.path().join(names[0]), &three_rows());
+        let names = ["gaia_part_000_001_001.bin", "gaia_part_000_001_002.bin"];
+        write_test_part(&dir.path().join(names[0]), &three_rows());
         let mut bytes = gaia_header(u64::MAX / 2, 18.5).to_bytes().to_vec();
         bytes.extend_from_slice(&[0; RECORD_SIZE]);
         fs::write(dir.path().join(names[1]), bytes).unwrap();
@@ -301,7 +311,7 @@ mod tests {
     #[test]
     fn test_part_from_another_mag_limit_is_rejected() {
         let dir = tempfile::tempdir().unwrap();
-        let names = ["gaia_part_000.bin"];
+        let names = ["gaia_part_000_001_001.bin"];
         fs::write(dir.path().join(names[0]), gaia_header(0, 15.0).to_bytes()).unwrap();
         assert_concatenate_fails_and_keeps_parts(dir.path(), &names, "mag_limit 15");
     }
@@ -310,7 +320,7 @@ mod tests {
     #[test]
     fn test_old_format_part_names_the_files_to_delete() {
         let dir = tempfile::tempdir().unwrap();
-        let names = ["gaia_part_000.bin"];
+        let names = ["gaia_part_000_001_001.bin"];
         let mut bytes = 1u64.to_le_bytes().to_vec();
         bytes.extend_from_slice(&[0; RECORD_SIZE]);
         fs::write(dir.path().join(names[0]), bytes).unwrap();

@@ -23,7 +23,7 @@ pub(crate) fn print_stats(stats: &MergeStats, shared_sources: usize) {
     println!("=== Merge Statistics ===");
     println!("Hipparcos stars loaded: {}", stats.hipparcos_count);
     println!(
-        "Hipparcos stars replaced by a 5- or 6-parameter Gaia record: {}",
+        "Hipparcos stars replaced by a Gaia record with parallax and proper motion: {}",
         stats.hipparcos_replaced
     );
     println!(

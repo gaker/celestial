@@ -1,7 +1,7 @@
 # Get a Catalog File
 
 Every search needs a catalog file. Building one from the survey data
-means downloading 701 GB and needs about 800 GB of disk, so start with a
+means downloading 609 GB and needs about 680 GB of disk, so start with a
 pre-built file. This page
 covers downloading one, checking it, and picking the size that fits your
 work.
@@ -10,15 +10,15 @@ work.
 
 The [catalog
 folder](https://www.dropbox.com/scl/fo/qfixpij6puo3wxo9k1lvq/AKSFVW_Dpoq-5rv5mudNY90?rlkey=j86pm4vsjs1ys5p3iwj3du0s7&st=g857gf1n&dl=0)
-on Dropbox has three files. All three hold stars down to magnitude 18.5,
-with positions at epoch J2016.0. They differ in how many stars each patch
+on Dropbox has three files. All three hold Gaia DR4 and Hipparcos stars
+down to magnitude 18.5, with positions at epoch J2017.5. They differ in how many stars each patch
 of sky keeps:
 
 | File | HEALPix order | Stars per cell | Stars | Size |
 |------|---------------|----------------|-------|------|
 | `catalog-small.bin` | 6 | 100 | 4,915,200 | 276 MB |
-| `catalog-standard.bin` | 8 | 50 | 38,841,656 | 2.2 GB |
-| `catalog-full.bin` | 8 | 200 | 111,072,265 | 6.2 GB |
+| `catalog-standard.bin` | 8 | 50 | 38,846,798 | 2.2 GB |
+| `catalog-full.bin` | 8 | 200 | 111,116,896 | 6.2 GB |
 
 Put the file anywhere and pass its path to `Catalog::open` or to
 `query-catalog --catalog`. Nothing else needs to be installed next to it.
@@ -59,7 +59,7 @@ HEALPix order: 6
 nside: 64
 npix: 49152
 Total stars: 4915200
-Epoch: J2016.0
+Epoch: J2017.5
 Magnitude limit: 18.50
 Average stars per pixel: 100.0
 File size: 276037696 bytes (263.25 MB)
@@ -84,18 +84,18 @@ which each file keeps every star, measured over all of its cells:
 
 | File | Half the sky | 90% of the sky | Everywhere |
 |------|--------------|----------------|------------|
-| `catalog-small.bin` | G 13.1 | G 11.7 | G 9.7 |
+| `catalog-small.bin` | G 13.1 | G 11.7 | G 9.8 |
 | `catalog-standard.bin` | G 16.1 | G 14.0 | G 10.4 |
 | `catalog-full.bin` | G 18.5 | G 15.8 | G 12.1 |
 
 Read the small file's row as: in half the sky it keeps every star
-brighter than G 13.1, and nowhere does it drop a star brighter than G 9.7.
+brighter than G 13.1, and nowhere does it drop a star brighter than G 9.8.
 The faintest values come from cells along the Milky Way, where all of a
 55′ cell's 100 brightest stars can be brighter than G 10.
 
 ### When the small file is enough
 
-- **Bright stars.** Any search for stars brighter than G 9.7 returns the
+- **Bright stars.** Any search for stars brighter than G 9.8 returns the
   same stars from all three files. Choosing alignment stars, listing
   targets for a pointing run or drawing a finder chart to that magnitude
   doesn't need the larger downloads.
@@ -122,15 +122,21 @@ If you aren't sure, start with the standard file.
 
 The pre-built files are derived from:
 
-- **Gaia DR3**: European Space Agency (ESA) mission Gaia, processed by the
-  Gaia Data Processing and Analysis Consortium (DPAC). Gaia DR3 is
-  licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-  See the [Gaia credit page](https://gaia.aip.de/cms/credit/) for how to
-  cite it.
+- **Gaia DR4**: European Space Agency (ESA) mission Gaia, processed by the
+  Gaia Data Processing and Analysis Consortium (DPAC). ESA [distributes
+  Gaia data](https://www.cosmos.esa.int/web/gaia-users/license) under [CC BY-NC
+  3.0 IGO](https://creativecommons.org/licenses/by-nc/3.0/igo/), which does
+  not allow commercial use. For commercial use, see ESA's [terms and
+  conditions](https://www.cosmos.esa.int/web/esdc/terms-and-conditions). The
+  [Gaia credit page](https://gaia.aip.de/cms/credit/) says how to cite it.
 - **Hipparcos**: the new reduction of the Hipparcos data (van Leeuwen
-  2007), matched to Gaia with the Gaia EDR3 Hipparcos2 best-neighbour table.
+  2007, A&A 474, 653,
+  [doi:10.1051/0004-6361:20078357](https://doi.org/10.1051/0004-6361:20078357)),
+  matched to Gaia with the Gaia EDR3 Hipparcos2 best-neighbour table and the
+  Gaia DR4 DR3-neighbourhood table. Hipparcos is an ESA mission, and ESA's
+  terms and conditions ask for "Credit: ESA" on Hipparcos data.
 
-If you use a catalog file in published work, cite Gaia DR3 as ESA asks.
+If you use a catalog file in published work, cite Gaia DR4 as ESA asks.
 
 ## Next steps
 

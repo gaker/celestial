@@ -2,15 +2,19 @@
 //!
 //! Parses hip2.dat fixed-width format from I/311.
 //! Auto-downloads from CDS if not present locally.
-//! Epoch-propagates positions from J1991.25 to J2016.0.
+//! Epoch-propagates positions from J1991.25 to J2017.5.
+//!
+//! Each star's Gaia DR4 source comes from two cross-matches: Hipparcos2BestNeighbour links
+//! the HIP number to a Gaia EDR3 source, and Dr3Neighbourhood links that source to DR4.
 
 use crate::cli::{Cli, IngestHipparcosArgs};
-use crate::gaia::GAIA_DR3_EPOCH;
+use crate::dr3_neighbourhood::{self, Links};
+use crate::gaia::GAIA_DR4_EPOCH;
 use crate::hip2::Hip2Star;
 use crate::http::Downloader;
 use crate::intermediate::{self, Header, Kind};
 use anyhow::Context;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -52,8 +56,13 @@ pub(crate) fn run(args: &IngestHipparcosArgs, cli: &Cli) -> anyhow::Result<()> {
         "Hipparcos2BestNeighbour.csv (Gaia eDR3)",
     )?;
     print_plan(args, cli);
-    let crossmatch = load_crossmatch(&crossmatch_path)?;
-    println!("Loaded {} cross-match entries", crossmatch.len());
+    let edr3 = load_crossmatch(&crossmatch_path)?;
+    println!("Loaded {} EDR3 cross-match entries", edr3.len());
+    let wanted: HashSet<i64> = edr3.values().copied().collect();
+    let links =
+        dr3_neighbourhood::find_links(&args.dr3_neighbourhood, &wanted, args.allow_partial_sky)?;
+    print_links(&links);
+    let crossmatch = chain(&edr3, &links);
     let parsed = parse_hip2(&hip_path, args.mag_limit)?;
     let (unique, shared) = split_matches(&parsed.stars, &crossmatch);
     let stats = write_output(&parsed.stars, &unique, &args.output, args.mag_limit)?;
@@ -128,6 +137,29 @@ fn load_crossmatch(path: &Path) -> anyhow::Result<HashMap<u32, i64>> {
     Ok(map)
 }
 
+// The DR4 source of each HIP star whose EDR3 source has one probable DR4 match.
+fn chain(edr3: &HashMap<u32, i64>, links: &Links) -> HashMap<u32, i64> {
+    edr3.iter()
+        .filter_map(|(&hip, edr3_id)| Some((hip, *links.dr4_by_dr3.get(edr3_id)?)))
+        .collect()
+}
+
+fn print_links(links: &Links) {
+    println!(
+        "EDR3 sources with one probable DR4 match: {}",
+        links.dr4_by_dr3.len()
+    );
+    println!(
+        "  with rows but no probable match: {}",
+        links.no_probable_match
+    );
+    println!(
+        "  with several probable matches: {}",
+        links.several_probable_matches
+    );
+    println!("  with no Dr3Neighbourhood row: {}", links.no_row);
+}
+
 fn parse_crossmatch_line(line: &str) -> Option<(u32, i64)> {
     let mut fields = line.split(',');
     let gaia_id: i64 = fields.next()?.trim().parse().ok()?;
@@ -160,7 +192,7 @@ fn parse_hip2(path: &Path, mag_limit: f32) -> anyhow::Result<ParsedHip2> {
     Ok(parsed)
 }
 
-// Splits the cross-matches of the kept stars into those whose Gaia DR3 source no other kept
+// Splits the cross-matches of the kept stars into those whose Gaia DR4 source no other kept
 // star matches, keyed by HIP number, and the sources that more than one kept star matches.
 fn split_matches(
     stars: &[Hip2Star],
@@ -182,7 +214,7 @@ fn split_matches(
     (unique, shared)
 }
 
-// A star without a unique Gaia DR3 cross-match gets its HIP number negated, which no Gaia DR3
+// A star without a unique Gaia DR4 cross-match gets its HIP number negated, which no Gaia DR4
 // source_id uses. Two stars that match one source would otherwise share its ID.
 fn source_id(hip: u32, unique_matches: &HashMap<u32, i64>) -> i64 {
     unique_matches.get(&hip).copied().unwrap_or(-i64::from(hip))
@@ -198,7 +230,7 @@ fn write_shared_matches(
     let header = Header {
         kind: Kind::SharedMatches,
         records: shared.len() as u64,
-        epoch: GAIA_DR3_EPOCH,
+        epoch: GAIA_DR4_EPOCH,
         mag_limit,
     };
     let path = output_dir.join(Kind::SharedMatches.file_name());
@@ -223,7 +255,7 @@ fn write_output(
     let header = Header {
         kind: Kind::Hipparcos,
         records: stars.len() as u64,
-        epoch: GAIA_DR3_EPOCH,
+        epoch: GAIA_DR4_EPOCH,
         mag_limit,
     };
     let stats = intermediate::write_via_temp(&output_path, |writer| {
@@ -272,7 +304,7 @@ fn validate_star(stars: &[Hip2Star], unique_matches: &HashMap<u32, i64>, hip: u3
         "no unique Gaia match"
     };
     println!(
-        "HIP {} ({}): RA={:.6} Dec={:.6} deg (J2016.0), Hp={:.3}, {}",
+        "HIP {} ({}): RA={:.6} Dec={:.6} deg (J{GAIA_DR4_EPOCH}), Hp={:.3}, {}",
         hip, name, place.ra, place.dec, star.hpmag, match_status
     );
     print_source_details(star, source_id(hip, unique_matches));
@@ -356,7 +388,7 @@ mod tests {
         let expected = Header {
             kind: Kind::Hipparcos,
             records: 1,
-            epoch: 2016.0,
+            epoch: 2017.5,
             mag_limit: 7.0,
         };
         assert_eq!(header, expected);
@@ -366,6 +398,24 @@ mod tests {
             star.flags,
             FLAG_SOURCE_HIPPARCOS | FLAG_HAS_PROPER_MOTION | FLAG_HAS_PARALLAX
         );
+    }
+
+    #[test]
+    fn test_two_edr3_sources_linked_to_one_dr4_source_share_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let lines = [
+            hip2_line(1, ASTROMETRY, "5.0000"),
+            hip2_line(2, ASTROMETRY, "6.0000"),
+        ];
+        let parsed = parse_lines(dir.path(), &lines);
+        let edr3 = HashMap::from([(1, 10), (2, 20)]);
+        let links = Links {
+            dr4_by_dr3: HashMap::from([(10, 500), (20, 500)]),
+            ..Links::default()
+        };
+        let (unique, shared) = split_matches(&parsed.stars, &chain(&edr3, &links));
+        assert_eq!(unique, HashMap::new());
+        assert_eq!(shared, BTreeSet::from([500]));
     }
 
     #[test]
