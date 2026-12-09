@@ -37,7 +37,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-55d7bc8f.js";
+            window.path_to_searchindex_js = "searchindex-d3669b6c.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-1af05ec6.js"></script>
@@ -10089,9 +10089,27 @@ Graph written to scatter.svg
 <h1 id="changelog"><a class="header" href="#changelog">Changelog</a></h1>
 <p>Changes in each release, newest first. Every crate in the workspace shares one
 version, so one entry covers all of them.</p>
+<h2 id="040---2026-12-09"><a class="header" href="#040---2026-12-09">[0.4.0] - 2026-12-09</a></h2>
+<p>This release adds FITS image extensions, multi-image reads and image orientation to celestial-images. Only celestial-images changed. The other crates move to 0.4.0 because every crate shares one version.</p>
+<h3 id="celestial-images"><a class="header" href="#celestial-images">celestial-images</a></h3>
+<ul>
+<li><strong>Breaking:</strong> <code>Image</code> has a private field, and <code>xisf::header::image_info::ImageInfo</code> has a new public field, <code>id</code>. Code that builds either with a struct literal no longer compiles.</li>
+<li><strong>Breaking:</strong> <code>Image::open</code> returns an error for a FITS file whose <code>ROWORDER</code> is neither <code>'TOP-DOWN'</code> nor <code>'BOTTOM-UP'</code>.</li>
+<li><strong>Breaking:</strong> A FITS save returns an error for an image whose orientation FITS can’t record, such as a rotated TIFF. Call <code>Image::apply_orientation</code> first.</li>
+<li><strong>Breaking:</strong> The FITS tile codec rejects <code>i64</code> pixels as well as <code>u64</code> pixels, with one error message for both. cfitsio and funpack can’t read 64-bit integer tiles.</li>
+<li><code>Image::orientation()</code> reports how a viewer turns the stored pixels into the picture, as one of eight <code>core::orientation::Orientation</code> values. It comes from FITS <code>ROWORDER</code>, the XISF <code>orientation</code> attribute or the TIFF Orientation tag. A FITS file without <code>ROWORDER</code> is bottom-up. <code>Image::open</code> still returns pixels in stored order.</li>
+<li><code>Image::apply_orientation</code> moves the pixels into display order. It also rewrites the cards that hold pixel coordinates: <code>CRPIX</code>, <code>CD</code>, <code>PC</code>, <code>CDELT</code> with <code>CROTA2</code>, the SIP polynomials, the binning and pixel-size pairs, and <code>ROWORDER</code>. It refuses headers with cards it has no rule for, such as an alternate WCS, and leaves the image unchanged. <code>Image::set_orientation</code> sets the value without moving pixels.</li>
+<li>Saves keep the orientation. FITS writes <code>ROWORDER = 'TOP-DOWN'</code> for a top-down image, XISF writes the <code>orientation</code> attribute, TIFF writes the tag, and PNG writes display order. <code>XisfWriter::set_image_orientation</code> sets the attribute.</li>
+<li><code>Image::open_selected</code> reads any image in a file, chosen with <code>ImageSelector::Index(n)</code> or <code>ImageSelector::Name(name)</code>. A FITS name matches <code>EXTNAME</code>, and an XISF name matches the Image <code>id</code>. PNG and TIFF accept only <code>Index(0)</code>.</li>
+<li>A FITS save writes the file’s other HDUs back after the image, unchanged, so tables and extensions are no longer dropped. When the image came from an extension, the old primary becomes an IMAGE extension with its card text kept. <code>Image::has_other_hdus</code> reports them and <code>Image::drop_other_hdus</code> removes them.</li>
+<li><code>AstroImage::extension</code> appends FITS IMAGE extensions after the primary HDU, each with its own keywords and checksum. Build one with <code>formats::image_extension::ImageExtension::new(data, dimensions)</code> and name it with <code>.name(extname)</code>. <code>AstroImage::write_xisf</code> writes each extension as a further Image element, whose id is the <code>EXTNAME</code>. XISF has no signed integer samples, so a signed integer extension returns <code>UnsupportedFormat</code>.</li>
+<li><code>AstroImage::xisf_bounds(lower, upper)</code> sets the XISF <code>bounds</code> attribute of the first image. <code>XisfWriter</code> gains <code>add_image_keyword</code> and <code>set_image_id</code>.</li>
+<li>BZERO/BSCALE and TZERO/TSCAL scaling rounds once, with a fused multiply-add, the same as dequantized tiles. Scaled values can differ from 0.3.0 by 1 ULP. They now match cfitsio built with FP contraction, and the fpack and astropy test files.</li>
+<li>Reorienting a WCS keeps the sign of a negative-zero <code>CD</code> or <code>PC</code> element, which cfitsio needs to read the rotation. A header with <code>CDELT</code> and no rotation matrix keeps that form.</li>
+</ul>
 <h2 id="030---2026-11-30"><a class="header" href="#030---2026-11-30">[0.3.0] - 2026-11-30</a></h2>
 <p>This release speeds up SER frame reads on captures that aren’t in the page cache yet. Only celestial-images changed. The other crates move to 0.3.0 because every crate shares one version.</p>
-<h3 id="celestial-images"><a class="header" href="#celestial-images">celestial-images</a></h3>
+<h3 id="celestial-images-1"><a class="header" href="#celestial-images-1">celestial-images</a></h3>
 <ul>
 <li><strong>Breaking:</strong> <code>ImageError</code>, <code>FitsError</code>, <code>XisfError</code> and <code>SerError</code> are <code>#[non_exhaustive]</code>, so a <code>match</code> on them needs a wildcard arm. Later variants won’t break callers.</li>
 <li><strong>Breaking:</strong> <code>SerError</code> has a new variant, <code>RowsOutOfBounds</code>, returned when a row range is reversed or ends past the frame height.</li>
@@ -10397,7 +10415,7 @@ version, so one entry covers all of them.</p>
 <li>In a terminal, the <code>pointing</code> binary opens a full-screen UI with residual graphs, model and observation tabs, point masking, and a cancellable <code>FAUTO</code>. <code>--plain</code> gives a line editor, and a script path or stdin runs a script. The shell adds <code>APPEND</code>, <code>FLIST</code>, <code>LOO</code>, <code>G</code>, <code>INPRO</code>/<code>CALL</code> procedures and <code>GC</code> (SVG output). It drops <code>ADJUST</code>, <code>APPLY</code>, <code>CHAIN</code>, <code>CLIST</code>, <code>CORRECT</code>, <code>GDEC</code>, <code>GHA</code>, <code>GHYST</code>, <code>GMAP</code>, <code>LST</code>, <code>OPTIMAL</code>, <code>OUTL</code>, <code>PARALLEL</code>, <code>PREDICT</code>, <code>RESET</code> and <code>SHOW</code>.</li>
 <li>Add a <code>serde</code> feature. Drop the dependencies on <code>nalgebra</code>, <code>regex</code>, <code>rayon</code>, <code>bitflags</code>, <code>dirs</code>, <code>plotters</code> and <code>textplots</code>. Without <code>cli</code>, the library depends only on the celestial crates, <code>libm</code> and <code>thiserror</code>.</li>
 </ul>
-<h3 id="celestial-images-1"><a class="header" href="#celestial-images-1">celestial-images</a></h3>
+<h3 id="celestial-images-2"><a class="header" href="#celestial-images-2">celestial-images</a></h3>
 <ul>
 <li><strong>Breaking:</strong> The crate root and the module files no longer re-export anything. Import each type from the module that defines it, for example <code>celestial_images::formats::image::Image</code>, <code>celestial_images::fits::io::reader::FitsFile</code> or <code>celestial_images::xisf::reader::XisfFile</code>. <code>formats::unified</code> is split into <code>formats::{image, astro_image, pixel_data, format, kind}</code>.</li>
 <li><strong>Breaking:</strong> Removed <code>ImageWriter</code>, <code>TelescopeParams</code>, <code>formats::ImageInfo</code>, <code>FitsWriter</code>, <code>KeywordBuilder</code>, <code>FrameType</code>, <code>FitsImage</code>, <code>WcsInfo</code>, <code>HeaderParser</code>, <code>HeaderCard</code> and <code>Header::get_keyword_value</code>. Also removed: the <code>ricecomp</code> and <code>fits::util</code> modules, <code>compress_tile</code>, <code>decompress_tile</code>, the typed <code>read_column_*</code> table readers, <code>XisfFile::header</code>, <code>XisfFile::read_image_data</code>, <code>XisfFile::fits_keywords</code>, <code>XisfWriter::set_fits_keyword</code> and <code>wcs_to_xisf_properties</code>. Write files with <code>Image::save</code>, <code>Image::save_fits_compressed</code> or <code>AstroImage</code>. Set capture metadata with their <code>exposure</code>, <code>gain</code>, <code>filter</code>, <code>object</code> and <code>date_obs</code> setters. Read values with <code>Header::get</code>, table columns with <code>get_column_values</code>, and XISF pixels with <code>read_image_data_typed</code>. The <code>simd</code> feature is removed.</li>
