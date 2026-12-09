@@ -113,8 +113,9 @@ jobs:
       - name: Run clippy
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
+      # Platform bugs turn up here, so one run reports every failing crate.
       - name: Run tests
-        run: cargo test --workspace --all-features
+        run: cargo test --workspace --all-features --no-fail-fast
 
   # Runs the checks release.yml runs before it publishes: versions, the
   # CHANGELOG.md entry, the tag, crates.io, and cargo package for every crate.

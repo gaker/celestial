@@ -76,7 +76,9 @@ fn generate(elp: &ElpData, threshold: f64) -> (String, String) {
     let dir = TempDir::new().unwrap();
     let report = generate_moon_module(elp, &config(threshold, dir.path())).unwrap();
     let source = std::fs::read_to_string(dir.path().join("moon.rs")).unwrap();
-    let report = report.replace(&dir.path().display().to_string(), "<dir>");
+    // The whole path is replaced, so the expected text has the same separator on Windows.
+    let output = dir.path().join("moon.rs").display().to_string();
+    let report = report.replace(&output, "<dir>/moon.rs");
     (report, source)
 }
 
