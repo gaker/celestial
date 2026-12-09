@@ -16,7 +16,7 @@ use parquet::file::serialized_reader::SerializedFileReader;
 use std::fs::File;
 use std::path::Path;
 
-// Gaia DR4 positions are given at epoch J2017.5.
+// Gaia DR4 positions are given at epoch J2017.5. A row's ref_epoch must equal it.
 pub(crate) const GAIA_DR4_EPOCH: f64 = 2017.5;
 
 // No star is brighter than Sirius, V = -1.46, so a smaller magnitude is a corrupt value.
@@ -24,7 +24,7 @@ const MIN_MAG: f32 = -2.0;
 
 const RUWE_LIMIT: f64 = 1.4;
 
-const COLUMNS: [(&str, PhysicalType); 8] = [
+const COLUMNS: [(&str, PhysicalType); 9] = [
     ("source_id", PhysicalType::INT64),
     ("ra", PhysicalType::DOUBLE),
     ("dec", PhysicalType::DOUBLE),
@@ -33,6 +33,7 @@ const COLUMNS: [(&str, PhysicalType); 8] = [
     ("parallax", PhysicalType::DOUBLE),
     ("phot_g_mean_mag", PhysicalType::FLOAT),
     ("ruwe", PhysicalType::FLOAT),
+    ("ref_epoch", PhysicalType::DOUBLE),
 ];
 
 // Positions of the COLUMNS columns in the file's schema, in COLUMNS order.
@@ -48,6 +49,7 @@ enum Col {
     Parallax,
     GMag,
     Ruwe,
+    RefEpoch,
 }
 
 // Data rows read so far, by outcome. Rows fainter than the limit are the remainder.
@@ -178,6 +180,11 @@ impl Iterator for GaiaReader {
 fn read_row_group(group: &dyn RowGroupReader, indices: &ColumnIndices) -> anyhow::Result<RowGroup> {
     let rows = parquet_columns::row_count(group)?;
     let index = |col: Col| indices.0[col as usize];
+    check_epochs(&read_column::<DoubleType>(
+        group,
+        index(Col::RefEpoch),
+        rows,
+    )?)?;
     Ok(RowGroup {
         source_id: read_column::<Int64Type>(group, index(Col::SourceId), rows)?,
         ra: read_column::<DoubleType>(group, index(Col::Ra), rows)?,
@@ -188,6 +195,15 @@ fn read_row_group(group: &dyn RowGroupReader, indices: &ColumnIndices) -> anyhow
         mag: read_column::<FloatType>(group, index(Col::GMag), rows)?,
         ruwe: read_column::<FloatType>(group, index(Col::Ruwe), rows)?,
     })
+}
+
+// A row at another epoch, or with none, would be stored at the wrong place for its motion.
+fn check_epochs(epochs: &[Option<f64>]) -> anyhow::Result<()> {
+    let Some(i) = epochs.iter().position(|&e| e != Some(GAIA_DR4_EPOCH)) else {
+        return Ok(());
+    };
+    let shown = epochs[i].map_or_else(|| "null".to_string(), |e| e.to_string());
+    anyhow::bail!("Row {i} has ref_epoch {shown}, expected J{GAIA_DR4_EPOCH}")
 }
 
 impl RowGroup {
@@ -264,6 +280,7 @@ pub(crate) mod tests {
         OPTIONAL DOUBLE pmra;
         OPTIONAL DOUBLE pmdec;
         OPTIONAL INT32 astrometric_params;
+        OPTIONAL DOUBLE ref_epoch;
         OPTIONAL FLOAT ruwe;
         OPTIONAL FLOAT phot_g_mean_mag;
     }";
@@ -276,6 +293,7 @@ pub(crate) mod tests {
         pub(crate) parallax: Option<f64>,
         pub(crate) pmra: Option<f64>,
         pub(crate) pmdec: Option<f64>,
+        pub(crate) ref_epoch: Option<f64>,
         pub(crate) ruwe: Option<f32>,
         pub(crate) g: Option<f32>,
     }
@@ -289,6 +307,7 @@ pub(crate) mod tests {
             parallax: Some(3.0),
             pmra: Some(1.5),
             pmdec: Some(-2.5),
+            ref_epoch: Some(2017.5),
             ruwe: Some(1.0),
             g: Some(g),
         }
@@ -317,6 +336,7 @@ pub(crate) mod tests {
             write_column::<DoubleType>(&mut group, rows.iter().map(|r| r.pmra));
             write_column::<DoubleType>(&mut group, rows.iter().map(|r| r.pmdec));
             write_column::<Int32Type>(&mut group, rows.iter().map(|_| Some(95)));
+            write_column::<DoubleType>(&mut group, rows.iter().map(|r| r.ref_epoch));
             write_column::<FloatType>(&mut group, rows.iter().map(|r| r.ruwe));
             write_column::<FloatType>(&mut group, rows.iter().map(|r| r.g));
             group.close().unwrap();
@@ -446,6 +466,27 @@ pub(crate) mod tests {
         let ids: Vec<i64> = stars.iter().map(|s| s.source_id).collect();
         assert_eq!(ids, [1, 3]);
         assert_eq!((counts.read, counts.kept), (3, 2));
+    }
+
+    #[test]
+    fn test_row_at_another_epoch_ends_the_file_with_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("GaiaSource_000_001_001.parquet");
+        let at = |id, ref_epoch| TestRow {
+            ref_epoch,
+            ..row(id, 10.0, 20.0, 12.0)
+        };
+        for (epoch, shown) in [(Some(2016.0), "2016"), (None, "null")] {
+            write_parquet_groups(&path, &[&[at(1, Some(2017.5))], &[at(2, epoch)]]);
+            let mut reader = GaiaReader::open(&path, 18.5).unwrap();
+            assert_eq!(reader.next().unwrap().unwrap().source_id, 1);
+            let err = format!("{:#}", reader.next().unwrap().unwrap_err());
+            assert_eq!(
+                err,
+                format!("Row group 1: Row 0 has ref_epoch {shown}, expected J2017.5")
+            );
+            assert!(reader.next().is_none());
+        }
     }
 
     #[test]
