@@ -37,7 +37,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-705aae48.js";
+            window.path_to_searchindex_js = "searchindex-7ce1100a.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-1af05ec6.js"></script>
@@ -10123,6 +10123,28 @@ Graph written to scatter.svg
 <h1 id="changelog"><a class="header" href="#changelog">Changelog</a></h1>
 <p>Changes in each release, newest first. Every crate in the workspace shares one
 version, so one entry covers all of them.</p>
+<h2 id="050---2026-12-09"><a class="header" href="#050---2026-12-09">[0.5.0] - 2026-12-09</a></h2>
+<p>This release moves the star catalog from Gaia DR3 to Gaia DR4. The published catalogs are DR4 builds at epoch J2017.5. Only celestial-coords, celestial-catalog and celestial-solver changed. The other crates move to 0.5.0 because every crate shares one version.</p>
+<p>CI now runs clippy and the tests for every crate on Linux and Windows, with all features enabled.</p>
+<h3 id="celestial-coords"><a class="header" href="#celestial-coords">celestial-coords</a></h3>
+<ul>
+<li>Requires celestial-eop-data 0.1.38, so the bundled IERS Earth orientation data is dated 2026-12-09 or later.</li>
+</ul>
+<h3 id="celestial-catalog"><a class="header" href="#celestial-catalog">celestial-catalog</a></h3>
+<ul>
+<li><strong>Breaking:</strong> <code>FLAG_5_OR_6_PARAM</code> is renamed <code>FLAG_GAIA_FULL_ASTROMETRY</code>. It keeps bit 6.</li>
+<li><strong>Breaking:</strong> <code>FLAG_NO_5PARAM</code>, <code>FLAG_BP_RP_EXCESS_SUSPECT</code> and <code>FLAG_DUPLICATED_SOURCE</code> are removed, because Gaia DR4 has no equivalent of them. Catalogs built from DR3 still open, and their records still set bits 3, 4 and 7.</li>
+<li><strong>Breaking:</strong> The <code>integration-tests</code> feature is removed. The catalog integration tests are <code>#[ignore]</code> and run with <code>cargo test -- --ignored</code>.</li>
+<li><code>StarRecord::source_id</code> holds the source ID from the Gaia release the catalog was built from. <code>CatalogHeader::epoch</code> is 2017.5 for a DR4 build and 2016.0 for a DR3 build.</li>
+<li>forge reads the Gaia DR4 GaiaSource parquet files instead of the DR3 CSV files. It returns an error for a row whose <code>ref_epoch</code> is not J2017.5.</li>
+<li><code>forge download-gaia --table</code> downloads either <code>gaia-source</code> (581 GB) or <code>dr3-neighbourhood</code> (28 GB). Files are saved in ESA’s directory layout.</li>
+<li><code>forge ingest-hipparcos</code> propagates Hipparcos stars to J2017.5 and links them to DR4 sources through ESA’s Dr3Neighbourhood table. Pass its directory with <code>--dr3-neighbourhood</code>.</li>
+<li><code>--allow-partial-sky</code> and <code>--no-concat</code> allow missing files only. Repeated files and overlapping sky regions are an error.</li>
+</ul>
+<h3 id="celestial-solver"><a class="header" href="#celestial-solver">celestial-solver</a></h3>
+<ul>
+<li>The solve report prints <code>Reference catalog ........ Gaia - Celestial Catalog v0.5.0</code>, without a Gaia release, because the solve result does not record which release built the catalog.</li>
+</ul>
 <h2 id="040---2026-12-09"><a class="header" href="#040---2026-12-09">[0.4.0] - 2026-12-09</a></h2>
 <p>This release adds FITS image extensions, multi-image reads and image orientation to celestial-images. Only celestial-images changed. The other crates move to 0.4.0 because every crate shares one version.</p>
 <h3 id="celestial-images"><a class="header" href="#celestial-images">celestial-images</a></h3>
@@ -10284,7 +10306,7 @@ version, so one entry covers all of them.</p>
 <p>UTC-to-UT1 reads TAI-UTC at 0h on the UTC date, as <code>eraUtcut1</code> does, which changes results before 1972. <code>SiderealAngle</code> <code>Display</code> never shows <code>24.000000h</code>. With <code>serde</code>, <code>SiderealAngle</code> wraps a stored angle into range and rejects non-finite values.</p>
 </li>
 </ul>
-<h3 id="celestial-coords"><a class="header" href="#celestial-coords">celestial-coords</a></h3>
+<h3 id="celestial-coords-1"><a class="header" href="#celestial-coords-1">celestial-coords</a></h3>
 <ul>
 <li>
 <p><strong>Breaking:</strong> The crate root re-exports nothing, and <code>frames</code>, <code>eop</code> and <code>transforms</code> no longer re-export their types. Import each type from the module that defines it, for example <code>celestial_coords::frames::icrs::ICRSPosition</code>, <code>celestial_coords::eop::record::EopParameters</code>, <code>celestial_coords::errors::CoordError</code> and <code>celestial_coords::transforms::cartesian::CartesianFrame</code>. Import <code>Angle</code>, <code>Location</code>, <code>Vector3</code> and <code>TT</code> from <code>celestial_core</code> and <code>celestial_time</code>.</p>
@@ -10387,7 +10409,7 @@ version, so one entry covers all of them.</p>
 </ul>
 </li>
 </ul>
-<h3 id="celestial-catalog"><a class="header" href="#celestial-catalog">celestial-catalog</a></h3>
+<h3 id="celestial-catalog-1"><a class="header" href="#celestial-catalog-1">celestial-catalog</a></h3>
 <ul>
 <li><strong>Breaking:</strong> The catalog file format is now version 2, and <code>Catalog::open</code> rejects version 1 files with a message to rebuild. Version 1 put stars at RA 270 to 360 in the equatorial belt (|Dec| &lt;= 41.8 degrees) under the wrong HEALPix base pixel. The forge intermediate files changed format too, so rebuild with all four stages: <code>ingest-gaia</code>, <code>ingest-hipparcos</code>, <code>merge</code> and <code>build-index</code>.</li>
 <li><strong>Breaking:</strong> <code>query</code> no longer re-exports types. Import from <code>query::catalog::{Catalog, CatalogHeader, StarRecord}</code> and <code>query::cone::{cone_search, ConeSearchParams, ConeSearchResult}</code>. <code>cone_search_at_epoch</code> is removed. Set <code>ConeSearchParams::epoch</code> and call <code>cone_search</code> instead.</li>
@@ -10507,7 +10529,7 @@ version, so one entry covers all of them.</p>
 <li>Drop the <code>celestial-coords</code>, <code>memmap2</code> and <code>chrono</code> dependencies, and add <code>thiserror</code> and <code>wide</code>. The <code>serde</code> feature only enables <code>serde</code> in celestial-core and celestial-time.</li>
 <li>In <code>vsop2013-gen</code> and <code>elpmpp02-gen</code> (feature <code>cli</code>), <code>--threshold</code> defaults to each shipped table’s cut. <code>vsop2013-gen</code> used to require it. <code>elpmpp02-gen</code> used to default to 1e-5 while the shipped table used 1e-3. Generated tables record the command that produced them.</li>
 </ul>
-<h3 id="celestial-solver"><a class="header" href="#celestial-solver">celestial-solver</a></h3>
+<h3 id="celestial-solver-1"><a class="header" href="#celestial-solver-1">celestial-solver</a></h3>
 <ul>
 <li>First release. <code>celestial-solver</code> plate-solves an astronomical image. It takes a <code>celestial_images</code> <code>Image</code> and a <code>celestial_catalog</code> <code>Catalog</code>, and returns the image’s WCS. The WCS is a TAN projection, with SIP distortion when the fit selects it. A solve needs a position hint and a plate scale, because the solver does not search the whole sky.</li>
 <li><code>celestial_solver::solve::solve(&amp;image, &amp;catalog).run()</code> returns a <code>SolveResult</code> or a <code>SolveError</code>. The solver reads three things from the FITS or XISF header:
