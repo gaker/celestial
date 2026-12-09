@@ -3,6 +3,26 @@
 Changes in each release, newest first. Every crate in the workspace shares one
 version, so one entry covers all of them.
 
+## [0.4.0] - 2026-12-09
+
+This release adds FITS image extensions, multi-image reads and image orientation to celestial-images. Only celestial-images changed. The other crates move to 0.4.0 because every crate shares one version.
+
+### celestial-images
+
+- **Breaking:** `Image` has a private field, and `xisf::header::image_info::ImageInfo` has a new public field, `id`. Code that builds either with a struct literal no longer compiles.
+- **Breaking:** `Image::open` returns an error for a FITS file whose `ROWORDER` is neither `'TOP-DOWN'` nor `'BOTTOM-UP'`.
+- **Breaking:** A FITS save returns an error for an image whose orientation FITS can't record, such as a rotated TIFF. Call `Image::apply_orientation` first.
+- **Breaking:** The FITS tile codec rejects `i64` pixels as well as `u64` pixels, with one error message for both. cfitsio and funpack can't read 64-bit integer tiles.
+- `Image::orientation()` reports how a viewer turns the stored pixels into the picture, as one of eight `core::orientation::Orientation` values. It comes from FITS `ROWORDER`, the XISF `orientation` attribute or the TIFF Orientation tag. A FITS file without `ROWORDER` is bottom-up. `Image::open` still returns pixels in stored order.
+- `Image::apply_orientation` moves the pixels into display order. It also rewrites the cards that hold pixel coordinates: `CRPIX`, `CD`, `PC`, `CDELT` with `CROTA2`, the SIP polynomials, the binning and pixel-size pairs, and `ROWORDER`. It refuses headers with cards it has no rule for, such as an alternate WCS, and leaves the image unchanged. `Image::set_orientation` sets the value without moving pixels.
+- Saves keep the orientation. FITS writes `ROWORDER = 'TOP-DOWN'` for a top-down image, XISF writes the `orientation` attribute, TIFF writes the tag, and PNG writes display order. `XisfWriter::set_image_orientation` sets the attribute.
+- `Image::open_selected` reads any image in a file, chosen with `ImageSelector::Index(n)` or `ImageSelector::Name(name)`. A FITS name matches `EXTNAME`, and an XISF name matches the Image `id`. PNG and TIFF accept only `Index(0)`.
+- A FITS save writes the file's other HDUs back after the image, unchanged, so tables and extensions are no longer dropped. When the image came from an extension, the old primary becomes an IMAGE extension with its card text kept. `Image::has_other_hdus` reports them and `Image::drop_other_hdus` removes them.
+- `AstroImage::extension` appends FITS IMAGE extensions after the primary HDU, each with its own keywords and checksum. Build one with `formats::image_extension::ImageExtension::new(data, dimensions)` and name it with `.name(extname)`. `AstroImage::write_xisf` writes each extension as a further Image element, whose id is the `EXTNAME`. XISF has no signed integer samples, so a signed integer extension returns `UnsupportedFormat`.
+- `AstroImage::xisf_bounds(lower, upper)` sets the XISF `bounds` attribute of the first image. `XisfWriter` gains `add_image_keyword` and `set_image_id`.
+- BZERO/BSCALE and TZERO/TSCAL scaling rounds once, with a fused multiply-add, the same as dequantized tiles. Scaled values can differ from 0.3.0 by 1 ULP. They now match cfitsio built with FP contraction, and the fpack and astropy test files.
+- Reorienting a WCS keeps the sign of a negative-zero `CD` or `PC` element, which cfitsio needs to read the rotation. A header with `CDELT` and no rotation matrix keeps that form.
+
 ## [0.3.0] - 2026-11-30
 
 This release speeds up SER frame reads on captures that aren't in the page cache yet. Only celestial-images changed. The other crates move to 0.3.0 because every crate shares one version.
