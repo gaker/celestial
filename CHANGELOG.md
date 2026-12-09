@@ -3,6 +3,27 @@
 Changes in each release, newest first. Every crate in the workspace shares one
 version, so one entry covers all of them.
 
+## [0.5.0] - 2026-12-09
+
+This release moves the star catalog from Gaia DR3 to Gaia DR4. The published catalogs are DR4 builds at epoch J2017.5. Only celestial-catalog and celestial-solver changed. The other crates move to 0.5.0 because every crate shares one version.
+
+CI now runs clippy and the tests for every crate on Linux and Windows, with all features enabled.
+
+### celestial-catalog
+
+- **Breaking:** `FLAG_5_OR_6_PARAM` is renamed `FLAG_GAIA_FULL_ASTROMETRY`. It keeps bit 6.
+- **Breaking:** `FLAG_NO_5PARAM`, `FLAG_BP_RP_EXCESS_SUSPECT` and `FLAG_DUPLICATED_SOURCE` are removed, because Gaia DR4 has no equivalent of them. Catalogs built from DR3 still open, and their records still set bits 3, 4 and 7.
+- **Breaking:** The `integration-tests` feature is removed. The catalog integration tests are `#[ignore]` and run with `cargo test -- --ignored`.
+- `StarRecord::source_id` holds the source ID from the Gaia release the catalog was built from. `CatalogHeader::epoch` is 2017.5 for a DR4 build and 2016.0 for a DR3 build.
+- forge reads the Gaia DR4 GaiaSource parquet files instead of the DR3 CSV files. It returns an error for a row whose `ref_epoch` is not J2017.5.
+- `forge download-gaia --table` downloads either `gaia-source` (581 GB) or `dr3-neighbourhood` (28 GB). Files are saved in ESA's directory layout.
+- `forge ingest-hipparcos` propagates Hipparcos stars to J2017.5 and links them to DR4 sources through ESA's Dr3Neighbourhood table. Pass its directory with `--dr3-neighbourhood`.
+- `--allow-partial-sky` and `--no-concat` allow missing files only. Repeated files and overlapping sky regions are an error.
+
+### celestial-solver
+
+- The solve report prints `Reference catalog ........ Gaia - Celestial Catalog v0.5.0`, without a Gaia release, because the solve result does not record which release built the catalog.
+
 ## [0.4.0] - 2026-12-09
 
 This release adds FITS image extensions, multi-image reads and image orientation to celestial-images. Only celestial-images changed. The other crates move to 0.4.0 because every crate shares one version.

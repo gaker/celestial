@@ -13,7 +13,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.4.0"
+version = "0.5.0"
 authors = ["@gaker"]
 edition = "2021"
 license = "MIT OR Apache-2.0"
@@ -21,12 +21,12 @@ repository = "https://github.com/gaker/celestial"
 
 [workspace.dependencies]
 # Internal crates
-celestial-catalog = { version = "0.4.0", path = "celestial-catalog" }
-celestial-core = { version = "0.4.0", path = "celestial-core" }
-celestial-time = { version = "0.4.0", path = "celestial-time" }
-celestial-coords = { version = "0.4.0", path = "celestial-coords" }
-celestial-images = { version = "0.4.0", path = "celestial-images" }
-celestial-wcs = { version = "0.4.0", path = "celestial-wcs" }
+celestial-catalog = { version = "0.5.0", path = "celestial-catalog" }
+celestial-core = { version = "0.5.0", path = "celestial-core" }
+celestial-time = { version = "0.5.0", path = "celestial-time" }
+celestial-coords = { version = "0.5.0", path = "celestial-coords" }
+celestial-images = { version = "0.5.0", path = "celestial-images" }
+celestial-wcs = { version = "0.5.0", path = "celestial-wcs" }
 
 celestial-eop-data = "0.1"
 
