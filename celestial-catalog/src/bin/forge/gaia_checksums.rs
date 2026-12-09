@@ -4,6 +4,7 @@
 //! files, so they can't confirm that a local file is a complete copy. ESA's list can.
 
 use crate::gaia_listing::RemoteFile;
+use crate::gaia_tables::GaiaTable;
 use crate::http::Downloader;
 use anyhow::Context;
 use md5::{Digest, Md5};
@@ -12,16 +13,18 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::path::Path;
 
-pub(crate) const MD5_LIST_KEY: &str = "Gaia/gdr4/GaiaSource/_MD5SUM.txt";
-
 // The MD5 of each file, as 32 lowercase hex digits, by its path in ESA's layout. The list
 // writes each path with a leading `./`, which is dropped here.
 pub(crate) struct Md5List {
     sums: HashMap<String, String>,
 }
 
-pub(crate) fn fetch(http: &Downloader, base_url: &str) -> anyhow::Result<Md5List> {
-    let url = format!("{base_url}{MD5_LIST_KEY}");
+pub(crate) fn fetch(
+    http: &Downloader,
+    base_url: &str,
+    table: GaiaTable,
+) -> anyhow::Result<Md5List> {
+    let url = format!("{base_url}{}", table.md5_list_key());
     let text = http.get_text(&url)?;
     parse(&text).with_context(|| format!("Failed to read {url}"))
 }

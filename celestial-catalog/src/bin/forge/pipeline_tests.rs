@@ -2,6 +2,7 @@
 // build-index, then Catalog::open.
 
 use crate::cli::{BuildIndexArgs, Cli, Commands, IngestHipparcosArgs};
+use crate::dr3_neighbourhood::tests::write_neighbourhood;
 use crate::gaia::tests::{position_only, row, TestRow};
 use crate::hip2::tests::hip2_line;
 use crate::ingest_gaia::tests::{ingest, write_source_file, Source};
@@ -14,12 +15,20 @@ use celestial_catalog::query::catalog::{
 };
 use std::path::Path;
 
+// HIP numbers to EDR3 sources 10, 20 and 30, which Dr3Neighbourhood links to the DR4
+// sources 1000, 2000 and 3000.
 const CROSSMATCH: &str = "source_id,original_ext_source_id,angular_distance,\
 number_of_neighbours,xm_flag
-1000,32349,1.0,1,0
-2000,91262,1.0,1,0
-3000,11767,1.0,1,0
+10,32349,1.0,1,0
+20,91262,1.0,1,0
+30,11767,1.0,1,0
 ";
+const NEIGHBOURHOOD: [(i64, i64, bool); 4] = [
+    (1000, 10, true),
+    (2000, 20, true),
+    (2999, 20, false),
+    (3000, 30, true),
+];
 
 fn cli() -> Cli {
     Cli {
@@ -91,10 +100,13 @@ fn write_gaia_inputs(dir: &Path) {
 fn run_pipeline(dir: &Path) -> Catalog {
     let hip_args = IngestHipparcosArgs {
         workdir: dir.join("hip"),
+        dr3_neighbourhood: dir.join("dr3"),
+        allow_partial_sky: true,
         mag_limit: 7.0,
         output: dir.join("work"),
     };
     std::fs::create_dir(&hip_args.workdir).unwrap();
+    write_neighbourhood(&hip_args.dr3_neighbourhood, "0", &NEIGHBOURHOOD);
     write_hipparcos_inputs(&hip_args.workdir);
     write_gaia_inputs(&dir.join("gaia"));
     ingest_hipparcos::run(&hip_args, &cli()).unwrap();
@@ -144,10 +156,13 @@ fn merge_shared_match(dir: &Path, shared: TestRow) -> Vec<(i64, u16)> {
         hip2_line(7, astrometry("0.7000000000"), "7.2000"),
     ];
     std::fs::write(hipdir.join("hip2.dat"), lines.join("\n") + "\n").unwrap();
-    let crossmatch = "source_id,original_ext_source_id\n1005,5\n1005,6\n1007,7\n";
+    let crossmatch = "source_id,original_ext_source_id\n15,5\n15,6\n17,7\n";
     std::fs::write(hipdir.join("Hipparcos2BestNeighbour.csv"), crossmatch).unwrap();
+    write_neighbourhood(&dir.join("dr3"), "0", &[(1005, 15, true), (1007, 17, true)]);
     let hip_args = IngestHipparcosArgs {
         workdir: hipdir,
+        dr3_neighbourhood: dir.join("dr3"),
+        allow_partial_sky: true,
         mag_limit: 9.0,
         output: dir.join("work"),
     };

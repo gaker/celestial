@@ -1,4 +1,4 @@
-//! Download Gaia DR4 GaiaSource files from the ESA CDN
+//! Download a Gaia DR4 table from the ESA CDN
 //!
 //! Lists the S3 bucket, builds a manifest with ETags,
 //! and downloads files with resume support and parallel fetching. Files keep ESA's layout,
@@ -6,11 +6,12 @@
 
 use crate::cli::{Cli, DownloadGaiaArgs};
 use crate::gaia_checksums::{self, Check};
-use crate::gaia_coverage::{self, SOURCE_FILES};
+use crate::gaia_coverage;
 use crate::gaia_listing::{list_remote_files, RemoteFile};
 use crate::gaia_manifest::{
     has_size, load_manifest, plan_downloads, ManifestStore, MANIFEST_FILENAME,
 };
+use crate::gaia_tables::GaiaTable;
 use crate::http::Downloader;
 use anyhow::Context;
 use std::fs;
@@ -23,6 +24,7 @@ const BYTES_PER_GB: f64 = 1_073_741_824.0;
 
 struct DownloadJob<'a> {
     http: &'a Downloader,
+    table: GaiaTable,
     base_url: &'a str,
     output: &'a Path,
     concurrency: usize,
@@ -39,7 +41,7 @@ pub(crate) fn run(args: &DownloadGaiaArgs, cli: &Cli) -> anyhow::Result<()> {
     fs::create_dir_all(&args.output)?;
     print_plan(args);
     let http = Downloader::new(args.retries)?;
-    let remote_files = list_files(&http, args.limit, cli.verbose)?;
+    let remote_files = list_files(&http, args.table, args.limit, cli.verbose)?;
     check_listing(&remote_files, args)?;
     let path = args.output.join(MANIFEST_FILENAME);
     let manifest = load_manifest(&path)?;
@@ -47,6 +49,7 @@ pub(crate) fn run(args: &DownloadGaiaArgs, cli: &Cli) -> anyhow::Result<()> {
     let store = ManifestStore::new(manifest, path);
     let job = DownloadJob {
         http: &http,
+        table: args.table,
         base_url: CDN_BASE,
         output: &args.output,
         concurrency: args.concurrency,
@@ -63,7 +66,7 @@ pub(crate) fn run(args: &DownloadGaiaArgs, cli: &Cli) -> anyhow::Result<()> {
 }
 
 fn print_plan(args: &DownloadGaiaArgs) {
-    println!("=== Gaia DR4 Download ===");
+    println!("=== Gaia DR4 Download: {:?} ===", args.table);
     println!("Output: {:?}", args.output);
     println!("Concurrency: {}", args.concurrency);
     if let Some(limit) = args.limit {
@@ -74,11 +77,12 @@ fn print_plan(args: &DownloadGaiaArgs) {
 
 fn list_files(
     http: &Downloader,
+    table: GaiaTable,
     limit: Option<usize>,
     verbose: bool,
 ) -> anyhow::Result<Vec<RemoteFile>> {
     println!("Listing files from ESA CDN...");
-    let mut remote_files = list_remote_files(http, verbose)?;
+    let mut remote_files = list_remote_files(http, table, verbose)?;
     remote_files.sort_by(|a, b| a.path.cmp(&b.path));
     if let Some(limit) = limit {
         remote_files.truncate(limit);
@@ -101,7 +105,7 @@ fn check_listing(files: &[RemoteFile], args: &DownloadGaiaArgs) -> anyhow::Resul
     let names = files
         .iter()
         .map(|f| f.path.rsplit('/').next().unwrap_or(&f.path));
-    let problems = gaia_coverage::find_problems(names, SOURCE_FILES);
+    let problems = gaia_coverage::find_problems(names, args.table.naming());
     if problems.is_empty() {
         return Ok(());
     }
@@ -142,7 +146,7 @@ fn skip_verified_local_files<'a>(
     if local.is_empty() {
         return Ok(absent);
     }
-    let list = gaia_checksums::fetch(job.http, job.base_url)?;
+    let list = gaia_checksums::fetch(job.http, job.base_url, job.table)?;
     println!(
         "Checking {} local files against ESA's MD5 list...",
         local.len()
@@ -305,6 +309,7 @@ mod tests {
     fn job<'a>(http: &'a Downloader, base_url: &'a str, output: &'a Path) -> DownloadJob<'a> {
         DownloadJob {
             http,
+            table: GaiaTable::GaiaSource,
             base_url,
             output,
             concurrency: 1,
@@ -446,6 +451,7 @@ mod tests {
 
     fn args(limit: Option<usize>, allow_partial_sky: bool) -> DownloadGaiaArgs {
         DownloadGaiaArgs {
+            table: GaiaTable::GaiaSource,
             output: "unused".into(),
             concurrency: 1,
             limit,

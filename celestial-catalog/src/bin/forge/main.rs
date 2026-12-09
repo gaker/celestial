@@ -6,12 +6,14 @@
 mod build_index;
 mod cli;
 mod download_gaia;
+mod dr3_neighbourhood;
 mod gaia;
 mod gaia_checksums;
 mod gaia_coverage;
 mod gaia_listing;
 mod gaia_manifest;
 mod gaia_parts;
+mod gaia_tables;
 mod hip2;
 mod http;
 mod ingest_gaia;
@@ -19,6 +21,7 @@ mod ingest_hipparcos;
 mod intermediate;
 mod merge;
 mod merge_report;
+mod parquet_columns;
 #[cfg(test)]
 mod pipeline_tests;
 mod position_match;

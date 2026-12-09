@@ -3,12 +3,13 @@
 //! Reads the columns forge needs from one GaiaSource parquet file, a row group at a time.
 
 use crate::intermediate;
+use crate::parquet_columns::{self, read_column};
 use anyhow::Context;
 use celestial_catalog::query::catalog::{
     StarRecord, FLAG_5_OR_6_PARAM, FLAG_HAS_PARALLAX, FLAG_HAS_PROPER_MOTION, FLAG_RUWE_SUSPECT,
 };
 use parquet::basic::Type as PhysicalType;
-use parquet::data_type::{DataType, DoubleType, FloatType, Int64Type};
+use parquet::data_type::{DoubleType, FloatType, Int64Type};
 use parquet::file::reader::{FileReader, RowGroupReader};
 use parquet::file::serialized_reader::SerializedFileReader;
 use std::fs::File;
@@ -99,10 +100,8 @@ pub(crate) struct GaiaReader {
 
 impl GaiaReader {
     pub(crate) fn open(path: &Path, mag_limit: f32) -> anyhow::Result<Self> {
-        let file = File::open(path).with_context(|| format!("Failed to open {path:?}"))?;
-        let file = SerializedFileReader::new(file)
-            .with_context(|| format!("{path:?} is not a readable parquet file"))?;
-        let indices = find_columns(&file)?;
+        let file = parquet_columns::open(path)?;
+        let indices = ColumnIndices(parquet_columns::find_columns(&file, &COLUMNS)?);
         Ok(Self {
             file,
             indices,
@@ -175,32 +174,8 @@ impl Iterator for GaiaReader {
     }
 }
 
-fn find_columns(file: &SerializedFileReader<File>) -> anyhow::Result<ColumnIndices> {
-    let schema = file.metadata().file_metadata().schema_descr();
-    let mut indices = [0; COLUMNS.len()];
-    for (slot, (name, physical)) in indices.iter_mut().zip(COLUMNS) {
-        let index = schema
-            .columns()
-            .iter()
-            .position(|c| c.path().parts() == [name])
-            .ok_or_else(|| anyhow::anyhow!("Missing column: {name}"))?;
-        let column = schema.column(index);
-        if column.physical_type() != physical || column.max_rep_level() != 0 {
-            anyhow::bail!(
-                "Column {name} is {} with repetition level {}, expected {physical} with no \
-                 repetition",
-                column.physical_type(),
-                column.max_rep_level()
-            );
-        }
-        *slot = index;
-    }
-    Ok(ColumnIndices(indices))
-}
-
 fn read_row_group(group: &dyn RowGroupReader, indices: &ColumnIndices) -> anyhow::Result<RowGroup> {
-    let rows = usize::try_from(group.metadata().num_rows())
-        .context("The row group claims a negative number of rows")?;
+    let rows = parquet_columns::row_count(group)?;
     let index = |col: Col| indices.0[col as usize];
     Ok(RowGroup {
         source_id: read_column::<Int64Type>(group, index(Col::SourceId), rows)?,
@@ -212,39 +187,6 @@ fn read_row_group(group: &dyn RowGroupReader, indices: &ColumnIndices) -> anyhow
         mag: read_column::<FloatType>(group, index(Col::GMag), rows)?,
         ruwe: read_column::<FloatType>(group, index(Col::Ruwe), rows)?,
     })
-}
-
-// The column's `rows` values, with None for a null. find_columns checked the physical type,
-// so the typed reader always exists.
-fn read_column<T: DataType>(
-    group: &dyn RowGroupReader,
-    index: usize,
-    rows: usize,
-) -> anyhow::Result<Vec<Option<T::T>>> {
-    let name = group.metadata().column(index).column_path().string();
-    let max_def = group
-        .metadata()
-        .column(index)
-        .column_descr()
-        .max_def_level();
-    let mut reader = T::get_column_reader(group.get_column_reader(index)?)
-        .with_context(|| format!("Column {name} does not hold {}", T::get_physical_type()))?;
-    let mut defs = Vec::with_capacity(rows);
-    let mut values = Vec::with_capacity(rows);
-    let (read, _, _) = reader
-        .read_records(rows, Some(&mut defs), None, &mut values)
-        .with_context(|| format!("Failed to read column {name}"))?;
-    if read != rows {
-        anyhow::bail!("Column {name} holds {read} values, but the row group has {rows} rows");
-    }
-    if max_def == 0 {
-        return Ok(values.into_iter().map(Some).collect());
-    }
-    let mut values = values.into_iter();
-    Ok(defs
-        .iter()
-        .map(|&def| if def == max_def { values.next() } else { None })
-        .collect())
 }
 
 impl RowGroup {
@@ -303,11 +245,12 @@ fn finite(value: Option<f64>) -> Option<f64> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use parquet::basic::Compression;
+    use crate::parquet_columns::tests::{create_writer, write_column};
     use parquet::data_type::Int32Type;
     use parquet::file::properties::WriterProperties;
     use parquet::file::writer::SerializedFileWriter;
     use parquet::schema::parser::parse_message_type;
+    use std::fs::File;
     use std::sync::Arc;
 
     // The DR4 columns forge reads, in another order than COLUMNS, with astrometric_params
@@ -363,12 +306,7 @@ pub(crate) mod tests {
 
     // Writes each slice of `groups` as one ZSTD-compressed row group, as ESA's files are.
     pub(crate) fn write_parquet_groups(path: &Path, groups: &[&[TestRow]]) {
-        let schema = Arc::new(parse_message_type(SCHEMA).unwrap());
-        let props = WriterProperties::builder()
-            .set_compression(Compression::ZSTD(Default::default()))
-            .build();
-        let file = File::create(path).unwrap();
-        let mut writer = SerializedFileWriter::new(file, schema, Arc::new(props)).unwrap();
+        let mut writer = create_writer(path, SCHEMA);
         for rows in groups {
             let mut group = writer.next_row_group().unwrap();
             write_column::<Int64Type>(&mut group, rows.iter().map(|r| r.source_id));
@@ -387,21 +325,6 @@ pub(crate) mod tests {
 
     pub(crate) fn write_parquet(path: &Path, rows: &[TestRow]) {
         write_parquet_groups(path, &[rows]);
-    }
-
-    fn write_column<T: DataType>(
-        group: &mut parquet::file::writer::SerializedRowGroupWriter<'_, File>,
-        values: impl Iterator<Item = Option<T::T>>,
-    ) {
-        let values: Vec<Option<T::T>> = values.collect();
-        let defs: Vec<i16> = values.iter().map(|v| i16::from(v.is_some())).collect();
-        let present: Vec<T::T> = values.into_iter().flatten().collect();
-        let mut column = group.next_column().unwrap().unwrap();
-        column
-            .typed::<T>()
-            .write_batch(&present, Some(&defs), None)
-            .unwrap();
-        column.close().unwrap();
     }
 
     fn read(groups: &[&[TestRow]]) -> (Vec<StarRecord>, RowCounts) {

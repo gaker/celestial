@@ -4,7 +4,7 @@
 // carries the magic, the record count, the epoch and the magnitude limit, then the records.
 
 use crate::gaia::{GaiaReader, RowCounts, GAIA_DR4_EPOCH};
-use crate::gaia_coverage::{self, PART_FILES, SOURCE_FILES};
+use crate::gaia_coverage::{self, GAIA_SOURCE_FILES, PART_FILES};
 use crate::intermediate::{self, Header, Kind, HEADER_SIZE, RECORD_SIZE};
 use anyhow::Context;
 use std::fs::{self, File};
@@ -16,10 +16,10 @@ const PART_PREFIX: &str = "gaia_part_";
 // Maps GaiaSource_0013_001_002.parquet to gaia_part_0013_001_002.bin in `output_dir`.
 pub(crate) fn part_path(input: &Path, output_dir: &Path) -> Option<PathBuf> {
     let filename = input.file_name()?.to_str()?;
-    gaia_coverage::parse_name(filename, SOURCE_FILES)?;
+    gaia_coverage::parse_name(filename, GAIA_SOURCE_FILES)?;
     let stem = filename
-        .strip_prefix(SOURCE_FILES.prefix)?
-        .strip_suffix(SOURCE_FILES.suffix)?;
+        .strip_prefix(GAIA_SOURCE_FILES.prefix)?
+        .strip_suffix(GAIA_SOURCE_FILES.suffix)?;
     Some(output_dir.join(format!("{PART_PREFIX}{stem}.bin")))
 }
 

@@ -1,5 +1,6 @@
 //! CLI argument definitions for forge
 
+use crate::gaia_tables::GaiaTable;
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
@@ -18,7 +19,7 @@ pub(crate) struct Cli {
 
 #[derive(Subcommand)]
 pub(crate) enum Commands {
-    /// Download Gaia DR4 GaiaSource files from the ESA CDN
+    /// Download a Gaia DR4 table from the ESA CDN
     DownloadGaia(DownloadGaiaArgs),
 
     /// Ingest Gaia DR4 GaiaSource parquet files
@@ -36,6 +37,11 @@ pub(crate) enum Commands {
 
 #[derive(Parser)]
 pub(crate) struct DownloadGaiaArgs {
+    /// Table to download: gaia-source (581 GB) for ingest-gaia, or dr3-neighbourhood (28 GB)
+    /// for ingest-hipparcos
+    #[arg(long, value_enum, default_value = "gaia-source")]
+    pub(crate) table: GaiaTable,
+
     /// Output directory. Files are saved in ESA's layout, data/region=<region>/sector_<sector>/
     #[arg(long)]
     pub(crate) output: PathBuf,
@@ -90,6 +96,16 @@ pub(crate) struct IngestHipparcosArgs {
     /// Files are downloaded automatically if not present.
     #[arg(long)]
     pub(crate) workdir: PathBuf,
+
+    /// Directory searched, with its subdirectories, for the Gaia DR4 Dr3Neighbourhood files
+    /// (forge download-gaia --table dr3-neighbourhood)
+    #[arg(long)]
+    pub(crate) dr3_neighbourhood: PathBuf,
+
+    /// Link Hipparcos stars even when the Dr3Neighbourhood files leave part of the sky
+    /// uncovered
+    #[arg(long)]
+    pub(crate) allow_partial_sky: bool,
 
     /// Magnitude limit (keep stars brighter than this)
     #[arg(long, default_value = "7.0")]

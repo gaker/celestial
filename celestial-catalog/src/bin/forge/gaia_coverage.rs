@@ -9,8 +9,10 @@
 // a region's numbering. A region's last file can be missing without a gap in the numbering,
 // so only the download manifest catches that.
 
+use anyhow::Context;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 // Every region is within order 6, so ranges are in order-6 pixels.
 const ORDER: u32 = 6;
@@ -76,12 +78,12 @@ pub(crate) fn parse_name<'a>(name: &'a str, naming: Naming) -> Option<FileName<'
 
 // Whether `path` is a GaiaSource file where ESA's layout puts it:
 // data/region=<region>/sector_<sector>/GaiaSource_<region>_<sector>_<n>.parquet.
-pub(crate) fn is_layout_path(path: &str) -> bool {
+pub(crate) fn is_layout_path(path: &str, naming: Naming) -> bool {
     let parts: Vec<&str> = path.split('/').collect();
     let [data, region_dir, sector_dir, name] = parts[..] else {
         return false;
     };
-    let Some(file) = parse_name(name, SOURCE_FILES) else {
+    let Some(file) = parse_name(name, naming) else {
         return false;
     };
     data == "data"
@@ -96,8 +98,13 @@ pub(crate) struct Naming {
     pub(crate) suffix: &'static str,
 }
 
-pub(crate) const SOURCE_FILES: Naming = Naming {
+pub(crate) const GAIA_SOURCE_FILES: Naming = Naming {
     prefix: "GaiaSource_",
+    suffix: ".parquet",
+};
+
+pub(crate) const DR3_NEIGHBOURHOOD_FILES: Naming = Naming {
+    prefix: "Dr3Neighbourhood_",
     suffix: ".parquet",
 };
 
@@ -197,6 +204,30 @@ fn gap(first: u32, last: u32) -> String {
     format!("pixels {first:05}-{last:05} have no region")
 }
 
+// The files under `dir` with `naming`'s prefix and suffix, sorted by file name. ESA's layout
+// puts each file in data/region=<region>/sector_<sector>/, so the search descends into
+// subdirectories. It does not follow links to directories, so a link loop can't trap it.
+pub(crate) fn find_files(dir: &Path, naming: Naming) -> anyhow::Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    let mut dirs = vec![dir.to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        let entries = fs::read_dir(&dir).with_context(|| format!("Failed to list {dir:?}"))?;
+        for entry in entries {
+            let entry = entry?;
+            let path = entry.path();
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if entry.file_type()?.is_dir() {
+                dirs.push(path);
+            } else if name.starts_with(naming.prefix) && name.ends_with(naming.suffix) {
+                files.push(path);
+            }
+        }
+    }
+    files.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
+    Ok(files)
+}
+
 // As find_problems, for the file names of `paths`.
 pub(crate) fn find_path_problems(paths: &[PathBuf], naming: Naming) -> Vec<String> {
     let names: Vec<String> = paths
@@ -214,9 +245,8 @@ pub(crate) fn find_path_problems(paths: &[PathBuf], naming: Naming) -> Vec<Strin
 // Formats the problems for an error or warning about the files in `what`.
 pub(crate) fn describe(problems: &[String], what: &str) -> String {
     let mut text = format!(
-        "{what} do not cover the sky once. GaiaSource_<region>_<sector>_<n>.parquet holds part \
-         of a HEALPix region, and the 1,788 Gaia DR4 regions cover the order-6 pixels \
-         00000-{LAST_PIXEL} once each:"
+        "{what} do not cover the sky once. Each file holds part of a HEALPix region, and the \
+         1,788 Gaia DR4 regions cover the order-6 pixels 00000-{LAST_PIXEL} once each:"
     );
     for problem in problems.iter().take(MAX_LISTED) {
         text.push_str("\n  ");
@@ -241,7 +271,7 @@ mod tests {
     }
 
     fn problems(names: &[String]) -> Vec<String> {
-        find_problems(names.iter().map(String::as_str), SOURCE_FILES)
+        find_problems(names.iter().map(String::as_str), GAIA_SOURCE_FILES)
     }
 
     // Region 0 at orders 1 to 6: the first pixel of each order's base pixel 0.
@@ -315,7 +345,7 @@ mod tests {
             "GaiaSource_0_001.parquet",
             "GaiaSource_000000-003111.csv.gz",
         ];
-        let found = find_problems(names, SOURCE_FILES);
+        let found = find_problems(names, GAIA_SOURCE_FILES);
         assert_eq!(found.len(), 7, "{found:?}");
         assert!(
             found[5].starts_with("GaiaSource_000000-003111.csv.gz is not named"),
@@ -327,7 +357,8 @@ mod tests {
     #[test]
     fn test_layout_paths_name_the_region_and_sector_twice() {
         assert!(is_layout_path(
-            "data/region=0013/sector_001/GaiaSource_0013_001_002.parquet"
+            "data/region=0013/sector_001/GaiaSource_0013_001_002.parquet",
+            GAIA_SOURCE_FILES
         ));
         for path in [
             "data/region=0012/sector_001/GaiaSource_0013_001_002.parquet",
@@ -338,7 +369,7 @@ mod tests {
             "/data/region=0013/sector_001/GaiaSource_0013_001_002.parquet",
             "GaiaSource_0013_001_002.parquet",
         ] {
-            assert!(!is_layout_path(path), "{path}");
+            assert!(!is_layout_path(path, GAIA_SOURCE_FILES), "{path}");
         }
     }
 

@@ -2,7 +2,7 @@
 
 use crate::cli::{Cli, IngestGaiaArgs};
 use crate::gaia::{GaiaReader, RowCounts};
-use crate::gaia_coverage::{self, SOURCE_FILES};
+use crate::gaia_coverage::{self, GAIA_SOURCE_FILES};
 use crate::gaia_parts::{concatenate, part_exists, part_path, write_part};
 use anyhow::Context;
 use indicatif::{ProgressBar, ProgressStyle};
@@ -15,7 +15,7 @@ const FAILED_LOG: &str = "failed_files.log";
 
 pub(crate) fn run(args: &IngestGaiaArgs, cli: &Cli) -> anyhow::Result<()> {
     validate_args(args)?;
-    let files = find_source_files(&args.path)?;
+    let files = gaia_coverage::find_files(&args.path, GAIA_SOURCE_FILES)?;
     if files.is_empty() {
         anyhow::bail!(
             "No GaiaSource_*.parquet files found in {:?} or its subdirectories",
@@ -62,7 +62,7 @@ fn finish(args: &IngestGaiaArgs, failed: usize) -> anyhow::Result<()> {
 // Runs before any file is read, so a missing file stops the run at once. With --no-concat
 // the run writes only part files, and the run that joins them checks the part files.
 fn check_sky_coverage(files: &[PathBuf], args: &IngestGaiaArgs) -> anyhow::Result<()> {
-    let problems = gaia_coverage::find_path_problems(files, SOURCE_FILES);
+    let problems = gaia_coverage::find_path_problems(files, GAIA_SOURCE_FILES);
     if problems.is_empty() {
         return Ok(());
     }
@@ -100,33 +100,6 @@ fn validate_args(args: &IngestGaiaArgs) -> anyhow::Result<()> {
     }
     fs::create_dir_all(&args.output)?;
     Ok(())
-}
-
-// ESA's layout puts each file in data/region=<region>/sector_<sector>/, so the search
-// descends into subdirectories.
-fn find_source_files(dir: &Path) -> anyhow::Result<Vec<PathBuf>> {
-    let mut files = Vec::new();
-    let mut dirs = vec![dir.to_path_buf()];
-    while let Some(dir) = dirs.pop() {
-        let entries = fs::read_dir(&dir).with_context(|| format!("Failed to list {dir:?}"))?;
-        for entry in entries {
-            let entry = entry?;
-            let path = entry.path();
-            if entry.file_type()?.is_dir() {
-                dirs.push(path);
-            } else if is_source_file(&path) {
-                files.push(path);
-            }
-        }
-    }
-    files.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
-    Ok(files)
-}
-
-fn is_source_file(path: &Path) -> bool {
-    path.file_name()
-        .and_then(|n| n.to_str())
-        .is_some_and(|n| n.starts_with(SOURCE_FILES.prefix) && n.ends_with(SOURCE_FILES.suffix))
 }
 
 fn print_plan(args: &IngestGaiaArgs, file_count: usize) {
