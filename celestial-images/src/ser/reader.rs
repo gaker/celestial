@@ -647,6 +647,19 @@ mod tests {
     }
 
     #[test]
+    fn read_exact_at_past_the_end_is_unexpected_eof() {
+        let file = write_temp(&[1, 2, 3, 4]);
+        let mut buf = [0u8; 3];
+        read_exact_at(file.as_file(), &mut buf, 1).unwrap();
+        assert_eq!(buf, [2, 3, 4]);
+        let error = read_exact_at(file.as_file(), &mut buf, 2).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
+    }
+
+    // Windows refuses to shrink a file while a mapping of it is open, so a
+    // reader there never sees its file truncated.
+    #[cfg(unix)]
+    #[test]
     fn pread_after_truncation_is_an_io_error() {
         let data = create_test_ser_file();
         let file = write_temp(&data);

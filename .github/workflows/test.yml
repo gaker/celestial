@@ -78,6 +78,37 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: true
 
+  # Compiles and tests the code behind cfg(windows), such as the SER reader's
+  # positioned reads, which the Linux jobs never build.
+  windows:
+    name: Windows
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_TEST_OPT_LEVEL: 1
+
+    steps:
+      # The runner's default, core.autocrlf=true, rewrites LF bytes in a test
+      # file that git takes for text, such as a FITS file whose first 8000
+      # bytes are an ASCII header.
+      - name: Check out files byte for byte
+        run: git config --global core.autocrlf false
+
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+
+      - name: Run clippy
+        run: cargo clippy --workspace -- -D warnings
+
+      - name: Run tests
+        run: cargo test --workspace
+
   # Runs the checks release.yml runs before it publishes: versions, the
   # CHANGELOG.md entry, the tag, crates.io, and cargo package for every crate.
   release-check:
