@@ -114,19 +114,12 @@ fn check_part_coverage(
                 .into_owned()
         })
         .collect();
-    let problems = gaia_coverage::find_problems(names.iter().map(String::as_str), PART_FILES);
-    if problems.is_empty() {
-        return Ok(());
-    }
-    let text = gaia_coverage::describe(&problems, &format!("The part files in {output_dir:?}"));
-    if allow_partial_sky {
-        eprintln!("Warning: {text}\nContinuing because of --allow-partial-sky.");
-        return Ok(());
-    }
-    anyhow::bail!(
-        "{text}\nDelete part files that don't belong to this set of Gaia files, ingest the \
-         missing ones, then rerun. To build a catalog of part of the sky, pass \
-         --allow-partial-sky."
+    gaia_coverage::check(
+        &gaia_coverage::find_problems(names.iter().map(String::as_str), PART_FILES),
+        &format!("The part files in {output_dir:?}"),
+        allow_partial_sky.then_some("--allow-partial-sky"),
+        "Delete part files that don't belong to this set of Gaia files, ingest the missing \
+         ones, then rerun.",
     )
 }
 

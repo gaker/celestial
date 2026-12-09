@@ -100,7 +100,9 @@ faintest you can store.
 The command processes files in parallel, one per core unless you pass
 `--threads`. It writes a part file for each input file and joins them at
 the end, deleting the parts. If a run stops partway, the next run skips
-every input file that already has a part file. If a file fails to
+every input file that already has a part file. A file fails if one of
+its rows has a `ref_epoch` other than J2017.5, since forge stores every
+place at that epoch. If a file fails to
 read, the command lists it in `failed_files.log` and
 doesn't write `gaia_ingest.bin`, so a damaged download can't produce an
 incomplete catalog.
@@ -123,7 +125,9 @@ join at the end checks the part file names the same way, so part files
 left over from another set of input files can't add a second copy of a
 patch of sky. To build from part of the sky on purpose, pass
 `--allow-partial-sky`. With `--no-concat`, a gap is only a warning,
-because the run that joins the parts checks them.
+because the run that joins the parts checks them. Neither flag allows a
+file that appears twice or a region that overlaps another, since either
+would put the same stars in the catalog twice.
 
 To change the magnitude limit after an interrupted run, delete the
 `gaia_part_*.bin` files first. They hold the old limit's stars, and the

@@ -62,23 +62,19 @@ fn finish(args: &IngestGaiaArgs, failed: usize) -> anyhow::Result<()> {
 // Runs before any file is read, so a missing file stops the run at once. With --no-concat
 // the run writes only part files, and the run that joins them checks the part files.
 fn check_sky_coverage(files: &[PathBuf], args: &IngestGaiaArgs) -> anyhow::Result<()> {
-    let problems = gaia_coverage::find_path_problems(files, GAIA_SOURCE_FILES);
-    if problems.is_empty() {
-        return Ok(());
-    }
-    let what = format!("The GaiaSource files in {:?}", args.path);
-    let text = gaia_coverage::describe(&problems, &what);
-    if args.allow_partial_sky {
-        eprintln!("Warning: {text}\nContinuing because of --allow-partial-sky.");
+    let allow_gaps = if args.allow_partial_sky {
+        Some("--allow-partial-sky")
     } else if args.no_concat {
-        eprintln!("Warning: {text}\nContinuing because of --no-concat.");
+        Some("--no-concat")
     } else {
-        anyhow::bail!(
-            "{text}\nAdd or remove files until they cover the sky once, then rerun. To build \
-             a catalog of part of the sky, pass --allow-partial-sky."
-        );
-    }
-    Ok(())
+        None
+    };
+    gaia_coverage::check(
+        &gaia_coverage::find_path_problems(files, GAIA_SOURCE_FILES),
+        &format!("The GaiaSource files in {:?}", args.path),
+        allow_gaps,
+        "Add or remove files until they cover the sky once, then rerun.",
+    )
 }
 
 // A failed_files.log left by an earlier run lists files that have since succeeded.
@@ -370,6 +366,41 @@ pub(crate) mod tests {
         let expected = "region 0013 overlaps region 0 in pixels 00448-00511";
         assert!(err.contains(expected), "{err}");
         assert!(!output.join("gaia_ingest.bin").exists());
+    }
+
+    // Two copies of one file would write one part file from two threads, and overlapping
+    // regions would put their stars in the catalog twice.
+    #[test]
+    fn test_repeated_or_overlapping_files_fail_even_for_a_partial_sky() {
+        let rows = [row(1, 10.0, 20.0, 12.0)];
+        let cases = [
+            (
+                "copy",
+                "0",
+                "region 0 sector 001 file 001 appears more than once",
+            ),
+            (
+                "",
+                "0013",
+                "region 0013 overlaps region 0 in pixels 00448-00511",
+            ),
+        ];
+        for (subdir, region, expected) in cases {
+            let dir = tempfile::tempdir().unwrap();
+            let (input, output) = (dir.path().join("in"), dir.path().join("out"));
+            write_source_file(&input, "0", 1, Source::Rows(&rows));
+            write_source_file(&input.join(subdir), region, 1, Source::Rows(&rows));
+            for no_concat in [false, true] {
+                let err = format!(
+                    "{:#}",
+                    ingest_with(&input, &output, no_concat, true).unwrap_err()
+                );
+                assert!(err.contains(expected), "{err}");
+                assert!(!err.contains("pass --allow-partial-sky"), "{err}");
+                let written: Vec<_> = fs::read_dir(&output).unwrap().collect();
+                assert!(written.is_empty(), "{written:?}");
+            }
+        }
     }
 
     #[test]

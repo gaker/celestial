@@ -29,7 +29,7 @@ pub(crate) struct Links {
     pub(crate) dr4_by_dr3: HashMap<i64, i64>,
     // Wanted DR3 sources with rows, none of them a probable match.
     pub(crate) no_probable_match: u64,
-    // Wanted DR3 sources with two or more probable matches. None is linked.
+    // Wanted DR3 sources whose probable matches are two or more DR4 sources. None is linked.
     pub(crate) several_probable_matches: u64,
     // Wanted DR3 sources with no row.
     pub(crate) no_row: u64,
@@ -73,19 +73,12 @@ pub(crate) fn find_links(
 }
 
 fn check_coverage(dir: &Path, files: &[PathBuf], allow_partial_sky: bool) -> anyhow::Result<()> {
-    let problems = gaia_coverage::find_path_problems(files, DR3_NEIGHBOURHOOD_FILES);
-    if problems.is_empty() {
-        return Ok(());
-    }
-    let text =
-        gaia_coverage::describe(&problems, &format!("The Dr3Neighbourhood files in {dir:?}"));
-    if allow_partial_sky {
-        eprintln!("Warning: {text}\nContinuing because of --allow-partial-sky.");
-        return Ok(());
-    }
-    anyhow::bail!(
-        "{text}\nDownload the missing files with forge download-gaia --table \
-         dr3-neighbourhood. To build a catalog of part of the sky, pass --allow-partial-sky."
+    gaia_coverage::check(
+        &gaia_coverage::find_path_problems(files, DR3_NEIGHBOURHOOD_FILES),
+        &format!("The Dr3Neighbourhood files in {dir:?}"),
+        allow_partial_sky.then_some("--allow-partial-sky"),
+        "Remove repeated or overlapping files, download missing ones with forge download-gaia \
+         --table dr3-neighbourhood, then rerun.",
     )
 }
 
@@ -117,18 +110,19 @@ fn read_rows(path: &Path, wanted: &HashSet<i64>) -> anyhow::Result<Vec<Row>> {
 }
 
 fn link(wanted: &HashSet<i64>, rows: impl Iterator<Item = Row>) -> Links {
-    let mut probable: HashMap<i64, Vec<i64>> = HashMap::new();
+    let mut probable: HashMap<i64, HashSet<i64>> = HashMap::new();
     let mut with_rows = HashSet::new();
     for row in rows {
         with_rows.insert(row.dr3);
         if row.probable {
-            probable.entry(row.dr3).or_default().push(row.dr4);
+            probable.entry(row.dr3).or_default().insert(row.dr4);
         }
     }
     let mut links = Links::default();
     for (dr3, dr4) in probable {
-        match dr4[..] {
-            [only] => {
+        let mut dr4 = dr4.into_iter();
+        match (dr4.next(), dr4.next()) {
+            (Some(only), None) => {
                 links.dr4_by_dr3.insert(dr3, only);
             }
             _ => links.several_probable_matches += 1,
@@ -193,6 +187,29 @@ pub(crate) mod tests {
             no_row: 1,
         };
         assert_eq!(links, expected);
+    }
+
+    #[test]
+    fn test_a_repeated_row_is_one_probable_match() {
+        let row = || Row {
+            dr3: 10,
+            dr4: 100,
+            probable: true,
+        };
+        let links = link(&HashSet::from([10]), [row(), row()].into_iter());
+        assert_eq!(links.dr4_by_dr3, HashMap::from([(10, 100)]));
+        assert_eq!(links.several_probable_matches, 0);
+    }
+
+    #[test]
+    fn test_a_repeated_file_is_an_error_even_for_a_partial_sky() {
+        let dir = tempfile::tempdir().unwrap();
+        write_neighbourhood(dir.path(), "0", &[(100, 10, true)]);
+        write_neighbourhood(&dir.path().join("copy"), "0", &[(100, 10, true)]);
+        let wanted = HashSet::from([10]);
+        let err = format!("{:#}", find_links(dir.path(), &wanted, true).unwrap_err());
+        let expected = "region 0 sector 001 file 001 appears more than once";
+        assert!(err.contains(expected), "{err}");
     }
 
     #[test]

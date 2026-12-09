@@ -219,7 +219,7 @@ forge ingest-gaia \
 flags: `--threads` (`-t`, default 0 for all cores) and `--no-concat`, which
 keeps the per-file `gaia_part_*.bin` files and skips writing
 `gaia_ingest.bin`. Ingest finds the files anywhere under `--path`, and reads
-only the eight columns it needs, so it goes through all 2.0 billion rows in
+only the nine columns it needs, so it goes through all 2.0 billion rows in
 about a minute on a 16-core Mac.
 
 Before it reads any file, ingest checks that the file names cover the sky
@@ -228,7 +228,8 @@ covers and stops, so a missing file can't leave a hole in the finished
 catalog. The join of the part files checks the part file names the same
 way. To build from part of the sky, such as a `--limit` download, pass
 `--allow-partial-sky`. With `--no-concat`, a gap is only a warning, and the
-run that joins the parts checks them.
+run that joins the parts checks them. Neither flag allows a file that appears
+twice or a region that overlaps another.
 
 Ingest skips any input file whose `gaia_part_*.bin` file already exists in
 `--output`, so an interrupted run picks up where it stopped. A finished run

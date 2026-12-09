@@ -113,14 +113,31 @@ pub(crate) const PART_FILES: Naming = Naming {
     suffix: ".bin",
 };
 
-// Returns one line per problem: a file whose name is not a region file, a file listed twice,
-// a gap in a region's file numbers, a region that overlaps an earlier one, or pixels that no
-// region covers. An empty list means the files cover the sky.
+// One line per problem with a set of files. An empty set means the files cover the sky once.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Problems {
+    // A file whose name is not a region file, a file listed twice, or a region that overlaps
+    // an earlier one. A partial sky can't have these either.
+    pub(crate) conflicts: Vec<String>,
+    // A gap in a region's file numbers, or pixels that no region covers.
+    pub(crate) gaps: Vec<String>,
+}
+
+impl Problems {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.conflicts.is_empty() && self.gaps.is_empty()
+    }
+
+    fn lines(&self) -> impl Iterator<Item = &String> {
+        self.conflicts.iter().chain(&self.gaps)
+    }
+}
+
 pub(crate) fn find_problems<'a>(
     names: impl IntoIterator<Item = &'a str>,
     naming: Naming,
-) -> Vec<String> {
-    let mut problems = Vec::new();
+) -> Problems {
+    let mut problems = Problems::default();
     let mut regions: BTreeMap<&str, Vec<(u32, u32)>> = BTreeMap::new();
     for name in names {
         match parse_name(name, naming) {
@@ -128,7 +145,7 @@ pub(crate) fn find_problems<'a>(
                 .entry(file.region)
                 .or_default()
                 .push((file.sector, file.number)),
-            None => problems.push(format!(
+            None => problems.conflicts.push(format!(
                 "{name} is not named {}<region>_<sector>_<n>{} with a region of order 6 or \
                  less",
                 naming.prefix, naming.suffix
@@ -137,33 +154,32 @@ pub(crate) fn find_problems<'a>(
     }
     let mut ranges = Vec::new();
     for (region, files) in &mut regions {
-        problems.extend(numbering_problems(region, files));
+        numbering_problems(region, files, &mut problems);
         if let Some(range) = region_range(region) {
             ranges.push((range, *region));
         }
     }
     ranges.sort();
-    problems.extend(range_problems(&ranges));
+    range_problems(&ranges, &mut problems);
     problems
 }
 
 // Each sector of a region numbers its files 001, 002, ... with no repeat and no gap.
-fn numbering_problems(region: &str, files: &mut [(u32, u32)]) -> Vec<String> {
+fn numbering_problems(region: &str, files: &mut [(u32, u32)], problems: &mut Problems) {
     files.sort_unstable();
-    let mut problems = Vec::new();
     let mut expected = (0, 1);
     for &(sector, number) in files.iter() {
         if sector != expected.0 {
             expected = (sector, 1);
         }
         if number < expected.1 {
-            problems.push(format!(
+            problems.conflicts.push(format!(
                 "region {region} sector {sector:03} file {number:03} appears more than once"
             ));
             continue;
         }
         if number > expected.1 {
-            problems.push(format!(
+            problems.gaps.push(format!(
                 "region {region} sector {sector:03} has no file {:03}-{:03}",
                 expected.1,
                 number - 1
@@ -171,21 +187,19 @@ fn numbering_problems(region: &str, files: &mut [(u32, u32)]) -> Vec<String> {
         }
         expected.1 = number + 1;
     }
-    problems
 }
 
 // `ranges` is sorted. `covered_to` is one past the last pixel covered so far, and `widest` is
 // the region that reaches furthest.
-fn range_problems(ranges: &[(PixelRange, &str)]) -> Vec<String> {
-    let mut problems = Vec::new();
+fn range_problems(ranges: &[(PixelRange, &str)], problems: &mut Problems) {
     let mut covered_to = 0u32;
     let mut widest = "";
     for &(range, region) in ranges {
         if range.first > covered_to {
-            problems.push(gap(covered_to, range.first - 1));
+            problems.gaps.push(gap(covered_to, range.first - 1));
         } else if range.first < covered_to {
             let end = range.last.min(covered_to - 1);
-            problems.push(format!(
+            problems.conflicts.push(format!(
                 "region {region} overlaps region {widest} in pixels {:05}-{end:05}",
                 range.first
             ));
@@ -195,9 +209,8 @@ fn range_problems(ranges: &[(PixelRange, &str)]) -> Vec<String> {
         }
     }
     if covered_to <= LAST_PIXEL {
-        problems.push(gap(covered_to, LAST_PIXEL));
+        problems.gaps.push(gap(covered_to, LAST_PIXEL));
     }
-    problems
 }
 
 fn gap(first: u32, last: u32) -> String {
@@ -229,7 +242,7 @@ pub(crate) fn find_files(dir: &Path, naming: Naming) -> anyhow::Result<Vec<PathB
 }
 
 // As find_problems, for the file names of `paths`.
-pub(crate) fn find_path_problems(paths: &[PathBuf], naming: Naming) -> Vec<String> {
+pub(crate) fn find_path_problems(paths: &[PathBuf], naming: Naming) -> Problems {
     let names: Vec<String> = paths
         .iter()
         .map(|p| {
@@ -243,19 +256,48 @@ pub(crate) fn find_path_problems(paths: &[PathBuf], naming: Naming) -> Vec<Strin
 }
 
 // Formats the problems for an error or warning about the files in `what`.
-pub(crate) fn describe(problems: &[String], what: &str) -> String {
+pub(crate) fn describe(problems: &Problems, what: &str) -> String {
     let mut text = format!(
         "{what} do not cover the sky once. Each file holds part of a HEALPix region, and the \
          1,788 Gaia DR4 regions cover the order-6 pixels 00000-{LAST_PIXEL} once each:"
     );
-    for problem in problems.iter().take(MAX_LISTED) {
+    for problem in problems.lines().take(MAX_LISTED) {
         text.push_str("\n  ");
         text.push_str(problem);
     }
-    if problems.len() > MAX_LISTED {
-        text.push_str(&format!("\n  and {} more", problems.len() - MAX_LISTED));
+    let count = problems.lines().count();
+    if count > MAX_LISTED {
+        text.push_str(&format!("\n  and {} more", count - MAX_LISTED));
     }
     text
+}
+
+// Fails when the files have a problem. When `allow_gaps` names the flag the run was given,
+// gaps print a warning instead, but conflicts still fail. `fix` says how to correct the files.
+pub(crate) fn check(
+    problems: &Problems,
+    what: &str,
+    allow_gaps: Option<&str>,
+    fix: &str,
+) -> anyhow::Result<()> {
+    if problems.is_empty() {
+        return Ok(());
+    }
+    let text = describe(problems, what);
+    let only_gaps = problems.conflicts.is_empty();
+    match allow_gaps {
+        Some(flag) if only_gaps => {
+            eprintln!("Warning: {text}\nContinuing because of {flag}.");
+            Ok(())
+        }
+        Some(flag) => anyhow::bail!(
+            "{text}\n{fix} {flag} allows missing files, not repeated or overlapping ones."
+        ),
+        None if only_gaps => anyhow::bail!(
+            "{text}\n{fix} To build a catalog of part of the sky, pass --allow-partial-sky."
+        ),
+        None => anyhow::bail!("{text}\n{fix}"),
+    }
 }
 
 #[cfg(test)]
@@ -271,7 +313,8 @@ mod tests {
     }
 
     fn problems(names: &[String]) -> Vec<String> {
-        find_problems(names.iter().map(String::as_str), GAIA_SOURCE_FILES)
+        let found = find_problems(names.iter().map(String::as_str), GAIA_SOURCE_FILES);
+        found.lines().cloned().collect()
     }
 
     // Region 0 at orders 1 to 6: the first pixel of each order's base pixel 0.
@@ -327,12 +370,15 @@ mod tests {
             names.push(format!("GaiaSource_5_001_{n}.parquet"));
         }
         names.push("GaiaSource_2_001_001.parquet".into());
-        let expected = [
-            "region 2 sector 001 file 001 appears more than once",
-            "region 5 sector 001 has no file 002-002",
-            "region 5 sector 001 has no file 005-006",
-        ];
-        assert_eq!(problems(&names), expected);
+        let expected = Problems {
+            conflicts: vec!["region 2 sector 001 file 001 appears more than once".into()],
+            gaps: vec![
+                "region 5 sector 001 has no file 002-002".into(),
+                "region 5 sector 001 has no file 005-006".into(),
+            ],
+        };
+        let found = find_problems(names.iter().map(String::as_str), GAIA_SOURCE_FILES);
+        assert_eq!(found, expected);
     }
 
     #[test]
@@ -346,12 +392,12 @@ mod tests {
             "GaiaSource_000000-003111.csv.gz",
         ];
         let found = find_problems(names, GAIA_SOURCE_FILES);
-        assert_eq!(found.len(), 7, "{found:?}");
+        assert_eq!(found.conflicts.len(), 6, "{found:?}");
         assert!(
-            found[5].starts_with("GaiaSource_000000-003111.csv.gz is not named"),
+            found.conflicts[5].starts_with("GaiaSource_000000-003111.csv.gz is not named"),
             "{found:?}"
         );
-        assert_eq!(found[6], "pixels 00000-49151 have no region");
+        assert_eq!(found.gaps, ["pixels 00000-49151 have no region"]);
     }
 
     #[test]
@@ -389,8 +435,8 @@ mod tests {
             .collect();
         let mut names = names;
         names.extend(base_regions().into_iter().skip(1));
-        let found = problems(&names);
-        assert_eq!(found.len(), 29);
+        let found = find_problems(names.iter().map(String::as_str), GAIA_SOURCE_FILES);
+        assert_eq!(found.gaps.len(), 29);
         let text = describe(&found, "The files");
         assert_eq!(text.lines().count(), 22);
         assert!(text.ends_with("and 9 more"), "{text}");
