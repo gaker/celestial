@@ -32,7 +32,8 @@ pub struct CatalogHeader {
     pub npix: u64,
     /// Total number of star records in the catalog.
     pub total_stars: u64,
-    /// Catalog epoch as a Julian year (e.g. 2016.0 for Gaia DR3).
+    /// Catalog epoch as a Julian year: 2017.5 for a catalog built from Gaia DR4, 2016.0 for
+    /// one built from Gaia DR3.
     pub epoch: f64,
     /// Faintest magnitude included in the catalog.
     pub mag_limit: f32,
@@ -95,7 +96,8 @@ impl fmt::Display for CatalogHeader {
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct StarRecord {
-    /// Gaia DR3 source ID. A Hipparcos record with a Gaia DR3 cross-match carries that
+    /// Gaia source ID, from the Gaia release the catalog was built from (see
+    /// [`CatalogHeader::epoch`]). A Hipparcos record with a Gaia cross-match carries that
     /// source ID; one without a cross-match carries its HIP number negated.
     pub source_id: i64,
     /// Right ascension at catalog epoch, in degrees.
@@ -153,18 +155,14 @@ pub const FLAG_HAS_PROPER_MOTION: u16 = 1 << 0;
 pub const FLAG_HAS_PARALLAX: u16 = 1 << 1;
 /// Gaia RUWE > 1.4: the astrometric solution may be unreliable.
 pub const FLAG_RUWE_SUSPECT: u16 = 1 << 2;
-/// No 5-parameter astrometric solution in Gaia.
-pub const FLAG_NO_5PARAM: u16 = 1 << 3;
-/// BP/RP flux excess factor is suspect (possible blend or extended source).
-pub const FLAG_BP_RP_EXCESS_SUSPECT: u16 = 1 << 4;
-/// Star originates from Hipparcos, not Gaia DR3.
+/// Star originates from Hipparcos, not Gaia.
 pub const FLAG_SOURCE_HIPPARCOS: u16 = 1 << 5;
-// Gaia DR3 astrometric_params_solved is 31 (5-parameter solution) or 95 (6-parameter
-// solution), so the record has a measured parallax and proper motion.
+// The Gaia record has a measured parallax and proper motion: a 5- or 6-parameter solution, or
+// a Gaia DR4 binary-star solution with more parameters.
 pub const FLAG_5_OR_6_PARAM: u16 = 1 << 6;
-// Gaia DR3 duplicated_source is true: the source was duplicated during processing and this
-// is the identifier that was kept.
-pub const FLAG_DUPLICATED_SOURCE: u16 = 1 << 7;
+// Catalogs built from Gaia DR3 (epoch 2016.0) also set bits 3, 4 and 7, for a solution other
+// than 5-parameter, a high BP/RP flux excess and a duplicated source. Gaia DR4 has no
+// equivalent of them, so they are not defined here.
 
 // Writes one pixel table entry. The reserved bytes 12 to 15 are zero.
 pub fn pixel_entry_bytes(offset: u64, count: u32) -> [u8; PIXEL_ENTRY_SIZE] {

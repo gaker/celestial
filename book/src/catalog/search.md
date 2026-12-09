@@ -160,11 +160,8 @@ These are all the flags, as constants in `query::catalog`:
 | `FLAG_HAS_PROPER_MOTION` | `pmra` and `pmdec` are measured |
 | `FLAG_HAS_PARALLAX` | `parallax` is measured |
 | `FLAG_RUWE_SUSPECT` | Gaia RUWE is above 1.4, so the astrometric solution may be poor |
-| `FLAG_NO_5PARAM` | Gaia has no 5-parameter solution: a 6-parameter one, or position only |
-| `FLAG_BP_RP_EXCESS_SUSPECT` | Gaia's BP/RP flux excess is high, a sign of a blend or an extended source |
 | `FLAG_SOURCE_HIPPARCOS` | the record came from Hipparcos, and `mag` is Hp |
-| `FLAG_5_OR_6_PARAM` | Gaia has a 5- or 6-parameter solution |
-| `FLAG_DUPLICATED_SOURCE` | Gaia flagged the source as duplicated during its processing |
+| `FLAG_5_OR_6_PARAM` | the Gaia record has a measured parallax and proper motion |
 
 ## Move stars to your date
 

@@ -1,8 +1,8 @@
 //! Catalog merging: Hipparcos + Gaia deduplication
 //!
-//! A star in both catalogs keeps its Gaia DR3 record when that record has a 5- or 6-parameter
-//! astrometric solution, and its Hipparcos record otherwise. Gaia DR3 measures the place at
-//! J2016.0; the Hipparcos place is a 24.75-year extrapolation from J1991.25.
+//! A star in both catalogs keeps its Gaia DR4 record when that record has a measured parallax
+//! and proper motion, and its Hipparcos record otherwise. Gaia DR4 measures the place at
+//! J2017.5; the Hipparcos place is a 26.25-year extrapolation from J1991.25.
 //!
 //! A Gaia source that more than one Hipparcos star cross-matches loses its Gaia record, and
 //! every one of those Hipparcos stars stays, under its negated HIP number.
@@ -262,7 +262,9 @@ pub(crate) mod tests {
     use super::*;
     use crate::cli::Commands;
     use crate::intermediate::tests::{header, star, write_file, write_hipparcos};
-    use celestial_catalog::query::catalog::{FLAG_NO_5PARAM, FLAG_SOURCE_HIPPARCOS};
+    use celestial_catalog::query::catalog::{
+        FLAG_HAS_PARALLAX, FLAG_RUWE_SUSPECT, FLAG_SOURCE_HIPPARCOS,
+    };
 
     fn cli() -> Cli {
         Cli {
@@ -436,8 +438,8 @@ pub(crate) mod tests {
     const ARCSEC: f64 = 1.0 / 3600.0;
 
     // Merope (HIP 17608) and Taygeta (HIP 17531) have no entry in the cross-match table. Each
-    // has a Gaia DR3 record within 0.2" and 0.05 mag of its Hipparcos place: Merope's with a
-    // 5-parameter solution and, here, Taygeta's with a 2-parameter one.
+    // has a Gaia record within 0.2" and 0.05 mag of its Hipparcos place: Merope's with full
+    // astrometry and, here, Taygeta's with position only.
     #[test]
     fn test_unlinked_hipparcos_star_pairs_with_the_gaia_record_at_its_place() {
         let dir = tempfile::tempdir().unwrap();
@@ -454,13 +456,7 @@ pub(crate) mod tests {
                 4.17,
                 FLAG_5_OR_6_PARAM,
             ),
-            star(
-                65296907494549120,
-                56.30,
-                24.47 - 0.13 * ARCSEC,
-                4.26,
-                FLAG_NO_5PARAM,
-            ),
+            star(65296907494549120, 56.30, 24.47 - 0.13 * ARCSEC, 4.26, 0),
             star(300, 56.30, 24.47 + 60.0 * ARCSEC, 4.3, FLAG_5_OR_6_PARAM),
         ];
         write_inputs(dir.path(), &hip, &gaia);
@@ -560,8 +556,8 @@ pub(crate) mod tests {
         ];
         let gaia = [
             star(100, 10.1, 20.1, 3.1, FLAG_5_OR_6_PARAM),
-            star(101, 11.1, 21.1, 4.1, FLAG_5_OR_6_PARAM | FLAG_NO_5PARAM),
-            star(102, 12.1, 22.1, 5.1, FLAG_NO_5PARAM),
+            star(101, 11.1, 21.1, 4.1, FLAG_5_OR_6_PARAM | FLAG_RUWE_SUSPECT),
+            star(102, 12.1, 22.1, 5.1, FLAG_HAS_PARALLAX),
             star(300, 14.1, 24.1, 15.0, FLAG_5_OR_6_PARAM),
         ];
         write_inputs(dir.path(), &hip, &gaia);
@@ -575,7 +571,7 @@ pub(crate) mod tests {
             (102, 5.0, hip_flag),
             (-5, 6.0, hip_flag),
             (100, 3.1, FLAG_5_OR_6_PARAM),
-            (101, 4.1, FLAG_5_OR_6_PARAM | FLAG_NO_5PARAM),
+            (101, 4.1, FLAG_5_OR_6_PARAM | FLAG_RUWE_SUSPECT),
             (300, 15.0, FLAG_5_OR_6_PARAM),
         ];
         assert_eq!(merged, expected);

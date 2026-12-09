@@ -1,7 +1,7 @@
 // Intermediate files passed between forge stages: hipparcos_ingest.bin, gaia_ingest.bin,
 // merged.bin and hipparcos_shared_matches.bin. Each is a 32-byte header followed by `records`
 // little-endian star records. In hipparcos_shared_matches.bin only each record's source_id is
-// set: a Gaia DR3 source that more than one ingested Hipparcos star cross-matches.
+// set: a Gaia DR4 source that more than one ingested Hipparcos star cross-matches.
 //
 // | Bytes  | Field     | Type            |
 // |--------|-----------|-----------------|
