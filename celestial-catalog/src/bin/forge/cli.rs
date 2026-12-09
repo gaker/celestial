@@ -18,13 +18,13 @@ pub(crate) struct Cli {
 
 #[derive(Subcommand)]
 pub(crate) enum Commands {
-    /// Download Gaia DR3 source files from ESA CDN
+    /// Download Gaia DR4 GaiaSource files from the ESA CDN
     DownloadGaia(DownloadGaiaArgs),
 
-    /// Ingest Gaia DR3 catalog from gzipped CSV files
+    /// Ingest Gaia DR4 GaiaSource parquet files
     IngestGaia(IngestGaiaArgs),
 
-    /// Ingest Hipparcos catalog with epoch propagation to J2016.0
+    /// Ingest Hipparcos catalog with epoch propagation to J2017.5
     IngestHipparcos(IngestHipparcosArgs),
 
     /// Merge ingested catalogs with cross-match deduplication
@@ -36,7 +36,7 @@ pub(crate) enum Commands {
 
 #[derive(Parser)]
 pub(crate) struct DownloadGaiaArgs {
-    /// Output directory for downloaded .csv.gz files
+    /// Output directory. Files are saved in ESA's layout, data/region=<region>/sector_<sector>/
     #[arg(long)]
     pub(crate) output: PathBuf,
 
@@ -59,7 +59,7 @@ pub(crate) struct DownloadGaiaArgs {
 
 #[derive(Parser)]
 pub(crate) struct IngestGaiaArgs {
-    /// Directory containing gzipped Gaia CSV files
+    /// Directory searched, with its subdirectories, for GaiaSource_*.parquet files
     #[arg(long)]
     pub(crate) path: PathBuf,
 

@@ -5,7 +5,7 @@
 //! Epoch-propagates positions from J1991.25 to J2016.0.
 
 use crate::cli::{Cli, IngestHipparcosArgs};
-use crate::gaia::GAIA_DR3_EPOCH;
+use crate::gaia::GAIA_DR4_EPOCH;
 use crate::hip2::Hip2Star;
 use crate::http::Downloader;
 use crate::intermediate::{self, Header, Kind};
@@ -198,7 +198,7 @@ fn write_shared_matches(
     let header = Header {
         kind: Kind::SharedMatches,
         records: shared.len() as u64,
-        epoch: GAIA_DR3_EPOCH,
+        epoch: GAIA_DR4_EPOCH,
         mag_limit,
     };
     let path = output_dir.join(Kind::SharedMatches.file_name());
@@ -223,7 +223,7 @@ fn write_output(
     let header = Header {
         kind: Kind::Hipparcos,
         records: stars.len() as u64,
-        epoch: GAIA_DR3_EPOCH,
+        epoch: GAIA_DR4_EPOCH,
         mag_limit,
     };
     let stats = intermediate::write_via_temp(&output_path, |writer| {
@@ -356,7 +356,7 @@ mod tests {
         let expected = Header {
             kind: Kind::Hipparcos,
             records: 1,
-            epoch: 2016.0,
+            epoch: 2017.5,
             mag_limit: 7.0,
         };
         assert_eq!(header, expected);

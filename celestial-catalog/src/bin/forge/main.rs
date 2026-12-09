@@ -1,9 +1,8 @@
 //! Forge: astronomical catalog data pipeline CLI
 //!
-//! Ingests raw catalog data (Gaia DR3, Hipparcos) and produces
+//! Ingests raw catalog data (Gaia DR4, Hipparcos) and produces
 //! a unified HEALPix-indexed binary catalog.
 
-mod bp_rp_excess;
 mod build_index;
 mod cli;
 mod download_gaia;

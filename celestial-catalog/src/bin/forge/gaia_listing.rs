@@ -1,20 +1,25 @@
-//! Lists the Gaia DR3 source files in the S3-compatible bucket that mirrors the ESA CDN.
+//! Lists the Gaia DR4 GaiaSource files in the S3-compatible bucket that mirrors the ESA CDN.
 //!
 //! The bucket answers with S3 ListObjects (version 1) pages. A page with
 //! `<IsTruncated>true</IsTruncated>` continues at its `NextMarker`, or at its last key when it
 //! has no `NextMarker`.
 
+use crate::gaia_coverage::is_layout_path;
 use crate::http::Downloader;
 use anyhow::Context;
 use quick_xml::events::{BytesRef, Event};
 use quick_xml::Reader;
 
+// Every GaiaSource key starts with this. The rest of the key is the file's path in ESA's
+// layout, which download-gaia keeps under its output directory.
+pub(crate) const TABLE_PREFIX: &str = "Gaia/gdr4/GaiaSource/";
 const LISTING_URL: &str =
-    "https://gaia.eu-1.cdn77-storage.com/?prefix=Gaia/gdr3/gaia_source/&delimiter=/";
+    "https://gaia-dr4.eu-1.cdn77-storage.com/?prefix=Gaia/gdr4/GaiaSource/data/";
 
 pub(crate) struct RemoteFile {
     pub(crate) key: String,
-    pub(crate) filename: String,
+    // The key without TABLE_PREFIX: data/region=<region>/sector_<sector>/<file name>.
+    pub(crate) path: String,
     pub(crate) size: u64,
     pub(crate) etag: String,
 }
@@ -146,11 +151,22 @@ impl ListingParser {
             .take()
             .with_context(|| format!("{} has no Size", key))?;
         let etag = std::mem::take(&mut self.etag);
-        if key.ends_with(".csv.gz") {
-            let filename = key.rsplit('/').next().unwrap_or(&key).to_string();
+        if key.ends_with(".parquet") {
+            // The path is joined to the output directory, so a key outside the layout, such
+            // as one with `..`, is refused.
+            let path = key
+                .strip_prefix(TABLE_PREFIX)
+                .filter(|path| is_layout_path(path))
+                .with_context(|| {
+                    format!(
+                        "{key} is not {TABLE_PREFIX}data/region=<region>/sector_<sector>/\
+                         GaiaSource_<region>_<sector>_<n>.parquet"
+                    )
+                })?
+                .to_string();
             let file = RemoteFile {
                 key: key.clone(),
-                filename,
+                path,
                 size,
                 etag,
             };
@@ -197,7 +213,8 @@ fn parse_bool(text: &str) -> anyhow::Result<bool> {
 mod tests {
     use super::*;
 
-    const PREFIX: &str = "Gaia/gdr3/gaia_source/";
+    const PREFIX: &str = TABLE_PREFIX;
+    const FILE: &str = "data/region=0013/sector_001/GaiaSource_0013_001_002.parquet";
 
     fn contents(name: &str, size: &str) -> String {
         format!(
@@ -223,16 +240,29 @@ mod tests {
 
     #[test]
     fn test_listing_page_is_parsed() {
-        let body = contents("a.csv.gz", "12") + &contents("_MD5SUM.txt", "5");
+        let body = contents(FILE, "12") + &contents("_MD5SUM.txt", "5");
         let xml = listing(&(body + "<IsTruncated>false</IsTruncated>\n"));
         let page = parse_listing(&xml).unwrap();
         assert_eq!(page.files.len(), 1);
         let file = &page.files[0];
-        assert_eq!(file.key, format!("{PREFIX}a.csv.gz"));
-        assert_eq!(file.filename, "a.csv.gz");
+        assert_eq!(file.key, format!("{PREFIX}{FILE}"));
+        assert_eq!(file.path, FILE);
         assert_eq!(file.size, 12);
-        assert_eq!(file.etag, "abca.csv.gz");
+        assert_eq!(file.etag, format!("abc{FILE}"));
         assert_eq!(page.next_marker, None);
+    }
+
+    #[test]
+    fn test_parquet_key_outside_the_layout_is_an_error() {
+        for path in [
+            "data/region=0013/sector_001/../../../GaiaSource_0013_001_002.parquet",
+            "data/region=0012/sector_001/GaiaSource_0013_001_002.parquet",
+            "data/x.parquet",
+        ] {
+            let xml = listing(&(contents(path, "1") + "<IsTruncated>false</IsTruncated>"));
+            let err = parse_err(&xml);
+            assert!(err.contains(&format!("{PREFIX}{path} is not")), "{err}");
+        }
     }
 
     #[test]
@@ -282,10 +312,10 @@ mod tests {
 
     #[test]
     fn test_marker_is_url_encoded() {
-        let url = listing_url(Some("Gaia/gdr3/a b&c=d.csv.gz")).unwrap();
+        let url = listing_url(Some("Gaia/gdr4/a b&c=d.parquet")).unwrap();
         assert_eq!(
             url,
-            format!("{LISTING_URL}&marker=Gaia%2Fgdr3%2Fa+b%26c%3Dd.csv.gz")
+            format!("{LISTING_URL}&marker=Gaia%2Fgdr4%2Fa+b%26c%3Dd.parquet")
         );
         assert_eq!(listing_url(None).unwrap(), LISTING_URL);
     }

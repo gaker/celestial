@@ -12,9 +12,10 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::path::Path;
 
-pub(crate) const MD5_LIST_KEY: &str = "Gaia/gdr3/gaia_source/_MD5SUM.txt";
+pub(crate) const MD5_LIST_KEY: &str = "Gaia/gdr4/GaiaSource/_MD5SUM.txt";
 
-// The MD5 of each file, as 32 lowercase hex digits, by file name.
+// The MD5 of each file, as 32 lowercase hex digits, by its path in ESA's layout. The list
+// writes each path with a leading `./`, which is dropped here.
 pub(crate) struct Md5List {
     sums: HashMap<String, String>,
 }
@@ -34,6 +35,7 @@ fn parse(text: &str) -> anyhow::Result<Md5List> {
         }
         let (digest, name) = parse_line(line)
             .with_context(|| format!("Line {} is not `<md5>  <file name>`: {line:?}", index + 1))?;
+        let name = name.strip_prefix("./").unwrap_or(name);
         if sums.insert(name.to_string(), digest).is_some() {
             anyhow::bail!("{name} is listed twice");
         }
@@ -59,7 +61,7 @@ pub(crate) enum Check {
 
 impl Md5List {
     pub(crate) fn check(&self, file: &RemoteFile, path: &Path) -> io::Result<Check> {
-        let Some(expected) = self.sums.get(&file.filename) else {
+        let Some(expected) = self.sums.get(&file.path) else {
             return Ok(Check::NotListed);
         };
         if file_md5(path)? == *expected {
@@ -100,7 +102,7 @@ pub(crate) mod tests {
     fn remote(name: &str) -> RemoteFile {
         RemoteFile {
             key: format!("Gaia/{name}"),
-            filename: name.to_string(),
+            path: name.to_string(),
             size: 3,
             etag: "e".to_string(),
         }
@@ -118,19 +120,22 @@ pub(crate) mod tests {
 
     #[test]
     fn test_parse_reads_text_and_binary_mode_lines() {
-        let text = "900150983CD24FB0D6963F7D28E17F72  a.csv.gz\n\
-                    d41d8cd98f00b204e9800998ecf8427e *b.csv.gz\n\n";
+        let text = "900150983CD24FB0D6963F7D28E17F72  ./data/a.parquet\n\
+                    d41d8cd98f00b204e9800998ecf8427e *b.parquet\n\n";
         let list = parse(text).unwrap();
-        assert_eq!(list.sums["a.csv.gz"], "900150983cd24fb0d6963f7d28e17f72");
-        assert_eq!(list.sums["b.csv.gz"], "d41d8cd98f00b204e9800998ecf8427e");
+        assert_eq!(
+            list.sums["data/a.parquet"],
+            "900150983cd24fb0d6963f7d28e17f72"
+        );
+        assert_eq!(list.sums["b.parquet"], "d41d8cd98f00b204e9800998ecf8427e");
     }
 
     #[test]
     fn test_parse_rejects_malformed_lines() {
         for text in [
-            "900150983cd24fb0d6963f7d28e17f72 a.csv.gz",
-            "900150983cd24fb0d6963f7d28e17f7  a.csv.gz",
-            "900150983cd24fb0d6963f7d28e17f7z  a.csv.gz",
+            "900150983cd24fb0d6963f7d28e17f72 a.parquet",
+            "900150983cd24fb0d6963f7d28e17f7  a.parquet",
+            "900150983cd24fb0d6963f7d28e17f7z  a.parquet",
             "900150983cd24fb0d6963f7d28e17f72  ",
         ] {
             let err = format!("{:#}", parse(text).err().unwrap());
@@ -140,28 +145,28 @@ pub(crate) mod tests {
 
     #[test]
     fn test_parse_rejects_a_name_listed_twice() {
-        let text = md5_line("a.csv.gz", b"abc") + &md5_line("a.csv.gz", b"abd");
+        let text = md5_line("./a.parquet", b"abc") + &md5_line("a.parquet", b"abd");
         let err = format!("{:#}", parse(&text).err().unwrap());
-        assert!(err.contains("a.csv.gz is listed twice"), "{err}");
+        assert!(err.contains("a.parquet is listed twice"), "{err}");
     }
 
     #[test]
     fn test_check_compares_the_local_file() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.csv.gz");
+        let path = dir.path().join("a.parquet");
         std::fs::write(&path, b"abc").unwrap();
-        let list = parse(&md5_line("a.csv.gz", b"abc")).unwrap();
+        let list = parse(&md5_line("a.parquet", b"abc")).unwrap();
         assert!(matches!(
-            list.check(&remote("a.csv.gz"), &path),
+            list.check(&remote("a.parquet"), &path),
             Ok(Check::Matches)
         ));
         std::fs::write(&path, b"abd").unwrap();
         assert!(matches!(
-            list.check(&remote("a.csv.gz"), &path),
+            list.check(&remote("a.parquet"), &path),
             Ok(Check::Differs)
         ));
         assert!(matches!(
-            list.check(&remote("b.csv.gz"), &path),
+            list.check(&remote("b.parquet"), &path),
             Ok(Check::NotListed)
         ));
     }

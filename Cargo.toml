@@ -45,6 +45,7 @@ lz4_flex = "0.14"
 md-5 = "0.11"
 memmap2 = "0.9"
 once_cell = "1.21"
+parquet = { version = "60.2", default-features = false }
 png = "0.18"
 quick-xml = "0.42"
 ratatui = { version = "0.30", default-features = false, features = ["crossterm_0_29"] }

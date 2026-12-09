@@ -1,24 +1,26 @@
-//! Gaia DR3 catalog ingestion
+//! Gaia DR4 catalog ingestion
 
 use crate::cli::{Cli, IngestGaiaArgs};
-use crate::gaia::{GaiaParser, RowCounts};
+use crate::gaia::{GaiaReader, RowCounts};
 use crate::gaia_coverage::{self, SOURCE_FILES};
 use crate::gaia_parts::{concatenate, part_exists, part_path, write_part};
 use anyhow::Context;
-use flate2::read::GzDecoder;
 use indicatif::{ProgressBar, ProgressStyle};
 use rayon::prelude::*;
 use std::fs::{self, File};
-use std::io::{BufReader, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 const FAILED_LOG: &str = "failed_files.log";
 
 pub(crate) fn run(args: &IngestGaiaArgs, cli: &Cli) -> anyhow::Result<()> {
     validate_args(args)?;
-    let files = find_gzipped_csvs(&args.path)?;
+    let files = find_source_files(&args.path)?;
     if files.is_empty() {
-        anyhow::bail!("No .csv.gz files found in {:?}", args.path);
+        anyhow::bail!(
+            "No GaiaSource_*.parquet files found in {:?} or its subdirectories",
+            args.path
+        );
     }
     check_sky_coverage(&files, args)?;
     print_plan(args, files.len());
@@ -64,7 +66,7 @@ fn check_sky_coverage(files: &[PathBuf], args: &IngestGaiaArgs) -> anyhow::Resul
     if problems.is_empty() {
         return Ok(());
     }
-    let what = format!("The .csv.gz files in {:?}", args.path);
+    let what = format!("The GaiaSource files in {:?}", args.path);
     let text = gaia_coverage::describe(&problems, &what);
     if args.allow_partial_sky {
         eprintln!("Warning: {text}\nContinuing because of --allow-partial-sky.");
@@ -100,28 +102,35 @@ fn validate_args(args: &IngestGaiaArgs) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn find_gzipped_csvs(dir: &Path) -> anyhow::Result<Vec<PathBuf>> {
+// ESA's layout puts each file in data/region=<region>/sector_<sector>/, so the search
+// descends into subdirectories.
+fn find_source_files(dir: &Path) -> anyhow::Result<Vec<PathBuf>> {
     let mut files = Vec::new();
-    for entry in fs::read_dir(dir)? {
-        let path = entry?.path();
-        if is_gzipped_csv(&path) {
-            files.push(path);
+    let mut dirs = vec![dir.to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        let entries = fs::read_dir(&dir).with_context(|| format!("Failed to list {dir:?}"))?;
+        for entry in entries {
+            let entry = entry?;
+            let path = entry.path();
+            if entry.file_type()?.is_dir() {
+                dirs.push(path);
+            } else if is_source_file(&path) {
+                files.push(path);
+            }
         }
     }
-    files.sort();
+    files.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
     Ok(files)
 }
 
-fn is_gzipped_csv(path: &Path) -> bool {
-    path.extension().is_some_and(|e| e == "gz")
-        && path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .is_some_and(|s| s.ends_with(".csv"))
+fn is_source_file(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.starts_with(SOURCE_FILES.prefix) && n.ends_with(SOURCE_FILES.suffix))
 }
 
 fn print_plan(args: &IngestGaiaArgs, file_count: usize) {
-    println!("=== Gaia DR3 Ingestion ===");
+    println!("=== Gaia DR4 Ingestion ===");
     println!("Input directory: {:?}", args.path);
     println!("Files found: {}", file_count);
     println!("Magnitude limit: {:.1}", args.mag_limit);
@@ -214,14 +223,12 @@ fn process_single_file(path: &Path, args: &IngestGaiaArgs, cli: &Cli) -> FileRes
 
 fn ingest_file(input: &Path, output_dir: &Path, mag_limit: f32) -> FileResult {
     let output = part_path(input, output_dir).with_context(|| {
-        format!("{input:?} is not named GaiaSource_<range>.csv.gz, so it has no part file name")
+        format!(
+            "{input:?} is not named GaiaSource_<region>_<sector>_<n>.parquet, so it has no \
+             part file name"
+        )
     })?;
-    let decoder = GzDecoder::new(BufReader::new(File::open(input)?));
-    if decoder.header().is_none() {
-        anyhow::bail!("Invalid or corrupt gzip file: {:?}", input);
-    }
-    let parser = GaiaParser::new(BufReader::new(decoder), mag_limit)?;
-    write_part(parser, &output, mag_limit)
+    write_part(GaiaReader::open(input, mag_limit)?, &output, mag_limit)
 }
 
 fn print_summary(file_count: usize, counts: &RowCounts, failed: usize) {
@@ -249,14 +256,23 @@ fn print_summary(file_count: usize, counts: &RowCounts, failed: usize) {
 pub(crate) mod tests {
     use super::*;
     use crate::cli::Commands;
-    use crate::gaia::tests::{csv, row};
+    use crate::gaia::tests::{row, write_parquet};
     use crate::intermediate::{self, Kind};
-    use flate2::write::GzEncoder;
 
-    pub(crate) fn write_gz(path: &Path, text: &str) {
-        let mut encoder = GzEncoder::new(File::create(path).unwrap(), Default::default());
-        encoder.write_all(text.as_bytes()).unwrap();
-        encoder.finish().unwrap();
+    // Writes file `n` of `region` where ESA's layout puts it: data/region=<region>/sector_001/.
+    pub(crate) fn write_source_file(input: &Path, region: &str, n: u32, source: Source) {
+        let dir = input.join(format!("data/region={region}/sector_001"));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(format!("GaiaSource_{region}_001_{n:03}.parquet"));
+        match source {
+            Source::Rows(rows) => write_parquet(&path, rows),
+            Source::Bytes(bytes) => fs::write(&path, bytes).unwrap(),
+        }
+    }
+
+    pub(crate) enum Source<'a> {
+        Rows(&'a [crate::gaia::tests::TestRow]),
+        Bytes(&'a [u8]),
     }
 
     // The inputs of most tests cover a patch of the sky, so this passes --allow-partial-sky.
@@ -288,10 +304,8 @@ pub(crate) mod tests {
     fn setup() -> (tempfile::TempDir, PathBuf, PathBuf) {
         let dir = tempfile::tempdir().unwrap();
         let (input, output) = (dir.path().join("in"), dir.path().join("out"));
-        fs::create_dir(&input).unwrap();
-        let good = csv(&[row("1", "10.0", "20.0", "12.0", 31)]);
-        write_gz(&input.join("GaiaSource_000000-000001.csv.gz"), &good);
-        fs::write(input.join("GaiaSource_000002-000003.csv.gz"), b"not gzip").unwrap();
+        write_source_file(&input, "0", 1, Source::Rows(&[row(1, 10.0, 20.0, 12.0)]));
+        write_source_file(&input, "1", 1, Source::Bytes(b"not parquet"));
         (dir, input, output)
     }
 
@@ -307,7 +321,7 @@ pub(crate) mod tests {
     fn test_successful_run_deletes_a_stale_failed_files_log() {
         let (_dir, input, output) = setup();
         assert!(ingest(&input, &output, false).is_err());
-        fs::remove_file(input.join("GaiaSource_000002-000003.csv.gz")).unwrap();
+        fs::remove_dir_all(input.join("data/region=1")).unwrap();
         ingest(&input, &output, false).unwrap();
         assert!(!output.join("failed_files.log").exists());
     }
@@ -318,7 +332,7 @@ pub(crate) mod tests {
         let err = format!("{:#}", ingest(&input, &output, false).unwrap_err());
         assert!(err.contains("1 input files failed"), "{err}");
         assert!(!output.join("gaia_ingest.bin").exists());
-        assert!(output.join("gaia_part_000000-000001.bin").exists());
+        assert!(output.join("gaia_part_0_001_001.bin").exists());
         assert!(output.join("failed_files.log").exists());
     }
 
@@ -327,50 +341,60 @@ pub(crate) mod tests {
         let (_dir, input, output) = setup();
         ingest(&input, &output, true).unwrap();
         assert!(!output.join("gaia_ingest.bin").exists());
-        assert!(output.join("gaia_part_000000-000001.bin").exists());
+        assert!(output.join("gaia_part_0_001_001.bin").exists());
     }
 
-    // The four DR3 files that were missing from a real download: 467168-467184,
-    // 467185-467207, 467355-467377 and 467378-467400. The rest of the sky is in three files.
-    fn write_sky_without_the_four_files(input: &Path) {
-        fs::create_dir(input).unwrap();
-        let rows = csv(&[row("1", "10.0", "20.0", "12.0", 31)]);
-        for range in ["000000-467167", "467208-467354", "467401-786431"] {
-            write_gz(&input.join(format!("GaiaSource_{range}.csv.gz")), &rows);
+    #[test]
+    fn test_no_source_files_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("in");
+        fs::create_dir_all(input.join("data")).unwrap();
+        fs::write(input.join("data/GaiaSource_0_001_001.parquet.part"), b"").unwrap();
+        let err = format!(
+            "{:#}",
+            ingest(&input, &dir.path().join("out"), false).unwrap_err()
+        );
+        assert!(err.contains("No GaiaSource_*.parquet files found"), "{err}");
+    }
+
+    // The sky as the 12 base regions, without regions 3 and 7, one file each.
+    fn write_sky_without_two_regions(input: &Path) {
+        let rows = [row(1, 10.0, 20.0, 12.0)];
+        for region in ["0", "1", "2", "4", "5", "6", "8", "9", "A", "B"] {
+            write_source_file(input, region, 1, Source::Rows(&rows));
         }
     }
 
     #[test]
-    fn test_missing_files_fail_the_run_before_any_file_is_read() {
+    fn test_missing_regions_fail_the_run_before_any_file_is_read() {
         let dir = tempfile::tempdir().unwrap();
         let (input, output) = (dir.path().join("in"), dir.path().join("out"));
-        write_sky_without_the_four_files(&input);
+        write_sky_without_two_regions(&input);
         let err = format!(
             "{:#}",
             ingest_with(&input, &output, false, false).unwrap_err()
         );
-        assert!(err.contains("pixels 467168-467207 have no file"), "{err}");
-        assert!(err.contains("pixels 467355-467400 have no file"), "{err}");
+        assert!(err.contains("pixels 12288-16383 have no region"), "{err}");
+        assert!(err.contains("pixels 28672-32767 have no region"), "{err}");
         assert!(err.contains("--allow-partial-sky"), "{err}");
         let written: Vec<_> = fs::read_dir(&output).unwrap().collect();
         assert!(written.is_empty(), "{written:?}");
     }
 
     #[test]
-    fn test_overlapping_files_fail_the_run() {
+    fn test_overlapping_regions_fail_the_run() {
         let dir = tempfile::tempdir().unwrap();
         let (input, output) = (dir.path().join("in"), dir.path().join("out"));
-        fs::create_dir(&input).unwrap();
-        let rows = csv(&[row("1", "10.0", "20.0", "12.0", 31)]);
-        for range in ["000000-500000", "400000-786431"] {
-            write_gz(&input.join(format!("GaiaSource_{range}.csv.gz")), &rows);
+        let rows = [row(1, 10.0, 20.0, 12.0)];
+        for region in "0123456789AB".chars() {
+            write_source_file(&input, &region.to_string(), 1, Source::Rows(&rows));
         }
+        write_source_file(&input, "0013", 1, Source::Rows(&rows));
         let err = format!(
             "{:#}",
             ingest_with(&input, &output, false, false).unwrap_err()
         );
-        let expected = "GaiaSource_400000-786431.csv.gz overlaps \
-                        GaiaSource_000000-500000.csv.gz in pixels 400000-500000";
+        let expected = "region 0013 overlaps region 0 in pixels 00448-00511";
         assert!(err.contains(expected), "{err}");
         assert!(!output.join("gaia_ingest.bin").exists());
     }
@@ -379,39 +403,39 @@ pub(crate) mod tests {
     fn test_files_that_tile_the_sky_are_ingested() {
         let dir = tempfile::tempdir().unwrap();
         let (input, output) = (dir.path().join("in"), dir.path().join("out"));
-        fs::create_dir(&input).unwrap();
-        let rows = csv(&[row("1", "10.0", "20.0", "12.0", 31)]);
-        for range in ["000000-467167", "467168-786431"] {
-            write_gz(&input.join(format!("GaiaSource_{range}.csv.gz")), &rows);
+        let rows = [row(1, 10.0, 20.0, 12.0)];
+        write_source_file(&input, "0", 2, Source::Rows(&rows));
+        for region in "0123456789AB".chars() {
+            write_source_file(&input, &region.to_string(), 1, Source::Rows(&rows));
         }
         ingest_with(&input, &output, false, false).unwrap();
         let (header, _) = intermediate::open(&output, Kind::Gaia).unwrap();
-        assert_eq!(header.records, 2);
+        assert_eq!(header.records, 13);
     }
 
     #[test]
     fn test_allow_partial_sky_builds_from_files_with_gaps() {
         let dir = tempfile::tempdir().unwrap();
         let (input, output) = (dir.path().join("in"), dir.path().join("out"));
-        write_sky_without_the_four_files(&input);
+        write_sky_without_two_regions(&input);
         ingest_with(&input, &output, false, true).unwrap();
         let (header, _) = intermediate::open(&output, Kind::Gaia).unwrap();
-        assert_eq!(header.records, 3);
+        assert_eq!(header.records, 10);
     }
 
     // With --no-concat the run writes part files only. The run that joins them checks the
-    // part files, and with the four files still missing it fails.
+    // part files, and with the two regions still missing it fails.
     #[test]
     fn test_no_concat_writes_parts_and_the_joining_run_checks_them() {
         let dir = tempfile::tempdir().unwrap();
         let (input, output) = (dir.path().join("in"), dir.path().join("out"));
-        write_sky_without_the_four_files(&input);
+        write_sky_without_two_regions(&input);
         ingest_with(&input, &output, true, false).unwrap();
-        assert!(output.join("gaia_part_467401-786431.bin").exists());
+        assert!(output.join("gaia_part_B_001_001.bin").exists());
         let err = concatenate(&output, 18.5, false).unwrap_err();
         let err = format!("{err:#}");
         assert!(err.contains("The part files in"), "{err}");
-        assert!(err.contains("pixels 467168-467207 have no file"), "{err}");
+        assert!(err.contains("pixels 12288-16383 have no region"), "{err}");
         assert!(!output.join("gaia_ingest.bin").exists());
     }
 
@@ -419,13 +443,12 @@ pub(crate) mod tests {
     fn test_rerun_after_fixing_the_file_concatenates_every_part() {
         let (_dir, input, output) = setup();
         assert!(ingest(&input, &output, false).is_err());
-        let second = csv(&[row("2", "11.0", "21.0", "13.0", 31)]);
-        write_gz(&input.join("GaiaSource_000002-000003.csv.gz"), &second);
+        write_source_file(&input, "1", 1, Source::Rows(&[row(2, 11.0, 21.0, 13.0)]));
         ingest(&input, &output, false).unwrap();
         let (header, mut reader) = intermediate::open(&output, Kind::Gaia).unwrap();
         assert_eq!(header.records, 2);
         let ids = [0, 1].map(|_| intermediate::read_record(&mut reader).unwrap().source_id);
         assert_eq!(ids, [1, 2]);
-        assert!(!output.join("gaia_part_000000-000001.bin").exists());
+        assert!(!output.join("gaia_part_0_001_001.bin").exists());
     }
 }

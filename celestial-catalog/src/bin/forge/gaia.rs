@@ -1,39 +1,39 @@
-//! Gaia DR3 ECSV parser
+//! Gaia DR4 GaiaSource reader
 //!
-//! Handles gzipped ECSV format with `#` metadata lines.
+//! Reads the columns forge needs from one GaiaSource parquet file, a row group at a time.
 
-use crate::bp_rp_excess::is_excess_suspect;
 use crate::intermediate;
+use anyhow::Context;
 use celestial_catalog::query::catalog::{
-    StarRecord, FLAG_5_OR_6_PARAM, FLAG_BP_RP_EXCESS_SUSPECT, FLAG_DUPLICATED_SOURCE,
-    FLAG_HAS_PARALLAX, FLAG_HAS_PROPER_MOTION, FLAG_NO_5PARAM, FLAG_RUWE_SUSPECT,
+    StarRecord, FLAG_5_OR_6_PARAM, FLAG_HAS_PARALLAX, FLAG_HAS_PROPER_MOTION, FLAG_RUWE_SUSPECT,
 };
-use std::collections::HashMap;
-use std::io::BufRead;
-use std::str::FromStr;
+use parquet::basic::Type as PhysicalType;
+use parquet::data_type::{DataType, DoubleType, FloatType, Int64Type};
+use parquet::file::reader::{FileReader, RowGroupReader};
+use parquet::file::serialized_reader::SerializedFileReader;
+use std::fs::File;
+use std::path::Path;
 
-// Gaia DR3 positions are given at epoch J2016.0.
-pub(crate) const GAIA_DR3_EPOCH: f64 = 2016.0;
+// Gaia DR4 positions are given at epoch J2017.5.
+pub(crate) const GAIA_DR4_EPOCH: f64 = 2017.5;
 
 // No star is brighter than Sirius, V = -1.46, so a smaller magnitude is a corrupt value.
 const MIN_MAG: f32 = -2.0;
 
-const COLUMNS: [&str; 12] = [
-    "source_id",
-    "ra",
-    "dec",
-    "pmra",
-    "pmdec",
-    "parallax",
-    "phot_g_mean_mag",
-    "bp_rp",
-    "ruwe",
-    "astrometric_params_solved",
-    "duplicated_source",
-    "phot_bp_rp_excess_factor",
+const RUWE_LIMIT: f64 = 1.4;
+
+const COLUMNS: [(&str, PhysicalType); 8] = [
+    ("source_id", PhysicalType::INT64),
+    ("ra", PhysicalType::DOUBLE),
+    ("dec", PhysicalType::DOUBLE),
+    ("pmra", PhysicalType::DOUBLE),
+    ("pmdec", PhysicalType::DOUBLE),
+    ("parallax", PhysicalType::DOUBLE),
+    ("phot_g_mean_mag", PhysicalType::FLOAT),
+    ("ruwe", PhysicalType::FLOAT),
 ];
 
-// Positions of the COLUMNS fields in a data row, in COLUMNS order.
+// Positions of the COLUMNS columns in the file's schema, in COLUMNS order.
 struct ColumnIndices([usize; COLUMNS.len()]);
 
 #[derive(Clone, Copy)]
@@ -45,11 +45,7 @@ enum Col {
     Pmdec,
     Parallax,
     GMag,
-    BpRp,
     Ruwe,
-    ParamsSolved,
-    DuplicatedSource,
-    ExcessFactor,
 }
 
 // Data rows read so far, by outcome. Rows fainter than the limit are the remainder.
@@ -57,10 +53,9 @@ enum Col {
 pub(crate) struct RowCounts {
     pub(crate) read: u64,
     pub(crate) kept: u64,
-    // phot_g_mean_mag missing, unparseable, not finite or below MIN_MAG.
+    // phot_g_mean_mag null, not finite or below MIN_MAG.
     pub(crate) bad_magnitude: u64,
-    // source_id, ra or dec missing or unparseable, or a place outside RA [0, 360) or
-    // Dec [-90, 90].
+    // source_id, ra or dec null, or a place outside RA [0, 360) or Dec [-90, 90].
     pub(crate) bad_position: u64,
 }
 
@@ -80,42 +75,61 @@ enum Row {
     BadPosition,
 }
 
-pub(crate) struct GaiaParser<R: BufRead> {
-    reader: R,
+// One row group's values. A null value is None.
+struct RowGroup {
+    source_id: Vec<Option<i64>>,
+    ra: Vec<Option<f64>>,
+    dec: Vec<Option<f64>>,
+    pmra: Vec<Option<f64>>,
+    pmdec: Vec<Option<f64>>,
+    parallax: Vec<Option<f64>>,
+    mag: Vec<Option<f32>>,
+    ruwe: Vec<Option<f32>>,
+}
+
+pub(crate) struct GaiaReader {
+    file: SerializedFileReader<File>,
     indices: ColumnIndices,
     mag_limit: f32,
-    line_buf: String,
+    next_group: usize,
+    group: Option<RowGroup>,
+    next_row: usize,
     counts: RowCounts,
 }
 
-impl<R: BufRead> GaiaParser<R> {
-    pub(crate) fn new(mut reader: R, mag_limit: f32) -> anyhow::Result<Self> {
-        let indices = Self::parse_header(&mut reader)?;
+impl GaiaReader {
+    pub(crate) fn open(path: &Path, mag_limit: f32) -> anyhow::Result<Self> {
+        let file = File::open(path).with_context(|| format!("Failed to open {path:?}"))?;
+        let file = SerializedFileReader::new(file)
+            .with_context(|| format!("{path:?} is not a readable parquet file"))?;
+        let indices = find_columns(&file)?;
         Ok(Self {
-            reader,
+            file,
             indices,
             mag_limit,
-            line_buf: String::with_capacity(4096),
+            next_group: 0,
+            group: None,
+            next_row: 0,
             counts: RowCounts::default(),
         })
     }
 
-    fn parse_header(reader: &mut R) -> anyhow::Result<ColumnIndices> {
-        let mut line = String::new();
-        loop {
-            line.clear();
-            if reader.read_line(&mut line)? == 0 {
-                anyhow::bail!("EOF before finding header");
-            }
-            if !line.starts_with('#') {
-                break;
-            }
-        }
-        build_column_indices(&line)
-    }
-
     pub(crate) fn counts(&self) -> RowCounts {
         self.counts
+    }
+
+    // Loads the next row group. Returns false when every row group has been read.
+    fn load_next_group(&mut self) -> anyhow::Result<bool> {
+        if self.next_group == self.file.num_row_groups() {
+            return Ok(false);
+        }
+        let group = self.file.get_row_group(self.next_group)?;
+        let loaded = read_row_group(group.as_ref(), &self.indices)
+            .with_context(|| format!("Row group {}", self.next_group))?;
+        self.next_group += 1;
+        self.group = Some(loaded);
+        self.next_row = 0;
+        Ok(true)
     }
 
     fn count(&mut self, row: Row) -> Option<StarRecord> {
@@ -132,38 +146,28 @@ impl<R: BufRead> GaiaParser<R> {
     }
 }
 
-fn build_column_indices(header_line: &str) -> anyhow::Result<ColumnIndices> {
-    let col_map: HashMap<&str, usize> = header_line
-        .trim()
-        .split(',')
-        .enumerate()
-        .map(|(idx, col)| (col, idx))
-        .collect();
-    let mut indices = [0; COLUMNS.len()];
-    for (slot, name) in indices.iter_mut().zip(COLUMNS) {
-        *slot = *col_map
-            .get(name)
-            .ok_or_else(|| anyhow::anyhow!("Missing column: {}", name))?;
-    }
-    Ok(ColumnIndices(indices))
-}
-
-impl<R: BufRead> Iterator for GaiaParser<R> {
+impl Iterator for GaiaReader {
     type Item = anyhow::Result<StarRecord>;
 
     fn next(&mut self) -> Option<Self::Item> {
         loop {
-            self.line_buf.clear();
-            match self.reader.read_line(&mut self.line_buf) {
-                Ok(0) => return None,
-                Ok(_) => {}
-                Err(e) => return Some(Err(e.into())),
-            }
-            if self.line_buf.starts_with('#') {
-                continue;
-            }
+            let row = match &self.group {
+                Some(group) if self.next_row < group.source_id.len() => {
+                    group.parse(self.next_row, self.mag_limit)
+                }
+                _ => match self.load_next_group() {
+                    Ok(true) => continue,
+                    Ok(false) => return None,
+                    Err(e) => {
+                        // A failed row group ends the file, so no later row group is read.
+                        self.next_group = self.file.num_row_groups();
+                        self.group = None;
+                        return Some(Err(e));
+                    }
+                },
+            };
+            self.next_row += 1;
             self.counts.read += 1;
-            let row = Fields::new(&self.line_buf, &self.indices).parse(self.mag_limit);
             if let Some(star) = self.count(row) {
                 return Some(Ok(star));
             }
@@ -171,220 +175,400 @@ impl<R: BufRead> Iterator for GaiaParser<R> {
     }
 }
 
-struct Fields<'a> {
-    values: Vec<&'a str>,
-    indices: &'a ColumnIndices,
+fn find_columns(file: &SerializedFileReader<File>) -> anyhow::Result<ColumnIndices> {
+    let schema = file.metadata().file_metadata().schema_descr();
+    let mut indices = [0; COLUMNS.len()];
+    for (slot, (name, physical)) in indices.iter_mut().zip(COLUMNS) {
+        let index = schema
+            .columns()
+            .iter()
+            .position(|c| c.path().parts() == [name])
+            .ok_or_else(|| anyhow::anyhow!("Missing column: {name}"))?;
+        let column = schema.column(index);
+        if column.physical_type() != physical || column.max_rep_level() != 0 {
+            anyhow::bail!(
+                "Column {name} is {} with repetition level {}, expected {physical} with no \
+                 repetition",
+                column.physical_type(),
+                column.max_rep_level()
+            );
+        }
+        *slot = index;
+    }
+    Ok(ColumnIndices(indices))
 }
 
-impl<'a> Fields<'a> {
-    fn new(line: &'a str, indices: &'a ColumnIndices) -> Self {
-        Self {
-            values: line.trim().split(',').collect(),
-            indices,
-        }
-    }
+fn read_row_group(group: &dyn RowGroupReader, indices: &ColumnIndices) -> anyhow::Result<RowGroup> {
+    let rows = usize::try_from(group.metadata().num_rows())
+        .context("The row group claims a negative number of rows")?;
+    let index = |col: Col| indices.0[col as usize];
+    Ok(RowGroup {
+        source_id: read_column::<Int64Type>(group, index(Col::SourceId), rows)?,
+        ra: read_column::<DoubleType>(group, index(Col::Ra), rows)?,
+        dec: read_column::<DoubleType>(group, index(Col::Dec), rows)?,
+        pmra: read_column::<DoubleType>(group, index(Col::Pmra), rows)?,
+        pmdec: read_column::<DoubleType>(group, index(Col::Pmdec), rows)?,
+        parallax: read_column::<DoubleType>(group, index(Col::Parallax), rows)?,
+        mag: read_column::<FloatType>(group, index(Col::GMag), rows)?,
+        ruwe: read_column::<FloatType>(group, index(Col::Ruwe), rows)?,
+    })
+}
 
-    fn get<T: FromStr>(&self, col: Col) -> Option<T> {
-        parse_field(self.values.get(self.indices.0[col as usize]).copied())
+// The column's `rows` values, with None for a null. find_columns checked the physical type,
+// so the typed reader always exists.
+fn read_column<T: DataType>(
+    group: &dyn RowGroupReader,
+    index: usize,
+    rows: usize,
+) -> anyhow::Result<Vec<Option<T::T>>> {
+    let name = group.metadata().column(index).column_path().string();
+    let max_def = group
+        .metadata()
+        .column(index)
+        .column_descr()
+        .max_def_level();
+    let mut reader = T::get_column_reader(group.get_column_reader(index)?)
+        .with_context(|| format!("Column {name} does not hold {}", T::get_physical_type()))?;
+    let mut defs = Vec::with_capacity(rows);
+    let mut values = Vec::with_capacity(rows);
+    let (read, _, _) = reader
+        .read_records(rows, Some(&mut defs), None, &mut values)
+        .with_context(|| format!("Failed to read column {name}"))?;
+    if read != rows {
+        anyhow::bail!("Column {name} holds {read} values, but the row group has {rows} rows");
     }
-
-    // Real DR3 files write a missing value as `null`, which does not parse. "NaN" and "inf"
-    // parse as floats, so a non-finite value also counts as missing.
-    fn finite(&self, col: Col) -> Option<f64> {
-        self.get::<f64>(col).filter(|v| v.is_finite())
+    if max_def == 0 {
+        return Ok(values.into_iter().map(Some).collect());
     }
+    let mut values = values.into_iter();
+    Ok(defs
+        .iter()
+        .map(|&def| if def == max_def { values.next() } else { None })
+        .collect())
+}
 
-    // Booleans are quoted in DR3 files: "True" or "False".
-    fn is_true(&self, col: Col) -> bool {
-        let value = self.values.get(self.indices.0[col as usize]).copied();
-        value.is_some_and(|v| v.trim_matches('"').eq_ignore_ascii_case("true"))
-    }
-
-    fn parse(&self, mag_limit: f32) -> Row {
-        let mag = self.get::<f32>(Col::GMag);
-        let Some(mag) = mag.filter(|m| m.is_finite() && *m >= MIN_MAG) else {
+impl RowGroup {
+    fn parse(&self, i: usize, mag_limit: f32) -> Row {
+        let mag = self.mag[i].filter(|m| m.is_finite() && *m >= MIN_MAG);
+        let Some(mag) = mag else {
             return Row::BadMagnitude;
         };
         if mag > mag_limit {
             return Row::Fainter;
         }
-        match self.record(mag) {
+        match self.record(i, mag) {
             Some(star) => Row::Kept(star),
             None => Row::BadPosition,
         }
     }
 
-    fn record(&self, mag: f32) -> Option<StarRecord> {
-        let ra = self
-            .finite(Col::Ra)
-            .filter(|ra| (0.0..360.0).contains(ra))?;
-        let dec = self
-            .finite(Col::Dec)
-            .filter(|d| (-90.0..=90.0).contains(d))?;
-        let pm = self.finite(Col::Pmra).zip(self.finite(Col::Pmdec));
-        let parallax = self.finite(Col::Parallax);
+    fn record(&self, i: usize, mag: f32) -> Option<StarRecord> {
+        let ra = finite(self.ra[i]).filter(|ra| (0.0..360.0).contains(ra))?;
+        let dec = finite(self.dec[i]).filter(|d| (-90.0..=90.0).contains(d))?;
+        let pm = finite(self.pmra[i]).zip(finite(self.pmdec[i]));
+        let parallax = finite(self.parallax[i]);
         let mut star = intermediate::zeroed_record();
-        star.source_id = self.get(Col::SourceId)?;
+        star.source_id = self.source_id[i]?;
         (star.ra, star.dec, star.mag) = (ra, dec, mag);
         (star.pmra, star.pmdec) = pm.unwrap_or((0.0, 0.0));
         star.parallax = parallax.unwrap_or(0.0);
-        star.flags = self.quality_flags(mag);
-        if pm.is_some() {
-            star.flags |= FLAG_HAS_PROPER_MOTION;
-        }
-        if parallax.is_some() {
-            star.flags |= FLAG_HAS_PARALLAX;
+        star.flags = astrometry_flags(pm.is_some(), parallax.is_some());
+        if self.ruwe[i].is_some_and(|ruwe| f64::from(ruwe) > RUWE_LIMIT) {
+            star.flags |= FLAG_RUWE_SUSPECT;
         }
         Some(star)
     }
-
-    fn quality_flags(&self, mag: f32) -> u16 {
-        let mut flags = astrometry_flags(self.get::<u8>(Col::ParamsSolved));
-        if self.finite(Col::Ruwe).is_some_and(|ruwe| ruwe > 1.4) {
-            flags |= FLAG_RUWE_SUSPECT;
-        }
-        if self.is_true(Col::DuplicatedSource) {
-            flags |= FLAG_DUPLICATED_SOURCE;
-        }
-        let excess = self.finite(Col::ExcessFactor).zip(self.finite(Col::BpRp));
-        if excess.is_some_and(|(c, bp_rp)| is_excess_suspect(c, bp_rp, f64::from(mag))) {
-            flags |= FLAG_BP_RP_EXCESS_SUSPECT;
-        }
-        flags
-    }
 }
 
-// DR3 astrometric_params_solved is 3 (position only), 31 (5-parameter solution) or 95
-// (6-parameter solution, with the pseudocolour solved too).
-fn astrometry_flags(params_solved: Option<u8>) -> u16 {
-    match params_solved {
-        Some(31) => FLAG_5_OR_6_PARAM,
-        Some(95) => FLAG_5_OR_6_PARAM | FLAG_NO_5PARAM,
-        Some(_) => FLAG_NO_5PARAM,
-        None => 0,
+// DR4 sets the astrometric_params bits of an acceleration solution but leaves its proper
+// motion null, so the flags come from the values.
+fn astrometry_flags(has_pm: bool, has_parallax: bool) -> u16 {
+    let mut flags = 0;
+    if has_pm {
+        flags |= FLAG_HAS_PROPER_MOTION;
     }
+    if has_parallax {
+        flags |= FLAG_HAS_PARALLAX;
+    }
+    if has_pm && has_parallax {
+        flags |= FLAG_5_OR_6_PARAM;
+    }
+    flags
 }
 
-fn parse_field<T: FromStr>(value: Option<&str>) -> Option<T> {
-    value.filter(|v| !v.is_empty())?.parse().ok()
+fn finite(value: Option<f64>) -> Option<f64> {
+    value.filter(|v| v.is_finite())
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use parquet::basic::Compression;
+    use parquet::data_type::Int32Type;
+    use parquet::file::properties::WriterProperties;
+    use parquet::file::writer::SerializedFileWriter;
+    use parquet::schema::parser::parse_message_type;
+    use std::sync::Arc;
 
-    pub(crate) const HEADER: &str = "source_id,ra,dec,pmra,pmdec,parallax,phot_g_mean_mag,bp_rp,\
-ruwe,astrometric_params_solved,duplicated_source,phot_bp_rp_excess_factor";
+    // The DR4 columns forge reads, in another order than COLUMNS, with astrometric_params
+    // between them as a column forge skips.
+    const SCHEMA: &str = "message gaia_source {
+        OPTIONAL INT64 source_id;
+        OPTIONAL DOUBLE ra;
+        OPTIONAL DOUBLE dec;
+        OPTIONAL DOUBLE parallax;
+        OPTIONAL DOUBLE pmra;
+        OPTIONAL DOUBLE pmdec;
+        OPTIONAL INT32 astrometric_params;
+        OPTIONAL FLOAT ruwe;
+        OPTIONAL FLOAT phot_g_mean_mag;
+    }";
 
-    // A DR3 row with the given ID, place, G and astrometric_params_solved; booleans quoted as
-    // in DR3 files, and a 2-parameter solution with null motion and parallax.
-    pub(crate) fn row(id: &str, ra: &str, dec: &str, g: &str, params: u8) -> String {
-        let motion = if params == 3 {
-            "null,null,null"
-        } else {
-            "1.5,-2.5,3.0"
-        };
-        format!("{id},{ra},{dec},{motion},{g},1.0,1.0,{params},\"False\",1.216844")
+    #[derive(Debug, Clone, Copy)]
+    pub(crate) struct TestRow {
+        pub(crate) source_id: Option<i64>,
+        pub(crate) ra: Option<f64>,
+        pub(crate) dec: Option<f64>,
+        pub(crate) parallax: Option<f64>,
+        pub(crate) pmra: Option<f64>,
+        pub(crate) pmdec: Option<f64>,
+        pub(crate) ruwe: Option<f32>,
+        pub(crate) g: Option<f32>,
     }
 
-    pub(crate) fn csv(rows: &[String]) -> String {
-        format!("# %ECSV 1.0\n{HEADER}\n{}\n", rows.join("\n"))
+    // A row with a full astrometric solution and RUWE 1.0.
+    pub(crate) fn row(id: i64, ra: f64, dec: f64, g: f32) -> TestRow {
+        TestRow {
+            source_id: Some(id),
+            ra: Some(ra),
+            dec: Some(dec),
+            parallax: Some(3.0),
+            pmra: Some(1.5),
+            pmdec: Some(-2.5),
+            ruwe: Some(1.0),
+            g: Some(g),
+        }
     }
 
-    fn parse(rows: &[String]) -> (Vec<StarRecord>, RowCounts) {
-        let text = csv(rows);
-        let mut parser = GaiaParser::new(std::io::Cursor::new(text), 18.5).unwrap();
-        let stars = parser.by_ref().map(|s| s.unwrap()).collect();
-        (stars, parser.counts())
+    // A row with position-only astrometry, as DR4 gives astrometric_params 3.
+    pub(crate) fn position_only(id: i64, ra: f64, dec: f64, g: f32) -> TestRow {
+        TestRow {
+            parallax: None,
+            pmra: None,
+            pmdec: None,
+            ruwe: None,
+            ..row(id, ra, dec, g)
+        }
     }
 
-    fn with_field(row: String, index: usize, value: &str) -> String {
-        let mut fields: Vec<&str> = row.split(',').collect();
-        fields[index] = value;
-        fields.join(",")
+    // Writes each slice of `groups` as one ZSTD-compressed row group, as ESA's files are.
+    pub(crate) fn write_parquet_groups(path: &Path, groups: &[&[TestRow]]) {
+        let schema = Arc::new(parse_message_type(SCHEMA).unwrap());
+        let props = WriterProperties::builder()
+            .set_compression(Compression::ZSTD(Default::default()))
+            .build();
+        let file = File::create(path).unwrap();
+        let mut writer = SerializedFileWriter::new(file, schema, Arc::new(props)).unwrap();
+        for rows in groups {
+            let mut group = writer.next_row_group().unwrap();
+            write_column::<Int64Type>(&mut group, rows.iter().map(|r| r.source_id));
+            write_column::<DoubleType>(&mut group, rows.iter().map(|r| r.ra));
+            write_column::<DoubleType>(&mut group, rows.iter().map(|r| r.dec));
+            write_column::<DoubleType>(&mut group, rows.iter().map(|r| r.parallax));
+            write_column::<DoubleType>(&mut group, rows.iter().map(|r| r.pmra));
+            write_column::<DoubleType>(&mut group, rows.iter().map(|r| r.pmdec));
+            write_column::<Int32Type>(&mut group, rows.iter().map(|_| Some(95)));
+            write_column::<FloatType>(&mut group, rows.iter().map(|r| r.ruwe));
+            write_column::<FloatType>(&mut group, rows.iter().map(|r| r.g));
+            group.close().unwrap();
+        }
+        writer.close().unwrap();
     }
 
-    #[test]
-    fn test_duplicated_source_rows_are_kept_and_flagged() {
-        let base = || row("1", "10.0", "20.0", "12.0", 31);
-        let rows = [
-            with_field(base(), 10, "\"True\""),
-            with_field(base(), 10, "True"),
-            base(),
-        ];
-        let (stars, counts) = parse(&rows);
-        let dup: Vec<bool> = stars
-            .iter()
-            .map(|s| s.flags & FLAG_DUPLICATED_SOURCE != 0)
-            .collect();
-        assert_eq!(dup, [true, true, false]);
-        assert_eq!((counts.read, counts.kept), (3, 3));
+    pub(crate) fn write_parquet(path: &Path, rows: &[TestRow]) {
+        write_parquet_groups(path, &[rows]);
+    }
+
+    fn write_column<T: DataType>(
+        group: &mut parquet::file::writer::SerializedRowGroupWriter<'_, File>,
+        values: impl Iterator<Item = Option<T::T>>,
+    ) {
+        let values: Vec<Option<T::T>> = values.collect();
+        let defs: Vec<i16> = values.iter().map(|v| i16::from(v.is_some())).collect();
+        let present: Vec<T::T> = values.into_iter().flatten().collect();
+        let mut column = group.next_column().unwrap().unwrap();
+        column
+            .typed::<T>()
+            .write_batch(&present, Some(&defs), None)
+            .unwrap();
+        column.close().unwrap();
+    }
+
+    fn read(groups: &[&[TestRow]]) -> (Vec<StarRecord>, RowCounts) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("GaiaSource_000_001_001.parquet");
+        write_parquet_groups(&path, groups);
+        let mut reader = GaiaReader::open(&path, 18.5).unwrap();
+        let stars = reader.by_ref().map(|s| s.unwrap()).collect();
+        (stars, reader.counts())
     }
 
     #[test]
     fn test_rows_without_valid_id_place_or_magnitude_are_skipped_and_counted() {
+        let base = || row(1, 10.0, 20.0, 12.0);
         let rows = [
-            row("null", "10.0", "20.0", "12.0", 31),
-            row("x7", "10.0", "20.0", "12.0", 31),
-            row("2", "null", "20.0", "12.0", 31),
-            row("3", "10.0", "NaN", "12.0", 31),
-            row("4", "360.0", "20.0", "12.0", 31),
-            row("5", "10.0", "-90.5", "12.0", 31),
-            row("6", "10.0", "20.0", "null", 31),
-            row("7", "10.0", "20.0", "-inf", 31),
-            row("8", "10.0", "20.0", "-nan", 31),
-            row("9", "10.0", "20.0", "-3.0", 31),
-            row("10", "10.0", "20.0", "19.0", 31),
-            row("11", "359.5", "-90.0", "18.5", 31),
+            TestRow {
+                source_id: None,
+                ..base()
+            },
+            TestRow { ra: None, ..base() },
+            TestRow {
+                dec: Some(f64::NAN),
+                ..base()
+            },
+            TestRow {
+                ra: Some(360.0),
+                ..base()
+            },
+            TestRow {
+                dec: Some(-90.5),
+                ..base()
+            },
+            TestRow { g: None, ..base() },
+            TestRow {
+                g: Some(f32::NEG_INFINITY),
+                ..base()
+            },
+            TestRow {
+                g: Some(f32::NAN),
+                ..base()
+            },
+            TestRow {
+                g: Some(-3.0),
+                ..base()
+            },
+            row(10, 10.0, 20.0, 19.0),
+            row(11, 359.5, -90.0, 18.5),
         ];
-        let (stars, counts) = parse(&rows);
+        let (stars, counts) = read(&[&rows]);
         let kept: Vec<(i64, f64, f64)> = stars.iter().map(|s| (s.source_id, s.ra, s.dec)).collect();
         assert_eq!(kept, [(11, 359.5, -90.0)]);
         let expected = RowCounts {
-            read: 12,
+            read: 11,
             kept: 1,
             bad_magnitude: 4,
-            bad_position: 6,
+            bad_position: 5,
         };
         assert_eq!(counts, expected);
     }
 
     #[test]
-    fn test_non_finite_motion_counts_as_missing() {
-        let rows = [with_field(row("1", "10.0", "20.0", "12.0", 31), 3, "NaN")];
-        let (stars, _) = parse(&rows);
-        assert_eq!((stars[0].pmra, stars[0].pmdec), (0.0, 0.0));
-        assert_eq!(stars[0].flags, FLAG_HAS_PARALLAX | FLAG_5_OR_6_PARAM);
+    fn test_values_are_read_by_column_name() {
+        let (stars, _) = read(&[&[row(7, 10.25, -20.5, 12.75)]]);
+        let s = stars[0];
+        assert_eq!(
+            (s.source_id, s.ra, s.dec, s.pmra, s.pmdec, s.parallax, s.mag),
+            (7, 10.25, -20.5, 1.5, -2.5, 3.0, 12.75)
+        );
     }
 
     #[test]
-    fn test_astrometry_flags_by_solution() {
-        let rows = [31, 95, 3].map(|params| row("1", "10.0", "20.0", "12.0", params));
-        let (stars, _) = parse(&rows);
+    fn test_astrometry_flags_follow_the_values() {
+        let rows = [
+            row(1, 10.0, 20.0, 12.0),
+            position_only(2, 10.0, 20.0, 12.0),
+            TestRow {
+                pmra: None,
+                pmdec: None,
+                ..row(3, 10.0, 20.0, 12.0)
+            },
+            TestRow {
+                pmra: Some(f64::NAN),
+                ..row(4, 10.0, 20.0, 12.0)
+            },
+        ];
+        let (stars, _) = read(&[&rows]);
         let flags: Vec<u16> = stars.iter().map(|s| s.flags).collect();
         let full = FLAG_HAS_PROPER_MOTION | FLAG_HAS_PARALLAX | FLAG_5_OR_6_PARAM;
-        assert_eq!(flags, [full, full | FLAG_NO_5PARAM, FLAG_NO_5PARAM]);
+        assert_eq!(flags, [full, 0, FLAG_HAS_PARALLAX, FLAG_HAS_PARALLAX]);
+        assert_eq!((stars[3].pmra, stars[3].pmdec), (0.0, 0.0));
     }
 
-    // At BP-RP = 1 and G = 10, f = 1.216844 and the 3-sigma limit on |C*| is 0.019068.
     #[test]
-    fn test_excess_flag_uses_corrected_excess() {
-        let excess = |c: &str, bp_rp: &str| {
-            let star = with_field(row("1", "10.0", "20.0", "10.0", 31), 11, c);
-            with_field(star, 7, bp_rp)
+    fn test_ruwe_above_1_4_is_flagged() {
+        let with_ruwe = |id, ruwe| TestRow {
+            ruwe,
+            ..row(id, 10.0, 20.0, 12.0)
         };
         let rows = [
-            excess("1.216844", "1.0"),
-            excess("1.25", "1.0"),
-            excess("1.19", "1.0"),
-            excess("3.5", "null"),
-            excess("2.0", "6.0"),
+            with_ruwe(1, Some(1.4)),
+            with_ruwe(2, Some(1.41)),
+            with_ruwe(3, None),
+            with_ruwe(4, Some(f32::NAN)),
         ];
-        let (stars, _) = parse(&rows);
+        let (stars, _) = read(&[&rows]);
         let flagged: Vec<bool> = stars
             .iter()
-            .map(|s| s.flags & FLAG_BP_RP_EXCESS_SUSPECT != 0)
+            .map(|s| s.flags & FLAG_RUWE_SUSPECT != 0)
             .collect();
-        assert_eq!(flagged, [false, true, true, false, true]);
+        assert_eq!(flagged, [false, true, false, false]);
+    }
+
+    #[test]
+    fn test_every_row_group_is_read() {
+        let first = [row(1, 10.0, 20.0, 12.0), row(2, 10.0, 20.0, 19.0)];
+        let second = [row(3, 10.0, 20.0, 12.0)];
+        let (stars, counts) = read(&[&first, &[], &second]);
+        let ids: Vec<i64> = stars.iter().map(|s| s.source_id).collect();
+        assert_eq!(ids, [1, 3]);
+        assert_eq!((counts.read, counts.kept), (3, 2));
+    }
+
+    #[test]
+    fn test_file_without_a_needed_column_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("no_ruwe.parquet");
+        let schema =
+            Arc::new(parse_message_type(&SCHEMA.replace("OPTIONAL FLOAT ruwe;", "")).unwrap());
+        let writer = SerializedFileWriter::new(
+            File::create(&path).unwrap(),
+            schema,
+            Arc::new(WriterProperties::builder().build()),
+        )
+        .unwrap();
+        writer.close().unwrap();
+        let err = format!("{:#}", GaiaReader::open(&path, 18.5).err().unwrap());
+        assert_eq!(err, "Missing column: ruwe");
+    }
+
+    #[test]
+    fn test_column_of_another_type_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("float_ra.parquet");
+        let schema = Arc::new(
+            parse_message_type(&SCHEMA.replace("OPTIONAL DOUBLE ra;", "OPTIONAL FLOAT ra;"))
+                .unwrap(),
+        );
+        let writer = SerializedFileWriter::new(
+            File::create(&path).unwrap(),
+            schema,
+            Arc::new(WriterProperties::builder().build()),
+        )
+        .unwrap();
+        writer.close().unwrap();
+        let err = format!("{:#}", GaiaReader::open(&path, 18.5).err().unwrap());
+        assert_eq!(
+            err,
+            "Column ra is FLOAT with repetition level 0, expected DOUBLE with no repetition"
+        );
+    }
+
+    #[test]
+    fn test_file_that_is_not_parquet_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("GaiaSource_000_001_001.parquet");
+        std::fs::write(&path, b"not parquet").unwrap();
+        let err = format!("{:#}", GaiaReader::open(&path, 18.5).err().unwrap());
+        assert!(err.contains("is not a readable parquet file"), "{err}");
     }
 }
