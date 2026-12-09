@@ -101,4 +101,4 @@ cargo clippy --workspace -- -D warnings
 
 ## License
 
-Licensed under either Apache 2.0 or MIT.
+Licensed under either Apache 2.0 or MIT. These licences cover the code. The pre-built star catalog files are derived from Gaia data, which ESA distributes under CC BY-NC 3.0 IGO. See the [celestial-catalog README](celestial-catalog/README.md#data-sources-and-attribution).

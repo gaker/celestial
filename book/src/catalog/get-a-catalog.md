@@ -123,10 +123,12 @@ If you aren't sure, start with the standard file.
 The pre-built files are derived from:
 
 - **Gaia DR4**: European Space Agency (ESA) mission Gaia, processed by the
-  Gaia Data Processing and Analysis Consortium (DPAC). ESA's [Gaia data
-  licence](https://www.cosmos.esa.int/web/gaia-users/license) sets the
-  terms, and the [Gaia credit page](https://gaia.aip.de/cms/credit/) says
-  how to cite it.
+  Gaia Data Processing and Analysis Consortium (DPAC). ESA [distributes
+  Gaia data](https://www.cosmos.esa.int/web/gaia-users/license) under [CC BY-NC
+  3.0 IGO](https://creativecommons.org/licenses/by-nc/3.0/igo/), which does
+  not allow commercial use. For commercial use, see ESA's [terms and
+  conditions](https://www.cosmos.esa.int/web/esdc/terms-and-conditions). The
+  [Gaia credit page](https://gaia.aip.de/cms/credit/) says how to cite it.
 - **Hipparcos**: the new reduction of the Hipparcos data (van Leeuwen
   2007), matched to Gaia with the Gaia EDR3 Hipparcos2 best-neighbour table
   and the Gaia DR4 DR3-neighbourhood table.

@@ -162,7 +162,7 @@ query-catalog --catalog catalog-standard.bin search --limit 3 -- 5h35m17s -5:23:
 
 The pre-built catalog is derived from:
 
-- **Gaia DR4**: European Space Agency (ESA) mission Gaia ([gaia.esa.int](https://www.cosmos.esa.int/gaia)), processed by the Gaia Data Processing and Analysis Consortium ([DPAC](https://www.cosmos.esa.int/web/gaia/dpac/consortium)). ESA's [Gaia data licence](https://www.cosmos.esa.int/web/gaia-users/license) sets the terms, and the [Gaia credit page](https://gaia.aip.de/cms/credit/) gives the full citation requirements. The Hipparcos stars are linked to Gaia through the Gaia EDR3 Hipparcos2 best-neighbour table and the Gaia DR4 DR3-neighbourhood table.
+- **Gaia DR4**: European Space Agency (ESA) mission Gaia ([gaia.esa.int](https://www.cosmos.esa.int/gaia)), processed by the Gaia Data Processing and Analysis Consortium ([DPAC](https://www.cosmos.esa.int/web/gaia/dpac/consortium)). ESA [distributes Gaia data](https://www.cosmos.esa.int/web/gaia-users/license) under [CC BY-NC 3.0 IGO](https://creativecommons.org/licenses/by-nc/3.0/igo/), which does not allow commercial use. For commercial use of Gaia data, see ESA's [terms and conditions](https://www.cosmos.esa.int/web/esdc/terms-and-conditions). The [Gaia credit page](https://gaia.aip.de/cms/credit/) gives the full citation requirements. The Hipparcos stars are linked to Gaia through the Gaia EDR3 Hipparcos2 best-neighbour table and the Gaia DR4 DR3-neighbourhood table.
 - **Hipparcos**: ESA Hipparcos and Tycho Catalogues (ESA, 1997). Public domain.
 
 If you use the pre-built catalog in published work, please cite Gaia DR4 per ESA's guidelines.
@@ -326,6 +326,8 @@ Licensed under either of:
 
 - Apache License, Version 2.0
 - MIT License
+
+These licences cover the code. The pre-built catalog files are derived from Gaia data, which ESA distributes under CC BY-NC 3.0 IGO. See [Data sources and attribution](#data-sources-and-attribution).
 
 ## Contributing
 
