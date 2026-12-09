@@ -5,9 +5,13 @@ version, so one entry covers all of them.
 
 ## [0.5.0] - 2026-12-09
 
-This release moves the star catalog from Gaia DR3 to Gaia DR4. The published catalogs are DR4 builds at epoch J2017.5. Only celestial-catalog and celestial-solver changed. The other crates move to 0.5.0 because every crate shares one version.
+This release moves the star catalog from Gaia DR3 to Gaia DR4. The published catalogs are DR4 builds at epoch J2017.5. Only celestial-coords, celestial-catalog and celestial-solver changed. The other crates move to 0.5.0 because every crate shares one version.
 
 CI now runs clippy and the tests for every crate on Linux and Windows, with all features enabled.
+
+### celestial-coords
+
+- Requires celestial-eop-data 0.1.38, so the bundled IERS Earth orientation data is dated 2026-12-09 or later.
 
 ### celestial-catalog
 
