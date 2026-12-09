@@ -381,6 +381,24 @@ mod tests {
         assert_eq!(found, expected);
     }
 
+    // Each sector numbers its files from 001.
+    #[test]
+    fn test_numbering_restarts_in_each_sector() {
+        let mut names = base_regions();
+        for (sector, n) in [
+            ("001", "002"),
+            ("002", "001"),
+            ("002", "002"),
+            ("003", "002"),
+        ] {
+            names.push(format!("GaiaSource_5_{sector}_{n}.parquet"));
+        }
+        assert_eq!(
+            problems(&names),
+            ["region 5 sector 003 has no file 001-001"]
+        );
+    }
+
     #[test]
     fn test_names_that_are_not_region_files_are_problems() {
         let names = [

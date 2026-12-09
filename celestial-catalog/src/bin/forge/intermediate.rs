@@ -266,11 +266,11 @@ pub(crate) mod tests {
 
     #[test]
     fn test_header_byte_layout() {
-        let bytes = header(Kind::Merged, 0x0102, 2016.0, 18.5).to_bytes();
+        let bytes = header(Kind::Merged, 0x0102, 2017.5, 18.5).to_bytes();
         assert_eq!(&bytes[0..4], b"MERG");
         assert_eq!(bytes[4..8], 3u32.to_le_bytes());
         assert_eq!(bytes[8..16], 0x0102u64.to_le_bytes());
-        assert_eq!(bytes[16..24], 2016.0f64.to_le_bytes());
+        assert_eq!(bytes[16..24], 2017.5f64.to_le_bytes());
         assert_eq!(bytes[24..28], 18.5f32.to_le_bytes());
         assert_eq!(bytes[28..32], [0; 4]);
     }
@@ -282,7 +282,7 @@ pub(crate) mod tests {
             star(1, 10.0, 20.0, 5.5, 3),
             star(-2, 359.5, -89.0, 17.25, 32),
         ];
-        let written = header(Kind::Gaia, 2, 2016.0, 18.5);
+        let written = header(Kind::Gaia, 2, 2017.5, 18.5);
         write_file(dir.path(), written, &stars);
         let (read, mut reader) = open(dir.path(), Kind::Gaia).unwrap();
         assert_eq!(read, written);
@@ -297,7 +297,7 @@ pub(crate) mod tests {
     #[test]
     fn test_open_rejects_another_kind_of_file() {
         let dir = tempfile::tempdir().unwrap();
-        write_file(dir.path(), header(Kind::Hipparcos, 0, 2016.0, 7.0), &[]);
+        write_file(dir.path(), header(Kind::Hipparcos, 0, 2017.5, 7.0), &[]);
         std::fs::rename(
             dir.path().join("hipparcos_ingest.bin"),
             dir.path().join("gaia_ingest.bin"),
@@ -310,7 +310,7 @@ pub(crate) mod tests {
     #[test]
     fn test_open_rejects_old_version() {
         let dir = tempfile::tempdir().unwrap();
-        let mut bytes = header(Kind::Merged, 0, 2016.0, 18.5).to_bytes();
+        let mut bytes = header(Kind::Merged, 0, 2017.5, 18.5).to_bytes();
         bytes[4..8].copy_from_slice(&1u32.to_le_bytes());
         std::fs::write(dir.path().join("merged.bin"), bytes).unwrap();
         let err = open_error(dir.path(), Kind::Merged);
@@ -320,7 +320,7 @@ pub(crate) mod tests {
     #[test]
     fn test_open_rejects_count_without_records() {
         let dir = tempfile::tempdir().unwrap();
-        write_file(dir.path(), header(Kind::Merged, 10, 2016.0, 18.5), &[]);
+        write_file(dir.path(), header(Kind::Merged, 10, 2017.5, 18.5), &[]);
         let err = open_error(dir.path(), Kind::Merged);
         assert!(
             err.contains("claims 10 records, but the file is 32 bytes"),
@@ -333,7 +333,7 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         write_file(
             dir.path(),
-            header(Kind::Hipparcos, 1 << 60, 2016.0, 7.0),
+            header(Kind::Hipparcos, 1 << 60, 2017.5, 7.0),
             &[],
         );
         let err = open_error(dir.path(), Kind::Hipparcos);
@@ -343,7 +343,7 @@ pub(crate) mod tests {
     #[test]
     fn test_open_rejects_trailing_partial_record() {
         let dir = tempfile::tempdir().unwrap();
-        let mut bytes = header(Kind::Merged, 1, 2016.0, 18.5).to_bytes().to_vec();
+        let mut bytes = header(Kind::Merged, 1, 2017.5, 18.5).to_bytes().to_vec();
         bytes.extend_from_slice(&[0; RECORD_SIZE + 1]);
         std::fs::write(dir.path().join("merged.bin"), bytes).unwrap();
         let err = open_error(dir.path(), Kind::Merged);
@@ -364,7 +364,7 @@ pub(crate) mod tests {
     #[test]
     fn test_open_rejects_non_finite_mag_limit() {
         let dir = tempfile::tempdir().unwrap();
-        write_file(dir.path(), header(Kind::Gaia, 0, 2016.0, f32::NAN), &[]);
+        write_file(dir.path(), header(Kind::Gaia, 0, 2017.5, f32::NAN), &[]);
         let err = open_error(dir.path(), Kind::Gaia);
         assert!(err.contains("is not finite"), "{err}");
     }

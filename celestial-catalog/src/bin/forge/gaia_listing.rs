@@ -306,20 +306,21 @@ mod tests {
 
     #[test]
     fn test_unparseable_size_is_an_error() {
-        let xml = listing(&(contents("a.csv.gz", "12x") + "<IsTruncated>false</IsTruncated>"));
+        let xml = listing(&(contents(FILE, "12x") + "<IsTruncated>false</IsTruncated>"));
         assert!(parse_err(&xml).contains("Invalid object size \"12x\""));
     }
 
     #[test]
     fn test_truncated_page_continues_at_next_marker() {
         let tail = "<IsTruncated>true</IsTruncated><NextMarker>m/x</NextMarker>";
-        let page = parse_listing(&listing(&(contents("a.csv.gz", "1") + tail)), TABLE).unwrap();
+        let page = parse_listing(&listing(&(contents(FILE, "1") + tail)), TABLE).unwrap();
         assert_eq!(page.next_marker.as_deref(), Some("m/x"));
+        assert_eq!(page.files.len(), 1);
     }
 
     #[test]
     fn test_truncated_page_without_next_marker_continues_at_last_key() {
-        let body = contents("a.csv.gz", "1") + &contents("b.txt", "1");
+        let body = contents(FILE, "1") + &contents("b.txt", "1");
         let page =
             parse_listing(&listing(&(body + "<IsTruncated>true</IsTruncated>")), TABLE).unwrap();
         assert_eq!(page.next_marker, Some(format!("{PREFIX}b.txt")));
@@ -333,20 +334,20 @@ mod tests {
 
     #[test]
     fn test_page_without_is_truncated_is_an_error() {
-        let xml = listing(&contents("a.csv.gz", "1"));
+        let xml = listing(&contents(FILE, "1"));
         assert!(parse_err(&xml).contains("no IsTruncated"));
     }
 
     #[test]
     fn test_cut_off_page_is_an_error() {
-        let xml = listing(&(contents("a.csv.gz", "1") + "<IsTruncated>false</IsTruncated>"));
+        let xml = listing(&(contents(FILE, "1") + "<IsTruncated>false</IsTruncated>"));
         let cut = &xml[..xml.find("</ListBucketResult>").unwrap()];
         assert!(parse_err(cut).contains("ends before </ListBucketResult>"));
     }
 
     #[test]
     fn test_unknown_entity_is_an_error() {
-        let body = contents("a&bogus;.csv.gz", "1") + "<IsTruncated>false</IsTruncated>";
+        let body = contents(&format!("{FILE}&bogus;"), "1") + "<IsTruncated>false</IsTruncated>";
         assert!(parse_err(&listing(&body)).contains("&bogus;"));
     }
 
@@ -363,15 +364,19 @@ mod tests {
 
     #[test]
     fn test_cdata_key_is_an_error() {
-        let body = "<Contents><Key><![CDATA[Gaia/a.csv.gz]]></Key><Size>1</Size><ETag>e</ETag>\
-                    </Contents><IsTruncated>false</IsTruncated>";
-        assert!(parse_err(&listing(body)).contains("CDATA in Key"));
+        let body = format!(
+            "<Contents><Key><![CDATA[{PREFIX}{FILE}]]></Key><Size>1</Size><ETag>e</ETag>\
+             </Contents><IsTruncated>false</IsTruncated>"
+        );
+        assert!(parse_err(&listing(&body)).contains("CDATA in Key"));
     }
 
     #[test]
     fn test_cdata_size_is_an_error() {
-        let body = "<Contents><Key>Gaia/a.csv.gz</Key><Size><![CDATA[1]]></Size><ETag>e</ETag>\
-                    </Contents><IsTruncated>false</IsTruncated>";
-        assert!(parse_err(&listing(body)).contains("CDATA in Size"));
+        let body = format!(
+            "<Contents><Key>{PREFIX}{FILE}</Key><Size><![CDATA[1]]></Size><ETag>e</ETag>\
+             </Contents><IsTruncated>false</IsTruncated>"
+        );
+        assert!(parse_err(&listing(&body)).contains("CDATA in Size"));
     }
 }

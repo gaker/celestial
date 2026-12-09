@@ -151,15 +151,24 @@ pub(crate) mod tests {
     // Writes Dr3Neighbourhood file 1 of `region` in ESA's layout under `dir`, one row per
     // (DR4 source, DR3 source, probable_match).
     pub(crate) fn write_neighbourhood(dir: &Path, region: &str, rows: &[(i64, i64, bool)]) {
+        let rows: Vec<_> = rows
+            .iter()
+            .map(|&(dr4, dr3, probable)| (Some(dr4), Some(dr3), Some(probable)))
+            .collect();
+        write_rows(dir, region, &rows);
+    }
+
+    // As write_neighbourhood, where None is a null value.
+    fn write_rows(dir: &Path, region: &str, rows: &[(Option<i64>, Option<i64>, Option<bool>)]) {
         let sub = dir.join(format!("data/region={region}/sector_001"));
         fs::create_dir_all(&sub).unwrap();
         let path = sub.join(format!("Dr3Neighbourhood_{region}_001_001.parquet"));
         let mut writer = create_writer(&path, SCHEMA);
         let mut group = writer.next_row_group().unwrap();
-        write_column::<Int64Type>(&mut group, rows.iter().map(|r| Some(r.0)));
-        write_column::<Int64Type>(&mut group, rows.iter().map(|r| Some(r.1)));
+        write_column::<Int64Type>(&mut group, rows.iter().map(|r| r.0));
+        write_column::<Int64Type>(&mut group, rows.iter().map(|r| r.1));
         write_column::<FloatType>(&mut group, rows.iter().map(|_| Some(0.5)));
-        write_column::<BoolType>(&mut group, rows.iter().map(|r| Some(r.2)));
+        write_column::<BoolType>(&mut group, rows.iter().map(|r| r.2));
         group.close().unwrap();
         writer.close().unwrap();
     }
@@ -184,6 +193,27 @@ pub(crate) mod tests {
             dr4_by_dr3: HashMap::from([(10, 100)]),
             no_probable_match: 1,
             several_probable_matches: 1,
+            no_row: 1,
+        };
+        assert_eq!(links, expected);
+    }
+
+    // A row without both IDs is skipped, and a null probable_match is not a probable match.
+    #[test]
+    fn test_null_values_link_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let rows = [
+            (None, Some(10), Some(true)),
+            (Some(100), None, Some(true)),
+            (Some(200), Some(20), None),
+        ];
+        write_rows(dir.path(), "0", &rows);
+        let wanted = HashSet::from([10, 20]);
+        let links = find_links(dir.path(), &wanted, true).unwrap();
+        let expected = Links {
+            dr4_by_dr3: HashMap::new(),
+            no_probable_match: 1,
+            several_probable_matches: 0,
             no_row: 1,
         };
         assert_eq!(links, expected);

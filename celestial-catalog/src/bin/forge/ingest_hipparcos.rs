@@ -401,6 +401,24 @@ mod tests {
     }
 
     #[test]
+    fn test_two_edr3_sources_linked_to_one_dr4_source_share_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let lines = [
+            hip2_line(1, ASTROMETRY, "5.0000"),
+            hip2_line(2, ASTROMETRY, "6.0000"),
+        ];
+        let parsed = parse_lines(dir.path(), &lines);
+        let edr3 = HashMap::from([(1, 10), (2, 20)]);
+        let links = Links {
+            dr4_by_dr3: HashMap::from([(10, 500), (20, 500)]),
+            ..Links::default()
+        };
+        let (unique, shared) = split_matches(&parsed.stars, &chain(&edr3, &links));
+        assert_eq!(unique, HashMap::new());
+        assert_eq!(shared, BTreeSet::from([500]));
+    }
+
+    #[test]
     fn test_star_without_gaia_match_gets_negated_hip_number() {
         let dir = tempfile::tempdir().unwrap();
         let lines = [hip2_line(50176, ASTROMETRY, "5.0000")];

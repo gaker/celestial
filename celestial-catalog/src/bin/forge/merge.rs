@@ -285,12 +285,12 @@ pub(crate) mod tests {
     fn write_inputs(dir: &Path, hip: &[StarRecord], gaia: &[StarRecord]) {
         write_hipparcos(
             dir,
-            header(Kind::Hipparcos, hip.len() as u64, 2016.0, 7.0),
+            header(Kind::Hipparcos, hip.len() as u64, 2017.5, 7.0),
             hip,
         );
         write_file(
             dir,
-            header(Kind::Gaia, gaia.len() as u64, 2016.0, 18.5),
+            header(Kind::Gaia, gaia.len() as u64, 2017.5, 18.5),
             gaia,
         );
     }
@@ -306,7 +306,7 @@ pub(crate) mod tests {
         write_inputs(dir.path(), &hip, &gaia);
         merge(dir.path()).unwrap();
         let (merged, mut reader) = intermediate::open(dir.path(), Kind::Merged).unwrap();
-        assert_eq!(merged, header(Kind::Merged, 2, 2016.0, 18.5));
+        assert_eq!(merged, header(Kind::Merged, 2, 2017.5, 18.5));
         let ids = [0, 1].map(|_| intermediate::read_record(&mut reader).unwrap().source_id);
         assert_eq!(ids, [100, 200]);
     }
@@ -327,7 +327,7 @@ pub(crate) mod tests {
 
     #[test]
     fn test_merge_rejects_shared_matches_from_another_mag_limit() {
-        let shared = header(Kind::SharedMatches, 0, 2016.0, 12.0);
+        let shared = header(Kind::SharedMatches, 0, 2017.5, 12.0);
         assert_rejects_shared_matches(shared, &[]);
     }
 
@@ -340,7 +340,7 @@ pub(crate) mod tests {
     // After ingest-hipparcos, every star on a shared source carries its negated HIP number.
     #[test]
     fn test_merge_rejects_shared_source_that_a_hipparcos_record_carries() {
-        let shared = header(Kind::SharedMatches, 1, 2016.0, 7.0);
+        let shared = header(Kind::SharedMatches, 1, 2017.5, 7.0);
         assert_rejects_shared_matches(shared, &[star(100, 0.0, 0.0, 0.0, 0)]);
     }
 
@@ -360,7 +360,7 @@ pub(crate) mod tests {
         write_inputs(dir.path(), &[], &[]);
         write_hipparcos(
             dir.path(),
-            header(Kind::Hipparcos, 1 << 60, 2016.0, 7.0),
+            header(Kind::Hipparcos, 1 << 60, 2017.5, 7.0),
             &[],
         );
         let err = format!("{:#}", merge(dir.path()).unwrap_err());
@@ -371,7 +371,7 @@ pub(crate) mod tests {
     fn test_merge_rejects_wrong_magic() {
         let dir = tempfile::tempdir().unwrap();
         write_inputs(dir.path(), &[], &[]);
-        write_file(dir.path(), header(Kind::Merged, 0, 2016.0, 18.5), &[]);
+        write_file(dir.path(), header(Kind::Merged, 0, 2017.5, 18.5), &[]);
         fs::rename(
             dir.path().join("merged.bin"),
             dir.path().join("gaia_ingest.bin"),
@@ -407,7 +407,7 @@ pub(crate) mod tests {
         let hip = [star(100, 10.0, 20.0, 3.0, FLAG_SOURCE_HIPPARCOS)];
         let gaia = [star(200, 200.0, -40.0, 15.0, 0)];
         write_hipparcos(dir.path(), header(Kind::Hipparcos, 1, 1991.25, 7.0), &hip);
-        write_file(dir.path(), header(Kind::Gaia, 1, 2016.0, 18.5), &gaia);
+        write_file(dir.path(), header(Kind::Gaia, 1, 2017.5, 18.5), &gaia);
         assert!(merge(dir.path()).is_err());
         assert!(!dir.path().join("merged.bin.tmp").exists());
         assert!(!dir.path().join("merged.bin").exists());
