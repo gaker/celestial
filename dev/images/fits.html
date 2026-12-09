@@ -36,10 +36,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-d431efd1.js";
+            window.path_to_searchindex_js = "../searchindex-55d7bc8f.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-60aac280.js"></script>
+        <script src="../toc-1af05ec6.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -222,9 +222,15 @@ Image::open read 23x17, EXTNAME Some("SCI")
 compressed image reports <code>CompressedImage</code>. <code>Image::open</code> returned the first
 HDU with pixels, the <code>SCI</code> image. The empty primary HDU has no pixels, so it
 was skipped.</p>
-<p><code>get_image_info</code> and <code>read_hdu_with_data</code> reach the images after the first.
-For a compressed HDU they read <code>ZNAXISn</code> and <code>ZBITPIX</code>, and
-<code>read_hdu_with_data</code> decompresses the tiles:</p>
+<p>To read one of the other images, pass an <code>ImageSelector</code> to
+<code>Image::open_selected</code>. <code>ImageSelector::Name("FLT")</code> picks the first HDU whose
+<code>EXTNAME</code> matches, ignoring case, and <code>ImageSelector::Index(2)</code> picks HDU 2.
+You get an <code>Image</code> decoded the same way <code>Image::open</code> decodes the first one,
+with tiles decompressed and <code>BZERO</code> and <code>BSCALE</code> applied. Selecting a table,
+or an HDU with no pixels, is an error.</p>
+<p>To see the stored values instead, use <code>get_image_info</code> and
+<code>read_hdu_with_data</code>. For a compressed HDU they read <code>ZNAXISn</code> and <code>ZBITPIX</code>,
+and <code>read_hdu_with_data</code> decompresses the tiles:</p>
 <pre><code class="language-rust ignore">use celestial_images::fits::io::reader::FitsFile;
 
 fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
@@ -382,7 +388,7 @@ its groups.</p>
 </thead>
 <tbody>
 <tr><td>Primary and <code>IMAGE</code> extension HDUs</td><td>yes</td><td>primary HDU only</td></tr>
-<tr><td>Several image HDUs in one file</td><td>yes</td><td>no</td></tr>
+<tr><td>Several image HDUs in one file</td><td>yes</td><td>yes, uncompressed</td></tr>
 <tr><td>ASCII and binary tables</td><td>yes</td><td>no</td></tr>
 <tr><td>Random groups</td><td>yes</td><td>no</td></tr>
 <tr><td><code>CHECKSUM</code> and <code>DATASUM</code></td><td>yes</td><td>yes</td></tr>
@@ -392,11 +398,21 @@ its groups.</p>
 </tbody>
 </table>
 </div>
-<p>The writers produce one image per file: a primary HDU, or an empty primary HDU
-followed by one compressed image. <code>Image::open</code> returns only the first image
-HDU. <code>FitsFile::read_hdu_with_data</code> reads any image HDU, compressed or not, as
-stored values without <code>BZERO</code> or <code>BSCALE</code> applied. <a href="./fits-compression.html">Tile
+<p><code>AstroImage</code> writes a primary image followed by any number of uncompressed
+image extensions, as <a href="./writing.html">Write a New Image</a> shows. A compressed
+file holds one image: an empty primary HDU followed by the compressed image.
+<code>Image::open</code> returns the first image HDU, and <code>Image::open_selected</code> returns
+any other. <code>FitsFile::read_hdu_with_data</code> reads any image HDU, compressed or
+not, as stored values without <code>BZERO</code> or <code>BSCALE</code> applied. <a href="./fits-compression.html">Tile
 Compression</a> covers what each codec supports.</p>
+<p>An <code>Image</code> read from a FITS file remembers the file’s other HDUs, tables
+included, and saving it to FITS writes them back after the image, byte for
+byte. You can edit a keyword in a multi-extension file and save it without
+losing the rest. The other HDUs don’t follow your edits, though: crop the image
+and a counts extension keeps its old size. Call <code>drop_other_hdus</code> before saving
+when you want the image alone. If the image you opened came from an extension,
+the old primary image moves to an IMAGE extension so it isn’t lost. XISF, PNG
+and TIFF saves write the image alone.</p>
 <h2 id="where-next"><a class="header" href="#where-next">Where next</a></h2>
 <ul>
 <li><a href="./fits-compression.html">Tile Compression</a>: Rice and GZIP tiles, and the

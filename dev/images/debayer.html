@@ -36,10 +36,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-d431efd1.js";
+            window.path_to_searchindex_js = "../searchindex-55d7bc8f.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-60aac280.js"></script>
+        <script src="../toc-1af05ec6.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -278,11 +278,15 @@ BAYERPAT after debayer: None
 <p><code>debayer</code> removes <code>BAYERPAT</code>, <code>XBAYROFF</code> and <code>YBAYROFF</code>, because they describe
 the mosaic and the pixels are RGB now. A program that opened the RGB file and
 still found them might try to debayer it a second time.</p>
-<p>Some capture programs also write <code>ROWORDER = 'BOTTOM-UP'</code>, which means the
-rows are stored bottom row first, or <code>XBAYROFF</code> and <code>YBAYROFF</code>, which shift
-the pattern by a pixel. Either one changes which pattern describes the data
-as stored. <code>debayer</code> doesn’t apply any of them, so adjust the pattern before
-you pass it in: with the rows flipped, <code>RGGB</code> becomes <code>GBRG</code>.</p>
+<p><code>BAYERPAT</code> names the pattern at the top-left corner of the picture, the way
+the sensor maker names it. A file whose rows are stored bottom row first,
+such as a FITS file with <code>ROWORDER = 'BOTTOM-UP'</code> or no <code>ROWORDER</code> at all,
+holds that corner in its last row, so the pattern of the stored rows can
+differ: with an even number of rows, <code>RGGB</code> becomes <code>GBRG</code>. Call
+<code>apply_orientation</code> before <code>debayer</code>, and the pattern in <code>BAYERPAT</code> matches
+the pixels. <a href="./orientation.html">Image Orientation</a> explains why calibration
+comes first. <code>XBAYROFF</code> and <code>YBAYROFF</code> shift the pattern by a pixel, and
+<code>debayer</code> doesn’t apply them, so pick the shifted pattern yourself.</p>
 <h2 id="debayer-ser-frames"><a class="header" href="#debayer-ser-frames">Debayer SER frames</a></h2>
 <p>A color planetary capture stores the pattern in the SER header’s <code>color_id</code>,
 and <code>BayerPattern::from_color_id</code> converts it. For captures deeper than 8 bits,
@@ -361,7 +365,8 @@ than one channel, other axes, or fewer than 2 pixels on a side is an
 <li>The four RGB patterns are supported. CMY sensors and X-Trans sensors, which
 use a 6 x 6 tile, aren’t.</li>
 <li><code>Image::debayer</code> doesn’t read <code>BAYERPAT</code>, <code>ROWORDER</code>, <code>XBAYROFF</code> or
-<code>YBAYROFF</code>. It removes <code>BAYERPAT</code>, <code>XBAYROFF</code> and <code>YBAYROFF</code>.</li>
+<code>YBAYROFF</code>, and debayers the pixels in stored order. It removes <code>BAYERPAT</code>,
+<code>XBAYROFF</code> and <code>YBAYROFF</code>.</li>
 </ul>
 <h2 id="where-next"><a class="header" href="#where-next">Where next</a></h2>
 <ul>

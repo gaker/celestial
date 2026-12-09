@@ -37,10 +37,10 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-d431efd1.js";
+            window.path_to_searchindex_js = "searchindex-55d7bc8f.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-60aac280.js"></script>
+        <script src="toc-1af05ec6.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -4888,17 +4888,17 @@ fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
     let mut img = Image::open("cygnus.fit")?;
     img.set_keyword(Keyword::string("OBSERVER", "A. Observer"));
     img.set_keyword(Keyword::history("Converted to XISF"));
-    img.remove_keyword("ROWORDER");
+    img.remove_keyword("BAYERPAT");
     img.save("cygnus.xisf")?;
 
     let copy = Image::open("cygnus.xisf")?;
     println!("OBSERVER = {:?}", copy.get("OBSERVER").as_str());
-    println!("ROWORDER = {:?}", copy.get("ROWORDER").as_str());
+    println!("BAYERPAT = {:?}", copy.get("BAYERPAT").as_str());
     println!("same pixels: {}", copy.pixels.as_f32() == img.pixels.as_f32());
     Ok(())
 }</code></pre>
 <pre><code class="language-text">OBSERVER = Some("A. Observer")
-ROWORDER = None
+BAYERPAT = None
 same pixels: true
 </code></pre>
 <p><code>save</code> writes the whole file to memory first and then replaces the file on
@@ -5001,15 +5001,166 @@ use <code>FitsFile</code> as <a href="#fits-files">FITS Files</a> shows. To reac
 an XISF file, use <code>XisfFile</code> as <a href="#xisf-files">XISF Files</a> shows.</p>
 <p>With the <code>standard-formats</code> feature, <code>Image</code> also opens and saves PNG and TIFF
 files. They have no header keywords, so <code>keywords</code> comes back empty.</p>
+<p>The pixels come back in the order the file stores them, which isn’t always
+the order a viewer shows them in: a FITS file usually holds its bottom row
+first. <code>orientation()</code> says how to turn them into the picture, and
+<a href="#image-orientation">Image Orientation</a> covers when to apply it.</p>
 <h2 id="where-next-24"><a class="header" href="#where-next-24">Where next</a></h2>
 <ul>
 <li><a href="#write-a-new-image">Write a New Image</a>: build a FITS or XISF file from a pixel
 buffer, with metadata and a WCS.</li>
 <li><a href="#fits-files">FITS Files</a> and <a href="#xisf-files">XISF Files</a>: what each format stores
 and what the crate supports.</li>
+<li><a href="#image-orientation">Image Orientation</a>: put the pixels in display order.</li>
 <li><a href="#debayering">Debayering</a>: turn a one-shot color camera’s raw frame into
 RGB.</li>
 <li><a href="#solve-your-first-image">Solve Your First Image</a>: plate-solve an <code>Image</code>.</li>
+</ul>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="image-orientation"><a class="header" href="#image-orientation">Image Orientation</a></h1>
+<p>Two files of the same field can hold their rows in opposite orders. FITS
+puts the first row at the bottom of the picture, so a viewer draws row 1 last,
+but many capture programs write the top row first and say so with
+<code>ROWORDER = 'TOP-DOWN'</code>. XISF and TIFF files can go further and ask the viewer
+to rotate or mirror the image. If you draw the pixels in the order they come
+back, some of your frames show up upside down.</p>
+<p><code>Image::open</code> always returns pixels in the order the file stores them, and
+<code>orientation()</code> tells you how a viewer would turn them into the picture. When
+you want the picture itself, <code>apply_orientation</code> moves the pixels and rewrites
+the cards that point at them:</p>
+<pre><code class="language-rust ignore">use celestial_images::fits::header::keywords::Keyword;
+use celestial_images::formats::astro_image::AstroImage;
+use celestial_images::formats::image::Image;
+use celestial_wcs::builder::WcsBuilder;
+use celestial_wcs::spherical::Projection;
+
+fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
+    // A capture program's raw frame: no ROWORDER card, so row 1 is the bottom row
+    let raw = vec![1000u16; 4144 * 2822];
+    let wcs = WcsBuilder::new()
+        .crpix(2072.5, 1000.0)
+        .crval(314.75, 44.5)
+        .cd_matrix([[-2.2e-4, 0.0], [0.0, 2.2e-4]])
+        .projection(Projection::tan())
+        .build()?;
+    AstroImage::new(&amp;raw, [4144, 2822])
+        .keyword(Keyword::string("BAYERPAT", "RGGB"))
+        .wcs(&amp;wcs)
+        .write_fits("light_0001.fits")?;
+
+    let mut light = Image::open("light_0001.fits")?;
+    println!("orientation: {:?}", light.orientation());
+    println!(
+        "before: BAYERPAT = {:?}, CRPIX2 = {:?}, CD2_2 = {:?}",
+        light.get("BAYERPAT").as_str(),
+        light.get("CRPIX2").as_f64(),
+        light.get("CD2_2").as_f64()
+    );
+
+    light.apply_orientation()?;
+    println!("orientation: {:?}", light.orientation());
+    println!(
+        "after:  BAYERPAT = {:?}, CRPIX2 = {:?}, CD2_2 = {:?}",
+        light.get("BAYERPAT").as_str(),
+        light.get("CRPIX2").as_f64(),
+        light.get("CD2_2").as_f64()
+    );
+    Ok(())
+}</code></pre>
+<pre><code class="language-text">orientation: FlipVertical
+before: BAYERPAT = Some("RGGB"), CRPIX2 = Some(1000.0), CD2_2 = Some(0.00022)
+orientation: Identity
+after:  BAYERPAT = Some("RGGB"), CRPIX2 = Some(1823.0), CD2_2 = Some(-0.00022)
+</code></pre>
+<p>After the flip, row 0 in memory is the top of the picture, and the WCS still
+puts every star at the same sky position. <code>BAYERPAT</code> doesn’t change, because
+it already named the pattern of the picture rather than of the stored rows.
+<code>Identity</code> means the stored order is already the display order.</p>
+<h2 id="when-to-apply-it-and-when-not-to"><a class="header" href="#when-to-apply-it-and-when-not-to">When to apply it, and when not to</a></h2>
+<p>Calibration needs the stored order. A master dark or flat lines up with a
+light frame pixel for pixel only as both were read off the sensor, so subtract
+and divide before you reorient anything. The XISF specification asks the same
+of its readers: orientation is for showing an image, not for processing that
+depends on where each pixel sits.</p>
+<p>Apply it when you want the picture: to display a frame, to export it, or to
+hand a stack to a program that ignores row order. Frames from the same camera
+and capture program share one orientation, so you can register and stack them
+in stored order and orient the result once.</p>
+<h2 id="where-each-format-records-it"><a class="header" href="#where-each-format-records-it">Where each format records it</a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Format</th><th>Where</th><th>Without it</th></tr>
+</thead>
+<tbody>
+<tr><td>FITS</td><td><code>ROWORDER = 'TOP-DOWN'</code> or <code>'BOTTOM-UP'</code></td><td><code>FlipVertical</code></td></tr>
+<tr><td>XISF</td><td>the Image element’s <code>orientation</code></td><td><code>Identity</code></td></tr>
+<tr><td>TIFF</td><td>the Orientation tag, values 1 to 8</td><td><code>Identity</code></td></tr>
+<tr><td>PNG</td><td>nowhere</td><td><code>Identity</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>A FITS file without <code>ROWORDER</code> follows the FITS convention, row 1 at the
+bottom, which is why the frame above opened as <code>FlipVertical</code>. <code>ROWORDER</code>
+values are matched without regard to case or trailing spaces, and any other
+value makes <code>Image::open</code> return an error, since guessing would flip the
+colours of a Bayer frame without warning.</p>
+<p>XISF and TIFF can also record rotations and mirror images, so <code>Orientation</code>
+has eight variants: <code>Identity</code>, <code>FlipHorizontal</code>, <code>FlipVertical</code>, <code>Rotate180</code>,
+<code>Rotate90Ccw</code>, <code>Rotate90Cw</code>, <code>Transpose</code> and <code>Transverse</code>. The quarter turns
+swap width and height when you apply them.</p>
+<h2 id="save-keeps-the-orientation"><a class="header" href="#save-keeps-the-orientation">Save keeps the orientation</a></h2>
+<p><code>save</code> records the orientation the same way the format reads it, so a file
+you open and save comes back the way it went in:</p>
+<ul>
+<li>FITS writes <code>ROWORDER = 'TOP-DOWN'</code> for an <code>Identity</code> image. A bottom-up
+image keeps its <code>ROWORDER</code> card if it had one, and gets none if it didn’t.
+FITS has no card for a rotation or a mirror image, so saving one as FITS is
+an error until you call <code>apply_orientation</code>.</li>
+<li>XISF writes the <code>orientation</code> attribute, and TIFF writes the Orientation
+tag.</li>
+<li>PNG can’t record an orientation, so <code>save</code> writes the pixels in display
+order.</li>
+</ul>
+<p><code>Image::new</code> starts as <code>Identity</code>, the order camera drivers deliver. If your
+buffer has the bottom row first, call <code>set_orientation(Orientation::FlipVertical)</code>
+before you save. <code>AstroImage</code> doesn’t track an orientation: it writes the
+keywords you give it, so add <code>ROWORDER</code> yourself.</p>
+<h2 id="what-apply_orientation-rewrites"><a class="header" href="#what-apply_orientation-rewrites">What <code>apply_orientation</code> rewrites</a></h2>
+<p>These cards follow the pixels:</p>
+<ul>
+<li>the WCS: <code>CRPIXj</code>, the <code>CD</code> and <code>PC</code> matrices, <code>CDELTi</code> with <code>CROTA2</code>, and
+the SIP polynomials <code>A</code>, <code>B</code>, <code>AP</code> and <code>BP</code>. A header with <code>CDELTi</code> alone
+keeps that form, and a quarter turn adds <code>CROTA2</code>;</li>
+<li>after a quarter turn, <code>XBINNING</code> and <code>YBINNING</code>, and <code>XPIXSZ</code> and <code>YPIXSZ</code>,
+trade values;</li>
+<li><code>ROWORDER</code>, if present, becomes <code>'TOP-DOWN'</code>.</li>
+</ul>
+<p><code>BAYERPAT</code>, <code>XBAYROFF</code> and <code>YBAYROFF</code> stay as they are. Capture programs
+write the pattern the way the sensor maker names it, for the top-left corner
+of the picture, and Siril reads it the same way. Once the pixels are in
+display order, the pattern describes them directly.</p>
+<p>Some cards hold pixel coordinates that <code>apply_orientation</code> has no rule for.
+Rather than leave them describing pixels that moved, it returns an error and
+leaves the image as it was. Remove them first if you don’t need them:</p>
+<ul>
+<li>an alternate WCS, such as <code>CRPIX1A</code>;</li>
+<li>IRAF’s <code>LTV</code> and <code>LTM</code> cards and the CCD sections <code>DATASEC</code>, <code>TRIMSEC</code>,
+<code>BIASSEC</code>, <code>CCDSEC</code> and <code>DETSEC</code>;</li>
+<li>WCS Paper IV distortions (<code>CPDIS</code>, <code>D2IMDIS</code>, <code>DP</code>, <code>DQ</code>) and the Digitized
+Sky Survey’s <code>CNPIX</code>;</li>
+<li>a non-zero <code>XORGSUBF</code> or <code>YORGSUBF</code>;</li>
+<li><code>CROTA2</code> beside a <code>PC</code> matrix, which the WCS standard doesn’t allow;</li>
+<li>XISF astrometric solution properties that didn’t become WCS cards, such as
+a spline solution.</li>
+</ul>
+<h2 id="where-next-25"><a class="header" href="#where-next-25">Where next</a></h2>
+<ul>
+<li><a href="#debayering">Debayering</a>: turn a mosaic into RGB once the frame is
+oriented.</li>
+<li><a href="#fits-files">FITS Files</a>: the other cards a FITS save writes.</li>
+<li><a href="#pixels-and-sky-coordinates">Pixels and Sky Coordinates</a>: use the rewritten
+WCS.</li>
 </ul>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="write-a-new-image"><a class="header" href="#write-a-new-image">Write a New Image</a></h1>
@@ -5142,7 +5293,7 @@ type of the same width with the other signedness, plus a <code>BZERO</code> offs
 <code>write_fits</code> shifts each sample and writes <code>BZERO</code> for you. A <code>Vec&lt;u16&gt;</code> from
 a camera driver comes back from <code>Image::open</code> as <code>U16</code>. Since <code>write_fits</code>
 sets <code>BZERO</code> itself, a <code>BZERO</code> or <code>BSCALE</code> keyword you pass with one of these
-types is an error. <code>u64</code> samples can’t be tile-compressed.</p>
+types is an error. <code>i64</code> and <code>u64</code> samples can’t be tile-compressed.</p>
 <p>A multi-channel buffer must be planar: every red sample, then every green,
 then every blue, with <code>dimensions</code> of <code>[width, height, 3]</code>. That’s the order
 both formats store. An <code>Image</code> holds RGB interleaved instead, so pick the type
@@ -5181,9 +5332,78 @@ GAIN     = Some(Real(100.0))
 XBINNING = Some(Integer(1))
 </code></pre>
 <p><code>Image::save</code> writes <code>DATASUM</code> and <code>CHECKSUM</code> cards, as <code>write_fits</code> does.
-A file saved again gets fresh cards in place of the old ones.</p>
+A file saved again gets fresh cards in place of the old ones. It also writes
+<code>ROWORDER = 'TOP-DOWN'</code>, since <code>Image::new</code> takes the top row first, as
+camera drivers deliver it. A buffer with the bottom row first needs
+<code>set_orientation</code>, which <a href="#image-orientation">Image Orientation</a> describes.</p>
 <p>To write a WCS into an <code>Image</code>, add the cards from <code>wcs.to_keywords()</code> with
 <code>set_keyword</code>. Each <code>WcsKeyword</code> converts into a <code>Keyword</code> with <code>From</code>.</p>
+<h2 id="keep-extra-images-in-the-same-file"><a class="header" href="#keep-extra-images-in-the-same-file">Keep extra images in the same file</a></h2>
+<p>A stack often comes with a second array that belongs to it, such as how many
+frames contributed to each pixel. FITS keeps arrays like that in IMAGE
+extensions after the primary image, so the stack and its counts travel as one
+file. Add each one with <code>.extension</code>:</p>
+<pre><code class="language-rust ignore">use celestial_images::fits::header::keywords::Keyword;
+use celestial_images::fits::io::reader::FitsFile;
+use celestial_images::formats::astro_image::AstroImage;
+use celestial_images::formats::image::{Image, ImageSelector};
+use celestial_images::formats::image_extension::ImageExtension;
+
+fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
+    // A stacked frame and, for each pixel, how many frames contributed to it
+    let stack = vec![0.1f32; 1600 * 1200];
+    let counts = vec![12u32; 1600 * 1200];
+
+    AstroImage::new(&amp;stack, [1600, 1200])
+        .keyword(Keyword::integer("NCOMBINE", 12).with_comment("frames stacked"))
+        .extension(ImageExtension::new(&amp;counts, [1600, 1200]).name("COUNTS"))
+        .write_fits("m81_stack.fits")?;
+
+    let mut fits = FitsFile::open("m81_stack.fits")?;
+    for index in 0..fits.num_hdus() {
+        let header = fits.get_header(index)?;
+        println!(
+            "HDU {index}: EXTNAME = {:?}, BITPIX = {:?}, BZERO = {:?}, checksums valid: {}",
+            header.get("EXTNAME").as_str(),
+            header.get("BITPIX").as_i64(),
+            header.get("BZERO").as_i64(),
+            fits.validate_hdu_checksum(index)?.all_valid()
+        );
+    }
+
+    let counts = Image::open_selected("m81_stack.fits", ImageSelector::Name("COUNTS"))?;
+    println!(
+        "COUNTS: {}x{}, first {:?}",
+        counts.width(),
+        counts.height(),
+        counts.pixels.as_u32().map(|c| c[0])
+    );
+    Ok(())
+}</code></pre>
+<pre><code class="language-text">HDU 0: EXTNAME = None, BITPIX = Some(-32), BZERO = None, checksums valid: true
+HDU 1: EXTNAME = Some("COUNTS"), BITPIX = Some(32), BZERO = Some(2147483648), checksums valid: true
+COUNTS: 1600x1200, first Some(12)
+</code></pre>
+<p>An extension takes any type <code>write_fits</code> takes, and its own keywords through
+<code>keyword</code> and <code>keywords</code>. <code>name</code> sets <code>EXTNAME</code>, which is how other programs
+find the extension. Its samples are stored the same way as the primary
+image’s, so the <code>u32</code> counts get <code>BZERO = 2147483648</code>, and each HDU gets its
+own checksums. Extensions are written in the order you add them.</p>
+<p><code>Image::open</code> reads the primary image. <code>Image::open_selected</code> reads any other
+image by <code>EXTNAME</code> or by HDU index, with <code>BZERO</code> applied, so the counts come
+back as <code>u32</code>. <a href="#fits-files">FITS Files</a> has more on reading files that hold
+several images.</p>
+<p><code>write_xisf</code> and <code>write_to</code> with <code>.xisf</code> write each extension as a later
+<code>Image</code> element, with its keywords, and <code>name</code> sets the element’s <code>id</code>. XISF
+has no signed integer samples, so an <code>i8</code>, <code>i16</code>, <code>i32</code> or <code>i64</code> extension is
+an error there, and an XISF id must be a letter or underscore followed by
+letters, digits and underscores. Extensions can’t follow a tile-compressed
+FITS image. In each of these cases nothing is written, so the extra arrays are
+never dropped without warning.</p>
+<p>XISF records the range an image’s samples are drawn in as its <code>bounds</code>. By
+default that’s the range of the data. <code>.xisf_bounds(lower, upper)</code> sets it
+instead, for example <code>0.0</code> to the full scale of a stack. FITS has no such
+attribute, so <code>write_fits</code> ignores it.</p>
 <h2 id="compress-the-output"><a class="header" href="#compress-the-output">Compress the output</a></h2>
 <p>Both writers can tile-compress a FITS file. On <code>AstroImage</code>, call
 <code>.compressed(CompressionAlgorithm::Rice)</code> before <code>write_fits</code> or <code>write_to</code>,
@@ -5191,7 +5411,7 @@ and optionally <code>.tile_size(width, height)</code>. On <code>Image</code>, ca
 <code>save_fits_compressed(path, algorithm, tile_size)</code> instead of <code>save</code>. For
 XISF, <code>XisfWriter</code> compresses data blocks. <a href="#tile-compression">Tile
 Compression</a> and <a href="#xisf-files">XISF Files</a> cover both.</p>
-<h2 id="where-next-25"><a class="header" href="#where-next-25">Where next</a></h2>
+<h2 id="where-next-26"><a class="header" href="#where-next-26">Where next</a></h2>
 <ul>
 <li><a href="#tile-compression">Tile Compression</a>: shrink 16-bit frames without
 losing a bit.</li>
@@ -5248,9 +5468,15 @@ Image::open read 23x17, EXTNAME Some("SCI")
 compressed image reports <code>CompressedImage</code>. <code>Image::open</code> returned the first
 HDU with pixels, the <code>SCI</code> image. The empty primary HDU has no pixels, so it
 was skipped.</p>
-<p><code>get_image_info</code> and <code>read_hdu_with_data</code> reach the images after the first.
-For a compressed HDU they read <code>ZNAXISn</code> and <code>ZBITPIX</code>, and
-<code>read_hdu_with_data</code> decompresses the tiles:</p>
+<p>To read one of the other images, pass an <code>ImageSelector</code> to
+<code>Image::open_selected</code>. <code>ImageSelector::Name("FLT")</code> picks the first HDU whose
+<code>EXTNAME</code> matches, ignoring case, and <code>ImageSelector::Index(2)</code> picks HDU 2.
+You get an <code>Image</code> decoded the same way <code>Image::open</code> decodes the first one,
+with tiles decompressed and <code>BZERO</code> and <code>BSCALE</code> applied. Selecting a table,
+or an HDU with no pixels, is an error.</p>
+<p>To see the stored values instead, use <code>get_image_info</code> and
+<code>read_hdu_with_data</code>. For a compressed HDU they read <code>ZNAXISn</code> and <code>ZBITPIX</code>,
+and <code>read_hdu_with_data</code> decompresses the tiles:</p>
 <pre><code class="language-rust ignore">use celestial_images::fits::io::reader::FitsFile;
 
 fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
@@ -5408,7 +5634,7 @@ its groups.</p>
 </thead>
 <tbody>
 <tr><td>Primary and <code>IMAGE</code> extension HDUs</td><td>yes</td><td>primary HDU only</td></tr>
-<tr><td>Several image HDUs in one file</td><td>yes</td><td>no</td></tr>
+<tr><td>Several image HDUs in one file</td><td>yes</td><td>yes, uncompressed</td></tr>
 <tr><td>ASCII and binary tables</td><td>yes</td><td>no</td></tr>
 <tr><td>Random groups</td><td>yes</td><td>no</td></tr>
 <tr><td><code>CHECKSUM</code> and <code>DATASUM</code></td><td>yes</td><td>yes</td></tr>
@@ -5418,12 +5644,22 @@ its groups.</p>
 </tbody>
 </table>
 </div>
-<p>The writers produce one image per file: a primary HDU, or an empty primary HDU
-followed by one compressed image. <code>Image::open</code> returns only the first image
-HDU. <code>FitsFile::read_hdu_with_data</code> reads any image HDU, compressed or not, as
-stored values without <code>BZERO</code> or <code>BSCALE</code> applied. <a href="#tile-compression">Tile
+<p><code>AstroImage</code> writes a primary image followed by any number of uncompressed
+image extensions, as <a href="#write-a-new-image">Write a New Image</a> shows. A compressed
+file holds one image: an empty primary HDU followed by the compressed image.
+<code>Image::open</code> returns the first image HDU, and <code>Image::open_selected</code> returns
+any other. <code>FitsFile::read_hdu_with_data</code> reads any image HDU, compressed or
+not, as stored values without <code>BZERO</code> or <code>BSCALE</code> applied. <a href="#tile-compression">Tile
 Compression</a> covers what each codec supports.</p>
-<h2 id="where-next-26"><a class="header" href="#where-next-26">Where next</a></h2>
+<p>An <code>Image</code> read from a FITS file remembers the file’s other HDUs, tables
+included, and saving it to FITS writes them back after the image, byte for
+byte. You can edit a keyword in a multi-extension file and save it without
+losing the rest. The other HDUs don’t follow your edits, though: crop the image
+and a counts extension keeps its old size. Call <code>drop_other_hdus</code> before saving
+when you want the image alone. If the image you opened came from an extension,
+the old primary image moves to an IMAGE extension so it isn’t lost. XISF, PNG
+and TIFF saves write the image alone.</p>
+<h2 id="where-next-27"><a class="header" href="#where-next-27">Where next</a></h2>
 <ul>
 <li><a href="#tile-compression">Tile Compression</a>: Rice and GZIP tiles, and the
 tradeoffs between them.</li>
@@ -5563,24 +5799,23 @@ FITS error: Unsupported compression: HCOMPRESS_1 tiles cannot be read
 </thead>
 <tbody>
 <tr><td><code>RICE_1</code></td><td>yes</td><td>8, 16 and 32-bit integers</td></tr>
-<tr><td><code>GZIP_1</code>, <code>GZIP_2</code></td><td>yes</td><td>every type except <code>U64</code></td></tr>
+<tr><td><code>GZIP_1</code>, <code>GZIP_2</code></td><td>yes</td><td>every type except <code>U64</code> and <code>I64</code></td></tr>
 <tr><td><code>NOCOMPRESS</code></td><td>yes</td><td>no</td></tr>
 <tr><td>Quantized floats</td><td>yes</td><td>no</td></tr>
 <tr><td><code>HCOMPRESS_1</code>, <code>PLIO_1</code></td><td>no</td><td>no</td></tr>
 </tbody>
 </table>
 </div>
-<p>Unsigned 64-bit images aren’t written compressed with any codec, because
-other FITS readers don’t decode those tiles to the same values. Save them
-uncompressed.</p>
-<p><code>Image::open</code> decompresses only the first image in a file. A file with several
+<p>64-bit integer images, <code>U64</code> and <code>I64</code>, aren’t written compressed with any
+codec, because cfitsio and the tools built on it can’t decode those tiles.
+Save them uncompressed.</p>
+<p><code>Image::open</code> decompresses the first image in a file. A file with several
 compressed images, such as <code>mef.fits.fz</code> in <a href="#fits-files">FITS Files</a>, gives you
-the first one through <code>Image</code>, and the rest through
-<code>FitsFile::read_hdu_with_data</code>.</p>
+the others through <code>Image::open_selected</code>, by <code>EXTNAME</code> or HDU index.</p>
 <p><code>Image::save</code> picks the format from the extension, and <code>.fz</code> isn’t one it
 knows. Save compressed files with <code>save_fits_compressed</code>, which takes any path.
 <code>Image::open</code> recognizes a <code>.fits.fz</code> file from its first bytes.</p>
-<h2 id="where-next-27"><a class="header" href="#where-next-27">Where next</a></h2>
+<h2 id="where-next-28"><a class="header" href="#where-next-28">Where next</a></h2>
 <ul>
 <li><a href="#fits-files">FITS Files</a>: HDUs, header keywords and how <code>BZERO</code> maps to pixel
 types.</li>
@@ -5871,7 +6106,7 @@ can interpret, and <code>Image::save</code> writes them back. A property left ou
 the list, as described under <a href="#keywords-and-properties">Keywords and
 properties</a>, is lost.</li>
 </ul>
-<h2 id="where-next-28"><a class="header" href="#where-next-28">Where next</a></h2>
+<h2 id="where-next-29"><a class="header" href="#where-next-29">Where next</a></h2>
 <ul>
 <li><a href="#open-and-save-images">Open and Save Images</a>: the format-agnostic <code>Image</code>
 type.</li>
@@ -5984,11 +6219,15 @@ BAYERPAT after debayer: None
 <p><code>debayer</code> removes <code>BAYERPAT</code>, <code>XBAYROFF</code> and <code>YBAYROFF</code>, because they describe
 the mosaic and the pixels are RGB now. A program that opened the RGB file and
 still found them might try to debayer it a second time.</p>
-<p>Some capture programs also write <code>ROWORDER = 'BOTTOM-UP'</code>, which means the
-rows are stored bottom row first, or <code>XBAYROFF</code> and <code>YBAYROFF</code>, which shift
-the pattern by a pixel. Either one changes which pattern describes the data
-as stored. <code>debayer</code> doesn’t apply any of them, so adjust the pattern before
-you pass it in: with the rows flipped, <code>RGGB</code> becomes <code>GBRG</code>.</p>
+<p><code>BAYERPAT</code> names the pattern at the top-left corner of the picture, the way
+the sensor maker names it. A file whose rows are stored bottom row first,
+such as a FITS file with <code>ROWORDER = 'BOTTOM-UP'</code> or no <code>ROWORDER</code> at all,
+holds that corner in its last row, so the pattern of the stored rows can
+differ: with an even number of rows, <code>RGGB</code> becomes <code>GBRG</code>. Call
+<code>apply_orientation</code> before <code>debayer</code>, and the pattern in <code>BAYERPAT</code> matches
+the pixels. <a href="#image-orientation">Image Orientation</a> explains why calibration
+comes first. <code>XBAYROFF</code> and <code>YBAYROFF</code> shift the pattern by a pixel, and
+<code>debayer</code> doesn’t apply them, so pick the shifted pattern yourself.</p>
 <h2 id="debayer-ser-frames"><a class="header" href="#debayer-ser-frames">Debayer SER frames</a></h2>
 <p>A color planetary capture stores the pattern in the SER header’s <code>color_id</code>,
 and <code>BayerPattern::from_color_id</code> converts it. For captures deeper than 8 bits,
@@ -6067,9 +6306,10 @@ than one channel, other axes, or fewer than 2 pixels on a side is an
 <li>The four RGB patterns are supported. CMY sensors and X-Trans sensors, which
 use a 6 x 6 tile, aren’t.</li>
 <li><code>Image::debayer</code> doesn’t read <code>BAYERPAT</code>, <code>ROWORDER</code>, <code>XBAYROFF</code> or
-<code>YBAYROFF</code>. It removes <code>BAYERPAT</code>, <code>XBAYROFF</code> and <code>YBAYROFF</code>.</li>
+<code>YBAYROFF</code>, and debayers the pixels in stored order. It removes <code>BAYERPAT</code>,
+<code>XBAYROFF</code> and <code>YBAYROFF</code>.</li>
 </ul>
-<h2 id="where-next-29"><a class="header" href="#where-next-29">Where next</a></h2>
+<h2 id="where-next-30"><a class="header" href="#where-next-30">Where next</a></h2>
 <ul>
 <li><a href="#stretching-for-display">Stretching for Display</a>: make a linear RGB image visible on
 screen.</li>
@@ -6217,7 +6457,7 @@ fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
 </code></pre>
 <p>One threshold then means the same thing on a bright frame and a dark one,
 which is what source detection wants.</p>
-<h2 id="where-next-30"><a class="header" href="#where-next-30">Where next</a></h2>
+<h2 id="where-next-31"><a class="header" href="#where-next-31">Where next</a></h2>
 <ul>
 <li><a href="#debayering">Debayering</a>: turn a raw color mosaic into RGB before you
 stretch it.</li>
@@ -6350,7 +6590,7 @@ unaffected. It keeps reading the file it opened.</li>
 the file sits on a drive that may be unplugged while you read, use only the
 methods that copy, so a lost drive is an error and not a crash. To work on a
 file that may be rewritten in place, copy it first and open the copy.</p>
-<h2 id="where-next-31"><a class="header" href="#where-next-31">Where next</a></h2>
+<h2 id="where-next-32"><a class="header" href="#where-next-32">Where next</a></h2>
 <ul>
 <li><a href="#debayering">Debayering</a>: turn the frames of a color capture into RGB.</li>
 <li><a href="#stretching-for-display">Stretching for Display</a>: make a stacked result visible on

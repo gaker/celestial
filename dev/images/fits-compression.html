@@ -36,10 +36,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-d431efd1.js";
+            window.path_to_searchindex_js = "../searchindex-55d7bc8f.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-60aac280.js"></script>
+        <script src="../toc-1af05ec6.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -306,20 +306,19 @@ FITS error: Unsupported compression: HCOMPRESS_1 tiles cannot be read
 </thead>
 <tbody>
 <tr><td><code>RICE_1</code></td><td>yes</td><td>8, 16 and 32-bit integers</td></tr>
-<tr><td><code>GZIP_1</code>, <code>GZIP_2</code></td><td>yes</td><td>every type except <code>U64</code></td></tr>
+<tr><td><code>GZIP_1</code>, <code>GZIP_2</code></td><td>yes</td><td>every type except <code>U64</code> and <code>I64</code></td></tr>
 <tr><td><code>NOCOMPRESS</code></td><td>yes</td><td>no</td></tr>
 <tr><td>Quantized floats</td><td>yes</td><td>no</td></tr>
 <tr><td><code>HCOMPRESS_1</code>, <code>PLIO_1</code></td><td>no</td><td>no</td></tr>
 </tbody>
 </table>
 </div>
-<p>Unsigned 64-bit images aren’t written compressed with any codec, because
-other FITS readers don’t decode those tiles to the same values. Save them
-uncompressed.</p>
-<p><code>Image::open</code> decompresses only the first image in a file. A file with several
+<p>64-bit integer images, <code>U64</code> and <code>I64</code>, aren’t written compressed with any
+codec, because cfitsio and the tools built on it can’t decode those tiles.
+Save them uncompressed.</p>
+<p><code>Image::open</code> decompresses the first image in a file. A file with several
 compressed images, such as <code>mef.fits.fz</code> in <a href="./fits.html">FITS Files</a>, gives you
-the first one through <code>Image</code>, and the rest through
-<code>FitsFile::read_hdu_with_data</code>.</p>
+the others through <code>Image::open_selected</code>, by <code>EXTNAME</code> or HDU index.</p>
 <p><code>Image::save</code> picks the format from the extension, and <code>.fz</code> isn’t one it
 knows. Save compressed files with <code>save_fits_compressed</code>, which takes any path.
 <code>Image::open</code> recognizes a <code>.fits.fz</code> file from its first bytes.</p>

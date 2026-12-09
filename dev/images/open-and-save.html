@@ -36,10 +36,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-d431efd1.js";
+            window.path_to_searchindex_js = "../searchindex-55d7bc8f.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-60aac280.js"></script>
+        <script src="../toc-1af05ec6.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -259,17 +259,17 @@ fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
     let mut img = Image::open("cygnus.fit")?;
     img.set_keyword(Keyword::string("OBSERVER", "A. Observer"));
     img.set_keyword(Keyword::history("Converted to XISF"));
-    img.remove_keyword("ROWORDER");
+    img.remove_keyword("BAYERPAT");
     img.save("cygnus.xisf")?;
 
     let copy = Image::open("cygnus.xisf")?;
     println!("OBSERVER = {:?}", copy.get("OBSERVER").as_str());
-    println!("ROWORDER = {:?}", copy.get("ROWORDER").as_str());
+    println!("BAYERPAT = {:?}", copy.get("BAYERPAT").as_str());
     println!("same pixels: {}", copy.pixels.as_f32() == img.pixels.as_f32());
     Ok(())
 }</code></pre>
 <pre><code class="language-text">OBSERVER = Some("A. Observer")
-ROWORDER = None
+BAYERPAT = None
 same pixels: true
 </code></pre>
 <p><code>save</code> writes the whole file to memory first and then replaces the file on
@@ -372,12 +372,17 @@ use <code>FitsFile</code> as <a href="./fits.html">FITS Files</a> shows. To reac
 an XISF file, use <code>XisfFile</code> as <a href="./xisf.html">XISF Files</a> shows.</p>
 <p>With the <code>standard-formats</code> feature, <code>Image</code> also opens and saves PNG and TIFF
 files. They have no header keywords, so <code>keywords</code> comes back empty.</p>
+<p>The pixels come back in the order the file stores them, which isn’t always
+the order a viewer shows them in: a FITS file usually holds its bottom row
+first. <code>orientation()</code> says how to turn them into the picture, and
+<a href="./orientation.html">Image Orientation</a> covers when to apply it.</p>
 <h2 id="where-next"><a class="header" href="#where-next">Where next</a></h2>
 <ul>
 <li><a href="./writing.html">Write a New Image</a>: build a FITS or XISF file from a pixel
 buffer, with metadata and a WCS.</li>
 <li><a href="./fits.html">FITS Files</a> and <a href="./xisf.html">XISF Files</a>: what each format stores
 and what the crate supports.</li>
+<li><a href="./orientation.html">Image Orientation</a>: put the pixels in display order.</li>
 <li><a href="./debayer.html">Debayering</a>: turn a one-shot color camera’s raw frame into
 RGB.</li>
 <li><a href="../solver/first-solve.html">Solve Your First Image</a>: plate-solve an <code>Image</code>.</li>
@@ -391,7 +396,7 @@ RGB.</li>
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
-                            <a rel="next prefetch" href="../images/writing.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                            <a rel="next prefetch" href="../images/orientation.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                             </a>
 
@@ -405,7 +410,7 @@ RGB.</li>
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
-                    <a rel="next prefetch" href="../images/writing.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                    <a rel="next prefetch" href="../images/orientation.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                     </a>
             </nav>

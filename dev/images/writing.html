@@ -36,10 +36,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-d431efd1.js";
+            window.path_to_searchindex_js = "../searchindex-55d7bc8f.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-60aac280.js"></script>
+        <script src="../toc-1af05ec6.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -305,7 +305,7 @@ type of the same width with the other signedness, plus a <code>BZERO</code> offs
 <code>write_fits</code> shifts each sample and writes <code>BZERO</code> for you. A <code>Vec&lt;u16&gt;</code> from
 a camera driver comes back from <code>Image::open</code> as <code>U16</code>. Since <code>write_fits</code>
 sets <code>BZERO</code> itself, a <code>BZERO</code> or <code>BSCALE</code> keyword you pass with one of these
-types is an error. <code>u64</code> samples can’t be tile-compressed.</p>
+types is an error. <code>i64</code> and <code>u64</code> samples can’t be tile-compressed.</p>
 <p>A multi-channel buffer must be planar: every red sample, then every green,
 then every blue, with <code>dimensions</code> of <code>[width, height, 3]</code>. That’s the order
 both formats store. An <code>Image</code> holds RGB interleaved instead, so pick the type
@@ -344,9 +344,78 @@ GAIN     = Some(Real(100.0))
 XBINNING = Some(Integer(1))
 </code></pre>
 <p><code>Image::save</code> writes <code>DATASUM</code> and <code>CHECKSUM</code> cards, as <code>write_fits</code> does.
-A file saved again gets fresh cards in place of the old ones.</p>
+A file saved again gets fresh cards in place of the old ones. It also writes
+<code>ROWORDER = 'TOP-DOWN'</code>, since <code>Image::new</code> takes the top row first, as
+camera drivers deliver it. A buffer with the bottom row first needs
+<code>set_orientation</code>, which <a href="./orientation.html">Image Orientation</a> describes.</p>
 <p>To write a WCS into an <code>Image</code>, add the cards from <code>wcs.to_keywords()</code> with
 <code>set_keyword</code>. Each <code>WcsKeyword</code> converts into a <code>Keyword</code> with <code>From</code>.</p>
+<h2 id="keep-extra-images-in-the-same-file"><a class="header" href="#keep-extra-images-in-the-same-file">Keep extra images in the same file</a></h2>
+<p>A stack often comes with a second array that belongs to it, such as how many
+frames contributed to each pixel. FITS keeps arrays like that in IMAGE
+extensions after the primary image, so the stack and its counts travel as one
+file. Add each one with <code>.extension</code>:</p>
+<pre><code class="language-rust ignore">use celestial_images::fits::header::keywords::Keyword;
+use celestial_images::fits::io::reader::FitsFile;
+use celestial_images::formats::astro_image::AstroImage;
+use celestial_images::formats::image::{Image, ImageSelector};
+use celestial_images::formats::image_extension::ImageExtension;
+
+fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
+    // A stacked frame and, for each pixel, how many frames contributed to it
+    let stack = vec![0.1f32; 1600 * 1200];
+    let counts = vec![12u32; 1600 * 1200];
+
+    AstroImage::new(&amp;stack, [1600, 1200])
+        .keyword(Keyword::integer("NCOMBINE", 12).with_comment("frames stacked"))
+        .extension(ImageExtension::new(&amp;counts, [1600, 1200]).name("COUNTS"))
+        .write_fits("m81_stack.fits")?;
+
+    let mut fits = FitsFile::open("m81_stack.fits")?;
+    for index in 0..fits.num_hdus() {
+        let header = fits.get_header(index)?;
+        println!(
+            "HDU {index}: EXTNAME = {:?}, BITPIX = {:?}, BZERO = {:?}, checksums valid: {}",
+            header.get("EXTNAME").as_str(),
+            header.get("BITPIX").as_i64(),
+            header.get("BZERO").as_i64(),
+            fits.validate_hdu_checksum(index)?.all_valid()
+        );
+    }
+
+    let counts = Image::open_selected("m81_stack.fits", ImageSelector::Name("COUNTS"))?;
+    println!(
+        "COUNTS: {}x{}, first {:?}",
+        counts.width(),
+        counts.height(),
+        counts.pixels.as_u32().map(|c| c[0])
+    );
+    Ok(())
+}</code></pre>
+<pre><code class="language-text">HDU 0: EXTNAME = None, BITPIX = Some(-32), BZERO = None, checksums valid: true
+HDU 1: EXTNAME = Some("COUNTS"), BITPIX = Some(32), BZERO = Some(2147483648), checksums valid: true
+COUNTS: 1600x1200, first Some(12)
+</code></pre>
+<p>An extension takes any type <code>write_fits</code> takes, and its own keywords through
+<code>keyword</code> and <code>keywords</code>. <code>name</code> sets <code>EXTNAME</code>, which is how other programs
+find the extension. Its samples are stored the same way as the primary
+image’s, so the <code>u32</code> counts get <code>BZERO = 2147483648</code>, and each HDU gets its
+own checksums. Extensions are written in the order you add them.</p>
+<p><code>Image::open</code> reads the primary image. <code>Image::open_selected</code> reads any other
+image by <code>EXTNAME</code> or by HDU index, with <code>BZERO</code> applied, so the counts come
+back as <code>u32</code>. <a href="./fits.html">FITS Files</a> has more on reading files that hold
+several images.</p>
+<p><code>write_xisf</code> and <code>write_to</code> with <code>.xisf</code> write each extension as a later
+<code>Image</code> element, with its keywords, and <code>name</code> sets the element’s <code>id</code>. XISF
+has no signed integer samples, so an <code>i8</code>, <code>i16</code>, <code>i32</code> or <code>i64</code> extension is
+an error there, and an XISF id must be a letter or underscore followed by
+letters, digits and underscores. Extensions can’t follow a tile-compressed
+FITS image. In each of these cases nothing is written, so the extra arrays are
+never dropped without warning.</p>
+<p>XISF records the range an image’s samples are drawn in as its <code>bounds</code>. By
+default that’s the range of the data. <code>.xisf_bounds(lower, upper)</code> sets it
+instead, for example <code>0.0</code> to the full scale of a stack. FITS has no such
+attribute, so <code>write_fits</code> ignores it.</p>
 <h2 id="compress-the-output"><a class="header" href="#compress-the-output">Compress the output</a></h2>
 <p>Both writers can tile-compress a FITS file. On <code>AstroImage</code>, call
 <code>.compressed(CompressionAlgorithm::Rice)</code> before <code>write_fits</code> or <code>write_to</code>,
@@ -368,7 +437,7 @@ write.</li>
 
                     <nav class="nav-wrapper" aria-label="Page navigation">
                         <!-- Mobile navigation buttons -->
-                            <a rel="prev" href="../images/open-and-save.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                            <a rel="prev" href="../images/orientation.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
@@ -382,7 +451,7 @@ write.</li>
             </div>
 
             <nav class="nav-wide-wrapper" aria-label="Page navigation">
-                    <a rel="prev" href="../images/open-and-save.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                    <a rel="prev" href="../images/orientation.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
