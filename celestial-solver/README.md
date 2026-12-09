@@ -41,9 +41,9 @@ has a download link and the steps to build one.
 
 ```toml
 [dependencies]
-celestial-solver = "0.1"
-celestial-images = "0.1"   # opens FITS, XISF, PNG and TIFF
-celestial-catalog = "0.1"  # opens the star catalog
+celestial-solver = "0.5"
+celestial-images = "0.5"   # opens FITS, XISF, PNG and TIFF
+celestial-catalog = "0.5"  # opens the star catalog
 ```
 
 ## What the solver reads from the header

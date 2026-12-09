@@ -98,6 +98,12 @@ dependency in `[workspace.dependencies]`, then updates Cargo.lock.
 `cargo publish` rejects an internal dependency that has only a path, so the
 two values must stay equal. The script refuses to finish when they don't.
 
+It also rewrites the install snippets in tracked Markdown files, the lines
+like `celestial-catalog = "0.1"` in the crate READMEs. A stable version gets
+`"X.Y"`, and a prerelease gets the full `"X.Y.Z-pre.N"`, because a shorter
+requirement doesn't match prereleases. Lines with `git =` or `path =` are left
+alone. Check `git diff --stat` for the READMEs it changed.
+
 ### 4. Write the changelog entry
 
 Insert the new section above the previous one in CHANGELOG.md, below the
@@ -140,17 +146,18 @@ repository has a pre-commit hook that runs clippy, so a commit takes a few
 seconds.
 
 ```bash
-git add Cargo.toml Cargo.lock CHANGELOG.md
+git add -u                          # Cargo.toml, Cargo.lock, CHANGELOG.md, READMEs
 git commit -m "Release vX.Y.Z"      # plus the attribution trailer
 cargo test --workspace
 .github/scripts/release.sh check
 ```
 
-`check` verifies the version and internal requirements, the changelog entry,
-that `origin` has no `vX.Y.Z` tag, and that crates.io doesn't have the
-version yet. It then runs `cargo package --workspace` and compares each
-`.crate` file with the crates.io limit of 10 MiB. It prints a warning for a
-crate crates.io has never seen. See "A crate that crates.io has never seen"
+`check` verifies the version and internal requirements, the README install
+snippets, the changelog entry, that `origin` has no `vX.Y.Z` tag, and that
+crates.io doesn't have the version yet. It then runs
+`cargo package --workspace` and compares each `.crate` file with the
+crates.io limit of 10 MiB. It prints a warning for a crate crates.io has never
+seen. See "A crate that crates.io has never seen"
 below. Fix a failure with another commit on the branch.
 
 ### 6. Push and open the PR

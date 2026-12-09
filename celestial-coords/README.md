@@ -39,7 +39,7 @@ The distance travels with the position through the conversion. Positions without
 
 ```toml
 [dependencies]
-celestial-coords = "0.1"
+celestial-coords = "0.5"
 ```
 
 ## What you get

@@ -62,7 +62,7 @@ As a library:
 
 ```toml
 [dependencies]
-celestial-catalog = "0.1"
+celestial-catalog = "0.5"
 ```
 
 For the `forge` and `query-catalog` binaries, from a clone of the

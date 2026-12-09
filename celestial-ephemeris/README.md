@@ -14,7 +14,7 @@ and no FFI. When you need more accuracy, the same crate reads JPL kernels.
 
 ```toml
 [dependencies]
-celestial-ephemeris = "0.1"
+celestial-ephemeris = "0.5"
 ```
 
 ## Example

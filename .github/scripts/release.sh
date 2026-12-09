@@ -4,8 +4,10 @@
 # published the same way everywhere.
 #
 #   release.sh version           print the workspace version
-#   release.sh bump X.Y.Z        set the workspace version and the internal
-#                                dependency versions, and update Cargo.lock
+#   release.sh bump X.Y.Z        set the workspace version, the internal
+#                                dependency versions and the requirements in
+#                                Markdown install snippets, and update
+#                                Cargo.lock
 #   release.sh notes X.Y.Z       print the CHANGELOG.md section for X.Y.Z
 #   release.sh check [--resume]  validate the workspace for a release of its
 #                                current version, then package every crate
@@ -187,6 +189,28 @@ check_package_sizes() {
   done
 }
 
+# The requirement that install snippets in Markdown give, such as
+# `celestial-core = "0.5"`. A prerelease needs the full version, because a
+# shorter requirement does not match prereleases.
+docs_requirement() {
+  local version=$1
+  if [[ $version == *-* ]]; then
+    echo "$version"
+  else
+    echo "${version%.*}"
+  fi
+}
+
+readonly DOCS_SNIPPET='^celestial-[a-z]+ = "'
+
+check_docs_requirements() {
+  local req bad
+  req=$(docs_requirement "$1")
+  bad=$(git grep -nE "$DOCS_SNIPPET" -- '*.md' | grep -vF "= \"$req\"" || true)
+  [[ -z $bad ]] ||
+    die "these Markdown install snippets do not require \"$req\" (release.sh bump sets them):"$'\n'"$bad"
+}
+
 check() {
   local resume=false version
   case ${1:-} in
@@ -198,6 +222,7 @@ check() {
   [[ $version =~ $SEMVER ]] || die "workspace version '$version' is not semver"
   echo "Checking release $version"
   check_internal_requirements "$version"
+  check_docs_requirements "$version"
   notes "$version" > /dev/null
   check_tag_absent "$version"
   check_registry "$version" "$resume"
@@ -206,6 +231,16 @@ check() {
   echo "Package sizes:"
   check_package_sizes "$version"
   echo "Release $version passed every check"
+}
+
+bump_docs_requirements() {
+  local req file
+  req=$(docs_requirement "$1")
+  for file in $(git grep -lE "$DOCS_SNIPPET" -- '*.md' || true); do
+    sed -i.bak -E "s/^(celestial-[a-z]+ = )\"[^\"]*\"/\1\"$req\"/" "$file"
+    rm "$file.bak"
+  done
+  check_docs_requirements "$1"
 }
 
 bump() {
@@ -225,6 +260,7 @@ bump() {
   cargo update --workspace
   [[ $(workspace_version) == "$new" ]] || die "Cargo.toml still has version $(workspace_version)"
   check_internal_requirements "$new"
+  bump_docs_requirements "$new"
   echo "Bumped $old -> $new"
 }
 

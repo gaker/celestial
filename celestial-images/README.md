@@ -33,7 +33,7 @@ is unknown, it reads the file's first bytes instead.
 
 ```toml
 [dependencies]
-celestial-images = "0.1"
+celestial-images = "0.5"
 ```
 
 ## What you get

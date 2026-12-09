@@ -45,7 +45,7 @@ UTC to UT1 step takes DUT1 as an argument instead of computing it.
 
 ```toml
 [dependencies]
-celestial-time = "0.1"
+celestial-time = "0.5"
 ```
 
 ## What you get

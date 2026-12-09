@@ -35,7 +35,7 @@ fn main() -> Result<(), AstroError> {
 
 ```toml
 [dependencies]
-celestial-core = "0.1"
+celestial-core = "0.5"
 ```
 
 ## What you get

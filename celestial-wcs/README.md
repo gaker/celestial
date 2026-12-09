@@ -44,7 +44,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ```toml
 [dependencies]
-celestial-wcs = "0.1"
+celestial-wcs = "0.5"
 ```
 
 ## What you get
