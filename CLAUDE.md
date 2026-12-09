@@ -22,8 +22,10 @@ Pure-Rust astronomy library: time scales, IAU coordinate chain, ephemeris, WCS, 
 ## Commands
 
 ```sh
-cargo test --workspace
-cargo clippy --workspace -- -D warnings            # CI runs both
+cargo test --workspace --all-features
+cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --workspace --all-targets --all-features -- -D warnings   # CI runs all three
+cargo test --workspace -- --ignored                # tests that read local data not in git
 cargo llvm-cov --features serde -p celestial-core  # coverage
 rustfmt --edition 2021 path/to/file.rs             # format one file
 ```
