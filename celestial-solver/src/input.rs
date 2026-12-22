@@ -69,14 +69,14 @@ pub(crate) fn epoch(epoch: JulianDate) -> Result<(), SolveError> {
 }
 
 pub(crate) fn stars(stars: &[DetectedStar]) -> Result<(), SolveError> {
-    let finite = |s: &DetectedStar| [s.x, s.y, s.snr].iter().all(|v| v.is_finite());
+    let finite = |s: &DetectedStar| [s.x, s.y, s.flux, s.snr].iter().all(|v| v.is_finite());
     match stars.iter().position(|s| !finite(s)) {
         None => Ok(()),
         Some(i) => {
             let s = &stars[i];
             let reason = format!(
-                "star {i} is not finite: pixel ({}, {}), snr {}",
-                s.x, s.y, s.snr
+                "star {i} is not finite: pixel ({}, {}), flux {}, snr {}",
+                s.x, s.y, s.flux, s.snr
             );
             Err(invalid("stars", reason))
         }
