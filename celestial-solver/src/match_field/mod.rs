@@ -369,6 +369,40 @@ mod tests {
         }
     }
 
+    // A detector can split one star into several detections. When one of them falls near a
+    // catalog star by chance, the others do too.
+    #[test]
+    fn match_field_rejects_unrelated_stars_with_several_detections_each() {
+        for seed in 1..=6 {
+            let scene = crate::sky_scene::unrelated_field(seed, 100);
+            let catalog = Catalog::open(scene.catalog.path()).unwrap();
+            let mut next = crate::sky_scene::uniform(seed);
+            let stars: Vec<DetectedStar> = scene
+                .detections()
+                .iter()
+                .flat_map(|s| vec![s.clone(); 5])
+                .map(|s| DetectedStar {
+                    x: s.x + (next() - 0.5) * 6.0,
+                    y: s.y + (next() - 0.5) * 6.0,
+                    ..s
+                })
+                .collect();
+            let outcome = match_field(
+                &stars,
+                &empty_image(1024, 1024),
+                &catalog,
+                &crate::sky_scene::hint(),
+                crate::sky_scene::SCALE_ARCSEC,
+                crate::sky_scene::epoch(),
+                &MatchParams::default(),
+            );
+            assert!(
+                matches!(outcome, Err(SolveError::NoMatch { .. })),
+                "seed {seed}: stars unrelated to the catalog matched"
+            );
+        }
+    }
+
     #[test]
     fn match_field_search_radius_override_is_used() {
         // Tiny override radius → very few catalog stars in the cone → catalog_stars short.
