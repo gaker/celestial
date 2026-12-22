@@ -207,6 +207,23 @@ pub fn solve<'a>(image: &'a Image, catalog: &'a Catalog) -> Solver<'a> {
     }
 }
 
+// Solves a list of stars instead of an image, for a caller that has its own detector or
+// no longer has the pixels. `size` is the width and height in pixels of the image the
+// stars come from, and their positions are detection pixels, with the centre of the first
+// pixel at (0, 0). The stars can come in any order, and `SolveResult::stars` has them
+// brightest first. The error is `InvalidDimensions` when a side of `size` is 0, `NoStars`
+// for an empty list, and otherwise as for `Solver::run`. `params.detection` is not used.
+pub fn solve_stars(
+    stars: &[DetectedStar],
+    size: (usize, usize),
+    catalog: &Catalog,
+    metadata: &ImageMetadata,
+    params: &SolveParams,
+) -> Result<SolveResult, SolveError> {
+    metadata.validate()?;
+    pipeline::run_star_list(stars, size, catalog, metadata, params)
+}
+
 /// Builder for a single solve run.
 ///
 /// Construct with [`solve`]. Chain override methods to replace individual pieces of
@@ -304,6 +321,70 @@ mod tests {
             assert_eq!(w.cd1_1 * w.cd2_2 - w.cd1_2 * w.cd2_1 < 0.0, flip);
             assert_eq!(result.log_odds, log_odds, "flip={flip}");
             assert!(matches!(result.refinement, Refinement::Refined));
+        }
+    }
+
+    // A list of the stars that the detector found has the solution of their image.
+    #[test]
+    fn solve_stars_matches_solve_for_any_order_of_the_stars() {
+        for flip in [false, true] {
+            let scene = crate::sky_scene::star_field(3, 40, 30, flip);
+            let catalog = Catalog::open(scene.catalog.path()).unwrap();
+            let image = scene.image();
+            let meta = scene.metadata();
+            let expected = solve(&image, &catalog).with_metadata(meta).run().unwrap();
+            let mut faintest_first = expected.stars.clone();
+            faintest_first.reverse();
+            for stars in [&expected.stars, &faintest_first] {
+                let size = (image.width(), image.height());
+                let params = SolveParams::default();
+                let result = solve_stars(stars, size, &catalog, &scene.metadata(), &params)
+                    .unwrap_or_else(|e| panic!("flip={flip}: {e:#}"));
+                scene.assert_true_pairs(&result.pairs);
+                assert_eq!(result.log_odds, expected.log_odds, "flip={flip}");
+                let centre = |r: &SolveResult| r.pixel_to_sky(511.5, 511.5).unwrap();
+                assert_eq!(centre(&result), centre(&expected), "flip={flip}");
+                assert_eq!(result.stars[0].flux, expected.stars[0].flux);
+            }
+        }
+    }
+
+    #[test]
+    fn solve_stars_rejects_unrelated_star_fields() {
+        for seed in 2..=7 {
+            let scene = crate::sky_scene::unrelated_field(seed, 100);
+            let catalog = Catalog::open(scene.catalog.path()).unwrap();
+            let (meta, params) = (scene.metadata(), SolveParams::default());
+            let outcome = solve_stars(&scene.detections(), scene.size, &catalog, &meta, &params);
+            assert!(
+                matches!(outcome, Err(SolveError::NoMatch { .. })),
+                "seed {seed}: stars unrelated to the catalog solved"
+            );
+        }
+    }
+
+    #[test]
+    fn solve_stars_names_the_input_it_refuses() {
+        let scene = crate::sky_scene::star_field(3, 40, 30, false);
+        let catalog = Catalog::open(scene.catalog.path()).unwrap();
+        let stars = scene.detections();
+        let mut no_flux = stars.clone();
+        no_flux[2].flux = f64::NAN;
+        let cases = [
+            (&stars, (0, 1024), "InvalidDimensions: "),
+            (&stars, (1024, 0), "InvalidDimensions: "),
+            (
+                &no_flux,
+                scene.size,
+                "InvalidParameter: invalid parameter stars: star 2 is not finite",
+            ),
+            (&Vec::new(), scene.size, "NoStars: no stars detected"),
+        ];
+        for (stars, size, expected) in cases {
+            let (meta, params) = (scene.metadata(), SolveParams::default());
+            let outcome = solve_stars(stars, size, &catalog, &meta, &params);
+            let described = outcome.err().map(|e| e.describe()).unwrap_or_default();
+            assert!(described.starts_with(expected), "{described}");
         }
     }
 

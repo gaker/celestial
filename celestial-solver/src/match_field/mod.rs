@@ -16,7 +16,6 @@ mod verify;
 
 use celestial_catalog::query::quad::Quad;
 use celestial_coords::frames::icrs::ICRSPosition;
-use celestial_images::formats::image::Image;
 use celestial_time::julian::JulianDate;
 
 use crate::detect::DetectedStar;
@@ -167,7 +166,7 @@ pub struct FieldMatch {
 /// [`SolveError::NoMatch`] when no quad match passes verification.
 pub(crate) fn match_field(
     stars: &[DetectedStar],
-    image: &Image,
+    size: (usize, usize),
     catalog: &celestial_catalog::query::catalog::Catalog,
     hint: &ICRSPosition,
     scale_arcsec: f64,
@@ -175,7 +174,6 @@ pub(crate) fn match_field(
     params: &MatchParams,
 ) -> Result<FieldMatch, SolveError> {
     check_inputs(stars, scale_arcsec, epoch, params)?;
-    let size = (image.width(), image.height());
     let centre = (hint.ra().degrees(), hint.dec().degrees());
     let side = search_catalog(
         catalog,
@@ -225,7 +223,6 @@ mod tests {
     use super::*;
 
     use celestial_catalog::query::catalog::Catalog;
-    use celestial_images::formats::pixel_data::PixelData;
     use celestial_time::julian::JulianDate;
 
     use crate::detect::DetectedStar;
@@ -245,9 +242,7 @@ mod tests {
         }
     }
 
-    fn empty_image(w: usize, h: usize) -> Image {
-        Image::new(PixelData::from(vec![0u16; w * h]), [w, h])
-    }
+    const SIZE: (usize, usize) = (1024, 1024);
 
     #[test]
     fn match_params_default_values() {
@@ -327,13 +322,12 @@ mod tests {
         let file = build(4, &stars);
         let catalog = Catalog::open(file.path()).unwrap();
 
-        let img = empty_image(1024, 1024);
         let hint = ICRSPosition::from_degrees(center_ra, center_dec).unwrap();
         let epoch = JulianDate::new(2451545.0, 0.0);
 
         let err = match_field(
             &[],
-            &img,
+            SIZE,
             &catalog,
             &hint,
             2.0,
@@ -351,7 +345,7 @@ mod tests {
             let catalog = Catalog::open(scene.catalog.path()).unwrap();
             let outcome = match_field(
                 &scene.detections(),
-                &empty_image(1024, 1024),
+                SIZE,
                 &catalog,
                 &crate::sky_scene::hint(),
                 crate::sky_scene::SCALE_ARCSEC,
@@ -389,7 +383,7 @@ mod tests {
                 .collect();
             let outcome = match_field(
                 &stars,
-                &empty_image(1024, 1024),
+                SIZE,
                 &catalog,
                 &crate::sky_scene::hint(),
                 crate::sky_scene::SCALE_ARCSEC,
@@ -468,13 +462,12 @@ mod tests {
             })
             .collect();
 
-        let img = empty_image(1024, 1024);
         let hint = ICRSPosition::from_degrees(center_ra, center_dec).unwrap();
         let epoch = JulianDate::new(2451545.0, 0.0);
 
         let err = match_field(
             &detections,
-            &img,
+            SIZE,
             &catalog,
             &hint,
             2.0,
@@ -496,7 +489,7 @@ mod tests {
             let catalog = Catalog::open(scene.catalog.path()).unwrap();
             let out = match_field(
                 &scene.detections(),
-                &empty_image(1024, 1024),
+                SIZE,
                 &catalog,
                 &crate::sky_scene::hint(),
                 crate::sky_scene::SCALE_ARCSEC,
@@ -520,7 +513,7 @@ mod tests {
         };
         let out = match_field(
             &scene.detections(),
-            &empty_image(1024, 1024),
+            SIZE,
             &catalog,
             &crate::sky_scene::hint(),
             crate::sky_scene::SCALE_ARCSEC,
@@ -554,7 +547,7 @@ mod tests {
         };
         match_field(
             &scene.detections(),
-            &empty_image(scene.size.0, scene.size.1),
+            scene.size,
             &catalog,
             &crate::sky_scene::hint(),
             crate::sky_scene::SCALE_ARCSEC,
@@ -607,9 +600,8 @@ mod tests {
                 search_radius_deg: radius,
                 ..MatchParams::default()
             };
-            let image = empty_image(1024, 1024);
             let hint = crate::sky_scene::hint();
-            let out = match_field(stars, &image, &catalog, &hint, scale, epoch, &params);
+            let out = match_field(stars, SIZE, &catalog, &hint, scale, epoch, &params);
             out.err().map(|e| e.describe())
         };
         let cases = [
@@ -631,7 +623,7 @@ mod tests {
             ),
             (
                 run(&bad_star, scale, epoch, None),
-                "InvalidParameter: invalid parameter stars: star 0 is not finite: pixel (NaN, 10), snr 20",
+                "InvalidParameter: invalid parameter stars: star 0 is not finite: pixel (NaN, 10), flux 5000, snr 20",
             ),
         ];
         let (got, want): (Vec<_>, Vec<_>) = cases
@@ -647,11 +639,10 @@ mod tests {
         let catalog = Catalog::open(scene.catalog.path()).unwrap();
         let stars = scene.detections();
         let run = |stars: &[DetectedStar], params: MatchParams| {
-            let image = empty_image(1024, 1024);
             let hint = crate::sky_scene::hint();
             let scale = crate::sky_scene::SCALE_ARCSEC;
             let epoch = crate::sky_scene::epoch();
-            let out = match_field(stars, &image, &catalog, &hint, scale, epoch, &params);
+            let out = match_field(stars, SIZE, &catalog, &hint, scale, epoch, &params);
             out.err().map(|e| e.describe())
         };
         let defaults = MatchParams::default;

@@ -481,7 +481,7 @@ mod tests {
             ),
             (
                 refine(&good, &nan_snr, epoch, tol, Some(4)),
-                "InvalidParameter: invalid parameter stars: star 0 is not finite: pixel (512, 512), snr NaN",
+                "InvalidParameter: invalid parameter stars: star 0 is not finite: pixel (512, 512), flux 1000, snr NaN",
             ),
             (
                 refine(&good, &stars, JulianDate::new(f64::NAN, 0.0), tol, Some(4)),

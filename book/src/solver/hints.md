@@ -167,6 +167,48 @@ ignored.
 The `image-solver` command has no flags for the position or the epoch, so
 an image without them in its header needs the library.
 
+## Solving from a list of stars
+
+If your program has its own star detector, or no longer has the pixels,
+pass the stars to `solve_stars` instead of an image. It skips the
+solver's detector, and the rest of the solve is the same:
+
+```rust,ignore
+use celestial_catalog::query::catalog::Catalog;
+use celestial_solver::detect::DetectedStar;
+use celestial_solver::error::SolveError;
+use celestial_solver::metadata::image_metadata::ImageMetadata;
+use celestial_solver::solve::{solve_stars, SolveParams, SolveResult};
+
+fn solve_list(
+    found: &[(f64, f64, f64, f64)], // x, y, flux, SNR
+    size: (usize, usize),           // width, height
+    catalog: &Catalog,
+    meta: &ImageMetadata,
+) -> Result<SolveResult, SolveError> {
+    let stars: Vec<DetectedStar> = found
+        .iter()
+        .map(|&(x, y, flux, snr)| DetectedStar {
+            x,
+            y,
+            flux,
+            snr,
+            saturated: false,
+            saturated_count: 0,
+            background: 0.0,
+        })
+        .collect();
+    solve_stars(&stars, size, catalog, meta, &SolveParams::default())
+}
+```
+
+- `x` and `y` are in pixels, with the center of the first pixel at (0, 0).
+  Subtract 1 from positions in the FITS convention.
+- `flux` ranks the stars by brightness, so the list can be in any order.
+- `snr` weights each star in the fit.
+- The solve doesn't read `saturated`, `saturated_count` or `background`,
+  or `SolveParams::detection`.
+
 ## Next steps
 
 - If the solve still fails with good metadata, read [When Solving
