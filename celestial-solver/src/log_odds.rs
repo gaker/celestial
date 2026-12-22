@@ -29,6 +29,13 @@
 //! Detections used to fit the hypothesis say nothing about whether it is chance, so
 //! they are either left out of the score (`FitStars::Excluded`) or scored against the
 //! model refitted without them (`FitStars::LeftOut`).
+//!
+//! Each reference is evidence once: `f` sums only the references that no earlier
+//! detection matched, and a fitted reference is kept for its own detection. The bound
+//! above holds only for detections that are independent under the background model, and
+//! several detections of one star are not: a split star, or the images of a star after a
+//! jump of the mount, all fall near one reference when the first does by chance. Taking
+//! references out of the sum only lowers the foreground density, so it keeps the bound.
 
 mod affine;
 pub(crate) mod field;
@@ -150,10 +157,12 @@ impl<'a> Hypothesis<'a> {
     // `stop_at_accept`, at the first detection that takes it above `ACCEPT_LOG_ODDS`.
     // 0 when no detection is scored.
     pub(crate) fn log_odds(&self, fit_stars: FitStars, stop_at_accept: bool) -> f64 {
+        let mut references = self.unmatched_references();
         let mut sum = 0.0;
         let mut best = f64::NEG_INFINITY;
         for &si in &self.field.scored {
-            let Some(term) = self.score(&self.field.stars[si], fit_stars) else {
+            let star = &self.field.stars[si];
+            let Some(term) = self.score(star, fit_stars, &mut references) else {
                 continue;
             };
             sum += term;
@@ -216,38 +225,73 @@ impl<'a> Hypothesis<'a> {
             .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
     }
 
-    fn score(&self, star: &DetectedStar, fit_stars: FitStars) -> Option<f64> {
+    // Every reference before the scan: those of the fitted pairs wait for their own
+    // detections, and the others are free.
+    fn unmatched_references(&self) -> Unmatched {
+        let fitted: Vec<Option<usize>> = self
+            .fitted
+            .tangent_points()
+            .map(|q| self.placed.iter().position(|r| same_position(r.q, q)))
+            .collect();
+        let mut free = vec![true; self.placed.len()];
+        for &k in fitted.iter().flatten() {
+            free[k] = false;
+        }
+        Unmatched { free, fitted }
+    }
+
+    fn score(
+        &self,
+        star: &DetectedStar,
+        fit_stars: FitStars,
+        references: &mut Unmatched,
+    ) -> Option<f64> {
         let x = [star.x, star.y];
         let Some(fit_index) = self.fitted.find(x) else {
-            let density = self
-                .grid
-                .candidates(x)
-                .iter()
-                .map(|&k| gaussian(x, self.placed[k].pixel, self.placed[k].variance))
-                .sum();
-            return Some(self.log_ratio(density));
+            return Some(self.score_unfitted(x, &mut references.free));
         };
         match fit_stars {
             FitStars::Excluded => None,
-            FitStars::LeftOut => self.score_left_out(x, fit_index),
+            // A second detection at the same pixel finds the reference taken.
+            FitStars::LeftOut => {
+                let reference = references.fitted[fit_index].take();
+                self.score_left_out(x, fit_index, reference)
+            }
         }
     }
 
-    // Scores a fitted detection against the model refitted without its pair, using the
-    // rank-one downdate of the affine least-squares solution. With a WCS placement the
-    // downdate moves the WCS's predictions; it is exact when the WCS equals the affine
-    // fit and first order in the difference otherwise.
-    fn score_left_out(&self, x: Point, fit_index: usize) -> Option<f64> {
+    // Scores a detection against the free references. One that raises the odds takes the
+    // reference of highest density.
+    fn score_unfitted(&self, x: Point, free: &mut [bool]) -> f64 {
+        let mut density = 0.0;
+        let mut nearest = (0.0, None);
+        for &k in self.grid.candidates(x).iter().filter(|&&k| free[k]) {
+            let d = gaussian(x, self.placed[k].pixel, self.placed[k].variance);
+            density += d;
+            if d > nearest.0 {
+                nearest = (d, Some(k));
+            }
+        }
+        let term = self.log_ratio(density);
+        if let (true, Some(k)) = (term > 0.0, nearest.1) {
+            free[k] = false;
+        }
+        term
+    }
+
+    // Scores a fitted detection against its own reference, placed by the model refitted
+    // without its pair, using the rank-one downdate of the affine least-squares solution.
+    // With a WCS placement the downdate moves the WCS's predictions; it is exact when the
+    // WCS equals the affine fit and first order in the difference otherwise. Without a
+    // `reference`, the detection is a distractor.
+    fn score_left_out(&self, x: Point, fit_index: usize, reference: Option<usize>) -> Option<f64> {
         let left_out = self.fitted.left_out(fit_index, &self.fit, self.placement)?;
-        let density = self
-            .placed
-            .iter()
-            .map(|r| {
-                let (offset, extra) = left_out.correction(&self.fit, r.q);
-                let pred = [r.pixel[0] + offset[0], r.pixel[1] + offset[1]];
-                gaussian(x, pred, r.variance + extra)
-            })
-            .sum();
+        let density = reference.map_or(0.0, |k| {
+            let r = &self.placed[k];
+            let (offset, extra) = left_out.correction(&self.fit, r.q);
+            let pred = [r.pixel[0] + offset[0], r.pixel[1] + offset[1]];
+            gaussian(x, pred, r.variance + extra)
+        });
         Some(self.log_ratio(density))
     }
 
@@ -261,6 +305,21 @@ impl<'a> Hypothesis<'a> {
         let d = DISTRACTOR_FRACTION;
         libm::log(d + (1.0 - d) * self.field.area() * density / n_refs as f64)
     }
+}
+
+// The placed references that no detection has matched during a scan.
+struct Unmatched {
+    // By index of `Hypothesis::placed`. False for the reference of a fitted pair.
+    free: Vec<bool>,
+    // The reference of each fitted pair, `None` when it is matched or not placed.
+    fitted: Vec<Option<usize>>,
+}
+
+// Whether two tangent-plane positions are of one catalog star. Both are projections of
+// the catalog's position, so they differ by rounding at most.
+fn same_position(a: Point, b: Point) -> bool {
+    const ROUNDING_RAD: f64 = 1e-12;
+    (a[0] - b[0]).abs() < ROUNDING_RAD && (a[1] - b[1]).abs() < ROUNDING_RAD
 }
 
 fn star_pair(star: &DetectedStar, (ra_deg, dec_deg): (f64, f64)) -> StarPair {
@@ -398,6 +457,51 @@ mod tests {
         let h = Hypothesis::new(&field, &pairs[..3]).unwrap();
         // Star 3 scores ln(0.25); star 4 then confirms the model.
         assert_eq!(h.log_odds(FitStars::Excluded, false), 7.936865369176321);
+    }
+
+    // Copies of `stars`, each up to half a pixel from its star and fainter than all of them.
+    fn copies(stars: &[DetectedStar], n: usize) -> Vec<DetectedStar> {
+        let copy = |k: usize, s: &DetectedStar| DetectedStar {
+            x: s.x + 0.25 * k as f64,
+            y: s.y - 0.25 * k as f64,
+            flux: s.flux / 10.0,
+            ..s.clone()
+        };
+        (1..=n)
+            .flat_map(|k| stars.iter().map(move |s| copy(k, s)))
+            .collect()
+    }
+
+    // A detector can split one star into several detections, and a mount that jumps gives
+    // each star several images. The copies say nothing new about the hypothesis.
+    #[test]
+    fn copies_of_the_fitted_detections_carry_no_evidence() {
+        let pairs = scene(0, 4);
+        let mut stars = detections(&pairs);
+        stars.extend(copies(&stars, 2));
+        // An exact copy has the pixel of its fitted star.
+        stars.push(stars[0].clone());
+        let field = Field::new(&stars, (SIZE, SIZE), TANGENT, &references(&pairs));
+        let h = Hypothesis::new(&field, &pairs[..3]).unwrap();
+        assert_eq!(h.log_odds(FitStars::Excluded, false), libm::log(0.25));
+        assert!(h.log_odds(FitStars::LeftOut, false) <= 0.0);
+    }
+
+    #[test]
+    fn each_reference_is_evidence_once() {
+        let pairs = scene(8, 0);
+        let mut stars = detections(&pairs);
+        let once = Field::new(&stars, (SIZE, SIZE), TANGENT, &references(&pairs));
+        let h = Hypothesis::new(&once, &pairs[..3]).unwrap();
+        let excluded = h.log_odds(FitStars::Excluded, false);
+        let left_out = h.log_odds(FitStars::LeftOut, false);
+
+        stars.extend(copies(&stars, 2));
+        stars.push(stars[0].clone());
+        let copied = Field::new(&stars, (SIZE, SIZE), TANGENT, &references(&pairs));
+        let h = Hypothesis::new(&copied, &pairs[..3]).unwrap();
+        assert_eq!(h.log_odds(FitStars::Excluded, false), excluded);
+        assert_eq!(h.log_odds(FitStars::LeftOut, false), left_out);
     }
 
     #[test]

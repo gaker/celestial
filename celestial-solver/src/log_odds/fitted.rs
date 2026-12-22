@@ -38,6 +38,11 @@ impl FittedPairs {
         AffineFit::new(&points)
     }
 
+    // The tangent-plane position of each pair's catalog star.
+    pub(super) fn tangent_points(&self) -> impl Iterator<Item = Point> + '_ {
+        self.points.iter().map(|&(_, q, _)| q)
+    }
+
     // The index of the pair whose detection is at `x`.
     pub(super) fn find(&self, x: Point) -> Option<usize> {
         let key = pixel_key(x);
