@@ -203,7 +203,7 @@ fn centroid_settings<T: Pixel>(
     CentroidSettings {
         saturation_limit: params
             .saturation_adu
-            .unwrap_or_else(|| estimate_saturation(image, &bg.map)),
+            .unwrap_or_else(|| estimate_saturation(image, bg.width, |y, row| bg.fill_row(y, row))),
         min_snr: params.min_snr,
         allow_clustered: params.allow_clustered,
         background_noise: bg.noise,

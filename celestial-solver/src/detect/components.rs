@@ -1,7 +1,5 @@
 //! Connected-components labeling for the structure map.
 
-use std::collections::BTreeMap;
-
 /// A contiguous set of mask pixels, representing a candidate star region.
 ///
 /// Produced by [`find_connected_components`]. The bounding box is inclusive; `pixels`
@@ -34,77 +32,79 @@ pub(super) fn find_connected_components(
     min_coverage: f64,
     border_margin: usize,
 ) -> Vec<StarRegion> {
-    let labels = label_pixels(mask, width, height);
+    let labelled = label_pixels(mask, width, height);
     let limits = RegionLimits {
         min_size,
         max_size,
         min_coverage,
         border_margin,
     };
-    collect_regions(&labels, width, height, &limits)
+    collect_regions(&labelled, width, height, &limits)
 }
 
-// The root label of every set pixel of `mask`, and 0 for every other pixel.
-fn label_pixels(mask: &[u8], width: usize, height: usize) -> Vec<u32> {
-    let mut labels = vec![0_u32; width * height];
+// The set pixels of a mask in row-major order, each with its root label.
+struct Labelled {
+    pixels: Vec<(u32, u32, u32)>,
+    // One more than the largest label.
+    labels: usize,
+}
+
+fn label_pixels(mask: &[u8], width: usize, height: usize) -> Labelled {
+    let mut above = vec![0_u32; width];
+    let mut here = vec![0_u32; width];
     let mut forest = Forest::new();
-    for y in 0..height {
-        for x in 0..width {
-            if mask[y * width + x] != 0 {
-                labels[y * width + x] = label_pixel(&labels, &mut forest, x, y, width);
-            }
+    let mut pixels = Vec::new();
+    for (y, row) in mask.chunks(width).take(height).enumerate() {
+        for x in set_pixels(row) {
+            let label = label_pixel(&above, &here, &mut forest, x);
+            here[x] = label;
+            pixels.push((x as u32, y as u32, label));
         }
+        std::mem::swap(&mut above, &mut here);
+        here.fill(0);
     }
-    for label in labels.iter_mut() {
-        if *label > 0 {
-            *label = forest.find(*label);
-        }
+    for (_, _, label) in pixels.iter_mut() {
+        *label = forest.find(*label);
     }
-    labels
-}
-
-// Up to two labels of already-labelled neighbours, with different roots when found.
-struct Neighbours {
-    labels: [u32; 2],
-    count: usize,
-}
-
-impl Neighbours {
-    fn push(&mut self, label: u32) {
-        self.labels[self.count] = label;
-        self.count += 1;
+    Labelled {
+        pixels,
+        labels: forest.parent.len(),
     }
 }
 
-// The label for the set pixel (x, y) from its labelled neighbours to the west, north,
-// north-west and north-east: a new label when it has none, else the root of the first.
-// Neighbours with different roots are joined.
-fn label_pixel(labels: &[u32], forest: &mut Forest, x: usize, y: usize, width: usize) -> u32 {
-    let mut found = Neighbours {
-        labels: [0; 2],
-        count: 0,
-    };
-    if x > 0 && labels[y * width + x - 1] > 0 {
-        found.push(labels[y * width + x - 1]);
-    }
-    if y > 0 && labels[(y - 1) * width + x] > 0 {
-        let l = labels[(y - 1) * width + x];
-        if found.count == 0 || forest.find(l) != forest.find(found.labels[0]) {
-            found.push(l);
-        }
-    }
-    if y > 0 && x > 0 && labels[(y - 1) * width + x - 1] > 0 {
-        forest.add_diagonal(&mut found, labels[(y - 1) * width + x - 1]);
-    }
-    if y > 0 && x + 1 < width && labels[(y - 1) * width + x + 1] > 0 {
-        forest.add_diagonal(&mut found, labels[(y - 1) * width + x + 1]);
-    }
-    if found.count == 0 {
+// The indices of the set pixels of a row. Most of a mask is 0, so it skips whole blocks.
+fn set_pixels(row: &[u8]) -> impl Iterator<Item = usize> + '_ {
+    const BLOCK: usize = 32;
+    row.chunks(BLOCK)
+        .enumerate()
+        .filter(|(_, block)| block.iter().fold(0, |any, &v| any | v) != 0)
+        .flat_map(|(i, block)| {
+            (0..block.len())
+                .filter(|&x| block[x] != 0)
+                .map(move |x| i * BLOCK + x)
+        })
+}
+
+// The label for the set pixel `x` of a row from its labelled neighbours in that row and
+// the one above: a new label when it has none, else the root of the first. Neighbours
+// with different roots are joined.
+fn label_pixel(above: &[u32], here: &[u32], forest: &mut Forest, x: usize) -> u32 {
+    let label = |row: &[u32], x: Option<usize>| x.and_then(|x| row.get(x)).map_or(0, |&l| l);
+    let west = label(here, x.checked_sub(1));
+    let north = above[x];
+    let north_west = label(above, x.checked_sub(1));
+    let north_east = label(above, Some(x + 1));
+    let Some(first) = [west, north, north_west, north_east]
+        .into_iter()
+        .find(|&l| l > 0)
+    else {
         return forest.add();
-    }
-    let root = forest.find(found.labels[0]);
-    if found.count == 2 {
-        forest.union(found.labels[0], found.labels[1]);
+    };
+    let root = forest.find(first);
+    // Neighbours that touch each other are joined already. Only the north-east one can
+    // touch none of the others, when the north one is not set.
+    if north == 0 && north_east > 0 {
+        forest.union(first, north_east);
     }
     root
 }
@@ -153,60 +153,44 @@ impl Forest {
             self.rank[ra as usize] += 1;
         }
     }
-
-    // Adds the diagonal neighbour `l` to `found` when its root differs from theirs and
-    // there is room; otherwise joins it to the first of them.
-    fn add_diagonal(&mut self, found: &mut Neighbours, l: u32) {
-        let r = self.find(l);
-        let [n0, n1] = found.labels;
-        let new = match found.count {
-            0 => true,
-            1 => r != self.find(n0),
-            _ => r != self.find(n0) && r != self.find(n1),
-        };
-        if new && found.count < 2 {
-            found.push(l);
-        } else if found.count > 0 {
-            self.union(l, n0);
-        }
-    }
 }
 
-impl StarRegion {
-    fn at(x: usize, y: usize) -> Self {
-        StarRegion {
-            x_min: x,
-            y_min: y,
-            x_max: x,
-            y_max: y,
-            pixels: vec![(x, y)],
-        }
-    }
+// The size and the bounding box of a region.
+#[derive(Clone, Copy)]
+struct Extent {
+    count: usize,
+    x_min: usize,
+    y_min: usize,
+    x_max: usize,
+    y_max: usize,
+}
+
+impl Extent {
+    const EMPTY: Self = Self {
+        count: 0,
+        x_min: usize::MAX,
+        y_min: usize::MAX,
+        x_max: 0,
+        y_max: 0,
+    };
 
     fn include(&mut self, x: usize, y: usize) {
+        self.count += 1;
         self.x_min = self.x_min.min(x);
         self.x_max = self.x_max.max(x);
         self.y_min = self.y_min.min(y);
         self.y_max = self.y_max.max(y);
-        self.pixels.push((x, y));
     }
-}
 
-// Regions keyed by root label. BTreeMap iteration runs in label order, which depends
-// only on the mask, so the region order is the same on every call.
-fn gather_regions(labels: &[u32], width: usize, height: usize) -> BTreeMap<u32, StarRegion> {
-    let mut map: BTreeMap<u32, StarRegion> = BTreeMap::new();
-    for y in 0..height {
-        for x in 0..width {
-            let l = labels[y * width + x];
-            if l != 0 {
-                map.entry(l)
-                    .and_modify(|r| r.include(x, y))
-                    .or_insert_with(|| StarRegion::at(x, y));
-            }
+    fn region(&self) -> StarRegion {
+        StarRegion {
+            x_min: self.x_min,
+            y_min: self.y_min,
+            x_max: self.x_max,
+            y_max: self.y_max,
+            pixels: Vec::with_capacity(self.count),
         }
     }
-    map
 }
 
 struct RegionLimits {
@@ -225,37 +209,50 @@ enum Rejection {
     Coverage,
 }
 
+// The regions that pass the limits, in label order. That order depends only on the mask,
+// so it is the same on every call.
 fn collect_regions(
-    labels: &[u32],
+    labelled: &Labelled,
     width: usize,
     height: usize,
     limits: &RegionLimits,
 ) -> Vec<StarRegion> {
-    let map = gather_regions(labels, width, height);
-    let total = map.len();
+    let mut extents = vec![Extent::EMPTY; labelled.labels];
+    for &(x, y, label) in &labelled.pixels {
+        extents[label as usize].include(x as usize, y as usize);
+    }
+
+    let mut total = 0;
     let mut rejected = [0_usize; 4];
-    let result: Vec<StarRegion> = map
-        .into_values()
-        .filter(|r| match rejection(r, width, height, limits) {
-            None => true,
-            Some(why) => {
-                rejected[why as usize] += 1;
-                false
+    let mut result = Vec::new();
+    // Where the region of each label is in `result`.
+    let mut places = vec![None; labelled.labels];
+    for (extent, place) in extents.iter().zip(&mut places) {
+        if extent.count == 0 {
+            continue;
+        }
+        total += 1;
+        match rejection(extent, width, height, limits) {
+            None => {
+                *place = Some(result.len());
+                result.push(extent.region());
             }
-        })
-        .collect();
+            Some(why) => rejected[why as usize] += 1,
+        }
+    }
+    for &(x, y, label) in &labelled.pixels {
+        if let Some(place) = places[label as usize] {
+            result[place].pixels.push((x as usize, y as usize));
+        }
+    }
+
     let [rej_size, rej_border, rej_bbox, rej_coverage] = rejected;
     log::debug!("[components] total={total} rej_size={rej_size} rej_border={rej_border} rej_bbox={rej_bbox} rej_coverage={rej_coverage} passed={}", result.len());
     result
 }
 
-fn rejection(
-    r: &StarRegion,
-    width: usize,
-    height: usize,
-    limits: &RegionLimits,
-) -> Option<Rejection> {
-    let count = r.pixels.len();
+fn rejection(r: &Extent, width: usize, height: usize, limits: &RegionLimits) -> Option<Rejection> {
+    let count = r.count;
     if count < limits.min_size || count > limits.max_size {
         return Some(Rejection::Size);
     }
@@ -279,7 +276,7 @@ fn rejection(
 }
 
 // A region within `margin` pixels of an edge has a truncated PSF and a biased centroid.
-fn near_border(r: &StarRegion, width: usize, height: usize, margin: usize) -> bool {
+fn near_border(r: &Extent, width: usize, height: usize, margin: usize) -> bool {
     r.x_min < margin
         || r.y_min < margin
         || r.x_max.saturating_add(margin) >= width
@@ -403,6 +400,34 @@ mod tests {
         let regions = find_connected_components(&mask, w, h, 5, 2000, 0.5, 5);
 
         assert_eq!(regions.len(), 2, "should find 2 separate blobs");
+    }
+
+    // Pixels that only touch at a corner, and arms that meet in a later row, are one region.
+    #[test]
+    fn regions_are_the_pixels_that_touch() {
+        let rows = [
+            "#...#...........................................#",
+            ".#.#....#..#....................................#",
+            "..#.....#..#...................................#.",
+            "........#..#....................................#",
+            "#.......####.....................................",
+        ];
+        let width = rows[0].len();
+        let mask: Vec<u8> = rows.concat().bytes().map(|c| u8::from(c == b'#')).collect();
+        let regions = find_connected_components(&mask, width, rows.len(), 1, 100, 0.0, 0);
+        let boxes: Vec<_> = regions
+            .iter()
+            .map(|r| (r.x_min, r.y_min, r.x_max, r.y_max, r.pixels.len()))
+            .collect();
+        assert_eq!(
+            boxes,
+            [
+                (0, 0, 4, 2, 5),
+                (47, 0, 48, 3, 4),
+                (8, 1, 11, 4, 10),
+                (0, 4, 0, 4, 1)
+            ]
+        );
     }
 
     #[test]
