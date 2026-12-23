@@ -309,7 +309,7 @@ mod tests {
 
     #[test]
     fn solve_finds_sparse_field_among_unrelated_stars() {
-        for (flip, log_odds) in [(false, 128.71981578078632), (true, 130.10584361683678)] {
+        for (flip, log_odds) in [(false, 129.0467947603129), (true, 130.43308916010693)] {
             let scene = crate::sky_scene::star_field(3, 40, 30, flip);
             let catalog = Catalog::open(scene.catalog.path()).unwrap();
             let result = solve(&scene.image(), &catalog)

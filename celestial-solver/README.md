@@ -129,7 +129,8 @@ and are skipped.
 ## How a solve works
 
 1. **Detection.** A multi-scale wavelet filter builds a structure map. Its
-   connected regions become stars, centered by a thresholded barycenter.
+   connected regions become stars. Each is centered by a barycenter under a
+   Gaussian window as wide as the star.
 2. **Quad matching.** Hashes of four-star groups from the image are matched
    against hashes built from the catalog stars around the hint.
 3. **Initial fit.** A weighted least-squares fit of a TAN WCS to the
