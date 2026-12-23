@@ -1,25 +1,45 @@
 use super::Pixel;
+use rayon::prelude::*;
 
 // 90% of the image maximum when two or more finite pixels share it and at least one of
 // them is above the background there (a clipped sensor). Otherwise, for example on an
 // all-zero or flat image, there is no saturation limit.
-pub(super) fn estimate_saturation<T: Pixel>(image: &[T], background: &[f64]) -> f64 {
-    let mut max_val = f64::NEG_INFINITY;
-    let mut count_at_max: u32 = 0;
-    let mut above_background = false;
-    for (&px, &bg) in image.iter().zip(background) {
-        let v = px.to_f64();
-        if !v.is_finite() || v < max_val {
-            continue;
+//
+// `fill_background` writes the background of a row, `width` pixels wide.
+pub(super) fn estimate_saturation<T: Pixel>(
+    image: &[T],
+    width: usize,
+    fill_background: impl Fn(usize, &mut [f64]) + Sync,
+) -> f64 {
+    let largest_finite = |largest: f64, v: f64| {
+        if v > largest && v < f64::INFINITY {
+            v
+        } else {
+            largest
         }
-        if v > max_val {
-            max_val = v;
-            count_at_max = 0;
-            above_background = false;
-        }
-        count_at_max = count_at_max.saturating_add(1);
-        above_background |= v > bg;
-    }
+    };
+    let max_val = image
+        .par_chunks(width)
+        .map(|row| {
+            let values = row.iter().map(|px| px.to_f64());
+            values.fold(f64::NEG_INFINITY, largest_finite)
+        })
+        .reduce(|| f64::NEG_INFINITY, f64::max);
+    // Few rows have a pixel at the maximum, so only those need their background.
+    let (count_at_max, above_background) = image
+        .par_chunks(width)
+        .enumerate()
+        .filter(|(_, row)| row.iter().any(|px| px.to_f64() == max_val))
+        .map(|(y, row)| {
+            let mut levels = vec![0.0; width];
+            fill_background(y, &mut levels);
+            let at_max = row.iter().zip(&levels);
+            let at_max = at_max.filter(|(px, _)| px.to_f64() == max_val);
+            at_max.fold((0_usize, false), |(count, above), (_, &bg)| {
+                (count + 1, above | (max_val > bg))
+            })
+        })
+        .reduce(|| (0, false), |(a, b), (c, d)| (a + c, b | d));
     if count_at_max >= 2 && above_background {
         max_val * 0.9
     } else {
@@ -29,7 +49,12 @@ pub(super) fn estimate_saturation<T: Pixel>(image: &[T], background: &[f64]) -> 
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    // The limit of an image of one row, from the background of each pixel.
+    fn estimate_saturation(image: &[f32], background: &[f64]) -> f64 {
+        super::estimate_saturation(image, image.len().max(1), |_, row| {
+            row.copy_from_slice(background)
+        })
+    }
 
     #[test]
     fn estimate_saturation_unique_max_returns_infinity() {
@@ -100,5 +125,14 @@ mod tests {
         let image = vec![0.0_f32; 100];
         let limit = estimate_saturation(&image, &vec![0.0; image.len()]);
         assert_eq!(limit, f64::INFINITY);
+    }
+
+    // The maximum is once in each of two rows, and above the background of the second.
+    #[test]
+    fn saturation_counts_the_maximum_in_every_row() {
+        let image = [50.0_f32, 10.0, 20.0, 30.0, 10.0, 50.0];
+        let levels = [50.0, 50.0, 0.0];
+        let limit = super::estimate_saturation(&image, 2, |y, row| row.fill(levels[y]));
+        assert_eq!(limit, 50.0 * 0.9);
     }
 }

@@ -1,5 +1,6 @@
 mod barycenter;
 mod local_background;
+mod windowed;
 
 use super::background::BackgroundMap;
 use super::components::StarRegion;
@@ -7,6 +8,7 @@ use super::{DetectedStar, Pixel};
 use barycenter::thresholded_barycenter;
 use local_background::iterative_local_background;
 use rayon::prelude::*;
+use windowed::windowed_center;
 
 // Per-image settings for `centroid_region`.
 pub(super) struct CentroidSettings {
@@ -44,7 +46,8 @@ pub(super) fn centroid_region<T: Pixel>(
         return None;
     }
 
-    let (x, y) = centroid(image, width, region, local_bg)?;
+    let start = centroid(image, width, region, local_bg)?;
+    let (x, y) = windowed_center(image, width, height, region, local_bg, start).unwrap_or(start);
     let (flux, saturated, saturated_count) =
         measure_region(image, width, region, local_bg, settings.saturation_limit);
 
@@ -258,8 +261,7 @@ mod tests {
         let star = centroid_region(&image, w, h, &regions[0], &settings(5.0, bg.noise));
         assert!(star.is_some(), "should produce a star");
         let star = star.unwrap();
-        // The Gaussian is centred on (64, 64); the centroid is 1.4e-14 px from it.
-        assert_eq!((star.x, star.y), (63.999999999999986, 63.999999999999986));
+        assert_eq!((star.x, star.y), (64.0, 64.0));
     }
 
     #[test]
@@ -277,8 +279,8 @@ mod tests {
         let star = centroid_region(&image, w, h, &regions[0], &settings(5.0, bg.noise));
         assert!(star.is_some());
         let star = star.unwrap();
-        // The centroid is 0.0063 px from the true centre (64.3, 64.7) on each axis.
-        assert_eq!((star.x, star.y), (64.30633811413355, 64.69366188586643));
+        // The centroid is 7e-7 px from the true centre (64.3, 64.7) on each axis.
+        assert_eq!((star.x, star.y), (64.30000069226789, 64.6999993077321));
     }
 
     #[test]
