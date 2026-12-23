@@ -1,23 +1,54 @@
-use super::stats::median_in_place;
+use super::stats::{mad, median_in_place, pixel_median};
 use super::Pixel;
 use crate::error::SolveError;
 use rayon::prelude::*;
 
 /// Per-pixel background estimate across the image.
 ///
-/// Produced by [`estimate_background`]. The `map` is row-major, same dimensions as the
-/// source image, in f64. `noise` is the sigma-clipped standard deviation of the
+/// Produced by [`estimate_background`]. [`BackgroundMap::fill_row`] gives the estimate in
+/// f64, a row at a time. `noise` is the sigma-clipped standard deviation of the
 /// background residuals, used as an SNR denominator.
 #[derive(Debug, Clone)]
 pub(super) struct BackgroundMap {
-    /// Background estimate at every pixel, row-major.
-    pub(super) map: Vec<f64>,
+    // The cell medians of each mesh row, interpolated along x: one value for each column of
+    // the image.
+    mesh_rows: Vec<f64>,
+    grid: MeshGrid,
     /// Sigma-clipped standard deviation of background residuals.
     pub(super) noise: f64,
     /// Image width in pixels.
     pub(super) width: usize,
     /// Image height in pixels.
     pub(super) height: usize,
+}
+
+impl BackgroundMap {
+    // Writes the background of row `y` to `row`.
+    pub(super) fn fill_row(&self, y: usize, row: &mut [f64]) {
+        let (above, below, ty) = self.mesh_rows_around(y);
+        for ((cell, &top), &bot) in row.iter_mut().zip(above).zip(below) {
+            *cell = top + ty * (bot - top);
+        }
+    }
+
+    // The mesh rows that row `y` is between, and the interpolation weight of the second.
+    fn mesh_rows_around(&self, y: usize) -> (&[f64], &[f64], f64) {
+        let (ry0, ry1, ty) = self.grid.cells_around(y, self.grid.rows);
+        let mesh_row = |r: usize| &self.mesh_rows[r * self.width..][..self.width];
+        (mesh_row(ry0), mesh_row(ry1), ty)
+    }
+
+    // Whether the background of every pixel is finite. It is when both mesh rows around the
+    // pixel are, and their difference does not overflow.
+    fn is_finite(&self) -> bool {
+        let below = self.mesh_rows.iter().skip(self.width);
+        self.mesh_rows.iter().all(|v| v.is_finite())
+            && self
+                .mesh_rows
+                .iter()
+                .zip(below)
+                .all(|(top, bot)| (bot - top).is_finite())
+    }
 }
 
 /// Estimates per-pixel background across an image using tile medians.
@@ -44,22 +75,23 @@ pub(super) fn estimate_background<T: Pixel>(
     let grid = MeshGrid::new(width, height, mesh_size);
     let mut mesh = build_mesh(image, width, height, &grid);
     fill_empty_cells(&mut mesh)?;
-    let map = interpolate_mesh(&mesh, width, height, &grid);
-    if !map.par_iter().all(|v| v.is_finite()) {
+    let mut background = BackgroundMap {
+        mesh_rows: interpolate_mesh_rows(&mesh, width, &grid),
+        grid,
+        noise: 0.0,
+        width,
+        height,
+    };
+    if !background.is_finite() {
         return Err(SolveError::NonFiniteStatistic { name: "background" });
     }
-    let noise = estimate_noise(image, &map);
-    if !noise.is_finite() {
+    background.noise = estimate_noise(image, &background);
+    if !background.noise.is_finite() {
         return Err(SolveError::NonFiniteStatistic {
             name: "background noise",
         });
     }
-    Ok(BackgroundMap {
-        map,
-        noise,
-        width,
-        height,
-    })
+    Ok(background)
 }
 
 fn check_geometry(
@@ -89,6 +121,7 @@ fn check_geometry(
     Ok(())
 }
 
+#[derive(Debug, Clone)]
 struct MeshGrid {
     size: usize,
     cols: usize,
@@ -105,6 +138,14 @@ impl MeshGrid {
             rows: height.div_ceil(size),
         }
     }
+
+    // The two cells around `pixel` along an axis of `cells` cells, and the interpolation
+    // weight of the second.
+    fn cells_around(&self, pixel: usize, cells: usize) -> (usize, usize, f64) {
+        let half = self.size as f64 * 0.5;
+        let inv_mesh = 1.0 / self.size as f64;
+        clamp_grid((pixel as f64 - half + 0.5) * inv_mesh, cells)
+    }
 }
 
 // Cell medians, row-major. A cell with no finite pixels is NaN.
@@ -117,7 +158,7 @@ fn build_mesh<T: Pixel>(image: &[T], width: usize, height: usize, grid: &MeshGri
         .for_each(|(row, mesh_row)| {
             let y0 = row * size;
             let y1 = (y0 + size).min(height);
-            let mut cell_buf: Vec<f64> = Vec::with_capacity(size.min(width) * size.min(height));
+            let mut cell_buf: Vec<T> = Vec::with_capacity(size.min(width) * size.min(height));
 
             for (col, cell) in mesh_row.iter_mut().enumerate() {
                 let x0 = col * size;
@@ -125,10 +166,16 @@ fn build_mesh<T: Pixel>(image: &[T], width: usize, height: usize, grid: &MeshGri
 
                 cell_buf.clear();
                 for y in y0..y1 {
-                    let row_px = &image[y * width + x0..y * width + x1];
-                    cell_buf.extend(row_px.iter().map(|v| v.to_f64()).filter(|v| v.is_finite()));
+                    cell_buf.extend_from_slice(&image[y * width + x0..y * width + x1]);
                 }
-                *cell = median_in_place(&mut cell_buf).unwrap_or(f64::NAN);
+                // Looking at every pixel first is faster, because few images have such pixels.
+                if !cell_buf
+                    .iter()
+                    .fold(true, |all, v| all & v.to_f64().is_finite())
+                {
+                    cell_buf.retain(|v| v.to_f64().is_finite());
+                }
+                *cell = pixel_median(&mut cell_buf).unwrap_or(f64::NAN);
             }
         });
     mesh
@@ -148,31 +195,17 @@ fn fill_empty_cells(mesh: &mut [f64]) -> Result<(), SolveError> {
     Ok(())
 }
 
-fn interpolate_mesh(mesh: &[f64], width: usize, height: usize, grid: &MeshGrid) -> Vec<f64> {
-    let half = grid.size as f64 * 0.5;
-    let inv_mesh = 1.0 / grid.size as f64;
-    let cols = grid.cols;
-    let mut map = vec![0.0_f64; width * height];
-
-    map.par_chunks_mut(width).enumerate().for_each(|(y, row)| {
-        let fy = (y as f64 - half + 0.5) * inv_mesh;
-        let (ry0, ry1, ty) = clamp_grid(fy, grid.rows);
-
-        for (x, cell) in row.iter_mut().enumerate() {
-            let fx = (x as f64 - half + 0.5) * inv_mesh;
-            let (rx0, rx1, tx) = clamp_grid(fx, cols);
-
-            let v00 = mesh[ry0 * cols + rx0];
-            let v10 = mesh[ry0 * cols + rx1];
-            let v01 = mesh[ry1 * cols + rx0];
-            let v11 = mesh[ry1 * cols + rx1];
-
-            let top = v00 + tx * (v10 - v00);
-            let bot = v01 + tx * (v11 - v01);
-            *cell = top + ty * (bot - top);
-        }
-    });
-    map
+// The mesh rows interpolated along x to the width of the image.
+fn interpolate_mesh_rows(mesh: &[f64], width: usize, grid: &MeshGrid) -> Vec<f64> {
+    let columns: Vec<_> = (0..width)
+        .map(|x| grid.cells_around(x, grid.cols))
+        .collect();
+    mesh.chunks(grid.cols)
+        .flat_map(|cells| {
+            let at = |&(rx0, rx1, tx)| cells[rx0] + tx * (cells[rx1] - cells[rx0]);
+            columns.iter().map(at)
+        })
+        .collect()
 }
 
 // The two neighbouring cell indices along one axis and the interpolation weight of the
@@ -193,15 +226,77 @@ fn clamp_grid(f: f64, n: usize) -> (usize, usize, f64) {
     }
 }
 
-fn estimate_noise<T: Pixel>(image: &[T], background: &[f64]) -> f64 {
-    let residuals: Vec<f64> = image
-        .par_iter()
-        .zip(background.par_iter())
-        .map(|(&px, &bg)| px.to_f64() - bg)
-        .filter(|r| r.is_finite())
-        .collect();
-
+fn estimate_noise<T: Pixel>(image: &[T], background: &BackgroundMap) -> f64 {
+    let residuals =
+        sampled_residuals(image, background).unwrap_or_else(|| finite_residuals(image, background));
     sigma_clipped_std(&residuals, 3.0, 5)
+}
+
+fn finite_residuals<T: Pixel>(image: &[T], background: &BackgroundMap) -> Vec<f64> {
+    let width = background.width;
+    let mut residuals = vec![0.0_f64; image.len()];
+    residuals
+        .par_chunks_mut(width)
+        .zip(image.par_chunks(width))
+        .enumerate()
+        .for_each(|(y, (row, pixels))| {
+            background.fill_row(y, row);
+            for (residual, &px) in row.iter_mut().zip(pixels) {
+                *residual = px.to_f64() - *residual;
+            }
+        });
+    residuals.retain(|r| r.is_finite());
+    residuals
+}
+
+// About how many pixels of a large image the noise is estimated from. The standard error of
+// the standard deviation of n values is 1 / sqrt(2n) of it, which is 0.3% here.
+const NOISE_SAMPLE: usize = 1 << 16;
+
+// The finite residuals of pixels spread evenly over a large image. `None` for a small
+// image, and when a sample says too little about the others: when few of its pixels are
+// finite, or when half of them are equal, because then the noise is that of a few others.
+fn sampled_residuals<T: Pixel>(image: &[T], background: &BackgroundMap) -> Option<Vec<f64>> {
+    if image.len() <= NOISE_SAMPLE {
+        return None;
+    }
+    let width = background.width;
+    let stride = sample_stride(image.len(), width);
+    let mut residuals: Vec<f64> = Vec::with_capacity(image.len().div_ceil(stride));
+    // The first sampled column of the next row.
+    let mut first = 0;
+    for (y, pixels) in image.chunks(width).enumerate() {
+        let (above, below, ty) = background.mesh_rows_around(y);
+        while first < width {
+            let level = above[first] + ty * (below[first] - above[first]);
+            residuals.push(pixels[first].to_f64() - level);
+            first += stride;
+        }
+        first -= width;
+    }
+    residuals.retain(|r| r.is_finite());
+
+    let median = median_in_place(&mut residuals.clone())?;
+    let is_enough = residuals.len() >= NOISE_SAMPLE / 2 && mad(&residuals, median) > 0.0;
+    is_enough.then_some(residuals)
+}
+
+// The step between sampled pixels. It shares no factor with twice the width, so the sample
+// is from every column alike, and in each from odd and even rows. A camera's columns can
+// differ, and the colors of a color filter array repeat every two rows and columns.
+fn sample_stride(pixels: usize, width: usize) -> usize {
+    let smallest = pixels.div_ceil(NOISE_SAMPLE);
+    (smallest..)
+        .find(|&stride| gcd(stride, 2 * width) == 1)
+        .unwrap_or(smallest)
+}
+
+fn gcd(a: usize, b: usize) -> usize {
+    if b == 0 {
+        a
+    } else {
+        gcd(b, a % b)
+    }
 }
 
 // Quantised data can hold most pixels at one value. Once clipping removes the pixels one
@@ -291,6 +386,14 @@ mod tests {
     use super::*;
     use crate::detect::test_images::{gaussian_image, quantised_frame, sample_sigma_about_10};
 
+    fn full_map(bg: &BackgroundMap) -> Vec<f64> {
+        let mut map = vec![0.0; bg.width * bg.height];
+        for (y, row) in map.chunks_mut(bg.width).enumerate() {
+            bg.fill_row(y, row);
+        }
+        map
+    }
+
     #[test]
     fn flat_image_background_is_constant() {
         let width = 128;
@@ -298,7 +401,7 @@ mod tests {
         let image = vec![100.0_f32; width * height];
         let bg = estimate_background(&image, width, height, 32).unwrap();
 
-        assert!(bg.map.iter().all(|&v| v == 100.0));
+        assert!(full_map(&bg).iter().all(|&v| v == 100.0));
         assert_eq!(bg.noise, 0.0);
     }
 
@@ -316,7 +419,7 @@ mod tests {
         let bg = estimate_background(&image, width, height, 32).unwrap();
 
         // The image value x + y at (128, 128).
-        assert_eq!(bg.map[128 * width + 128], 256.0);
+        assert_eq!(full_map(&bg)[128 * width + 128], 256.0);
     }
 
     #[test]
@@ -328,7 +431,7 @@ mod tests {
 
         let bg = estimate_background(&image, width, height, 32).unwrap();
 
-        assert_eq!(bg.map[64 * width + 64], 100.0);
+        assert_eq!(full_map(&bg)[64 * width + 64], 100.0);
     }
 
     #[test]
@@ -384,11 +487,71 @@ mod tests {
         }
     }
 
+    // The cell medians are finite, and their difference is not.
+    #[test]
+    fn background_that_overflows_between_cells_is_an_error() {
+        let mut image = [1.2e308_f64; 3 * 6];
+        image[..3 * 3].fill(-1.2e308);
+        assert!(matches!(
+            estimate_background(&image, 3, 6, 3),
+            Err(SolveError::NonFiniteStatistic { name: "background" })
+        ));
+    }
+
+    #[test]
+    fn noise_sample_is_from_odd_and_even_rows_of_every_column() {
+        for (width, height) in [(5496, 3672), (5497, 3672), (4096, 4096), (3, 1 << 20)] {
+            let stride = sample_stride(width * height, width);
+            let mut sampled = vec![false; 2 * width];
+            for pixel in (0..width * height).step_by(stride) {
+                sampled[pixel % (2 * width)] = true;
+            }
+            assert!(sampled.iter().all(|&s| s), "{width} x {height}");
+        }
+    }
+
+    // A tilted sky with noise, so a residual from the wrong row or column is different.
+    fn large_noisy_image(width: usize, height: usize) -> Vec<f32> {
+        (0..width * height)
+            .map(|i| (i % width) as f32 + (i * 40_503 % 65_521) as f32 / 1000.0)
+            .collect()
+    }
+
+    #[test]
+    fn noise_of_a_large_image_is_of_evenly_spread_pixels() {
+        let (width, height) = (500, 700);
+        let image = large_noisy_image(width, height);
+        let bg = estimate_background(&image, width, height, 64).unwrap();
+        let stride = sample_stride(image.len(), width);
+        let sample: Vec<f64> = image
+            .iter()
+            .zip(full_map(&bg))
+            .step_by(stride)
+            .map(|(&px, level)| px as f64 - level)
+            .collect();
+        assert_eq!(bg.noise, sigma_clipped_std(&sample, 3.0, 5));
+    }
+
+    // A flat sky with one star, and an image that is blank except for a small part.
+    #[test]
+    fn noise_is_of_every_pixel_when_a_sample_says_too_little() {
+        let (width, height) = (500, 700);
+        let flat = gaussian_image(width, height, (250.0, 350.0), 1000.0, 1.5, 100.0);
+        let mut blank = vec![f32::NAN; width * height];
+        blank[..20_000].copy_from_slice(&large_noisy_image(width, height)[..20_000]);
+        for image in [flat, blank] {
+            let bg = estimate_background(&image, width, height, 64).unwrap();
+            let every = finite_residuals(&image, &bg);
+            assert_eq!(bg.noise, sigma_clipped_std(&every, 3.0, 5));
+            assert!(bg.noise > 0.0);
+        }
+    }
+
     #[test]
     fn single_mesh_cell_uses_the_cell_value() {
         let image = vec![1.0_f32; 32 * 32];
         let bg = estimate_background(&image, 32, 32, 64).unwrap();
-        assert_eq!(bg.map, vec![1.0; 32 * 32]);
+        assert_eq!(full_map(&bg), vec![1.0; 32 * 32]);
         assert_eq!(bg.noise, 0.0);
     }
 
@@ -423,7 +586,7 @@ mod tests {
             image[y * 4 + 1] = f32::NAN;
         }
         let bg = estimate_background(&image, 4, 4, 2).unwrap();
-        assert_eq!(bg.map, vec![100.0; 4 * 4]);
+        assert_eq!(full_map(&bg), vec![100.0; 4 * 4]);
     }
 
     #[test]
@@ -467,7 +630,7 @@ mod tests {
         let one_cell = estimate_background(&image, 256, 256, 256).unwrap();
         for mesh in [1 << 32, usize::MAX] {
             let bg = estimate_background(&image, 256, 256, mesh).unwrap();
-            assert_eq!(bg.map, one_cell.map, "mesh {mesh}");
+            assert_eq!(full_map(&bg), full_map(&one_cell), "mesh {mesh}");
             assert_eq!(bg.noise, one_cell.noise, "mesh {mesh}");
         }
     }
