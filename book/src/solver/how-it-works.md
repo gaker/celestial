@@ -96,6 +96,12 @@ hot pixels and stars fainter than the catalog limit are common. The four
 stars of the quad itself are left out, since they agree with the map by
 construction.
 
+Each catalog star counts for one detection only. A detector can split one
+star into several detections, and a mount that jumps during the exposure
+gives each star several images. If one of those lands near a prediction by
+chance, so do the others, and they say nothing new. The solver treats them
+as detections with no catalog counterpart.
+
 A match is accepted when the log-odds passes ln(10⁹), about 20.7: odds of
 a billion to one. The threshold comes from the paper's cost model, in
 which accepting a false match costs far more than missing a true one. The
