@@ -1,69 +1,101 @@
 // 3x3 median filter, with the neighbourhood clipped to the image at its edges.
 
-use rayon::prelude::*;
-
-pub(super) fn median_filter_3x3(data: &[f32], w: usize, h: usize) -> Vec<f32> {
-    if w < 3 || h < 3 {
-        return median_filter_3x3_edge_only(data, w, h);
-    }
-    let mut out = vec![0.0_f32; w * h];
-    out.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
-        if y == 0 || y == h - 1 {
-            fill_edge_row(data, row, y, w, h);
-        } else {
-            fill_interior_row(data, row, y, w, h);
+// Writes the median of the neighbourhood of each pixel of `here` to `out`. `above` and
+// `below` are the rows next to it, where the image has them. `sorted` has three rows to
+// work in.
+pub(super) fn median_row(
+    above: Option<&[f32]>,
+    here: &[f32],
+    below: Option<&[f32]>,
+    sorted: &mut [Vec<f32>; 3],
+    out: &mut [f32],
+) {
+    let w = here.len();
+    let (Some(a), Some(c), true) = (above, below, w >= 3) else {
+        for (x, cell) in out.iter_mut().enumerate() {
+            *cell = edge_median([above, Some(here), below], x);
         }
-    });
-    out
+        return;
+    };
+    out[0] = edge_median([above, Some(here), below], 0);
+    out[w - 1] = edge_median([above, Some(here), below], w - 1);
+    // Each column of three belongs to the neighbourhoods of three pixels, so sort it once.
+    let [low, mid, high] = sorted;
+    for ((((lo, mi), hi), (&a, &c)), &b) in low
+        .iter_mut()
+        .zip(mid.iter_mut())
+        .zip(high.iter_mut())
+        .zip(a.iter().zip(c))
+        .zip(here)
+    {
+        (*lo, *mi, *hi) = sort3(a, b, c);
+    }
+    // Slices of one length let the compiler drop the bounds checks and compute several
+    // pixels at once.
+    let n = w - 2;
+    let out = &mut out[1..][..n];
+    let (l0, l1, l2) = (&low[..n], &low[1..][..n], &low[2..][..n]);
+    let (m0, m1, m2) = (&mid[..n], &mid[1..][..n], &mid[2..][..n]);
+    let (h0, h1, h2) = (&high[..n], &high[1..][..n], &high[2..][..n]);
+    for x in 0..n {
+        out[x] = median_of_sorted(
+            [l0[x], l1[x], l2[x]],
+            [m0[x], m1[x], m2[x]],
+            [h0[x], h1[x], h2[x]],
+        );
+    }
 }
 
-// Row `y`, which has a row above and below it in the image.
-fn fill_interior_row(data: &[f32], row: &mut [f32], y: usize, w: usize, h: usize) {
-    let off_t = (y - 1) * w;
-    let off_m = y * w;
-    let off_b = (y + 1) * w;
-    row[0] = edge_median(data, 0, y, w, h);
-    for x in 1..w - 1 {
-        row[x] = median9_network([
-            data[off_t + x - 1],
-            data[off_t + x],
-            data[off_t + x + 1],
-            data[off_m + x - 1],
-            data[off_m + x],
-            data[off_m + x + 1],
-            data[off_b + x - 1],
-            data[off_b + x],
-            data[off_b + x + 1],
-        ]);
-    }
-    row[w - 1] = edge_median(data, w - 1, y, w, h);
+// The median of nine finite values in three sorted columns, from the smallest, the middle,
+// and the largest value of each column. It is the median of the largest of the smallest
+// values, the median of the middle ones, and the smallest of the largest. It has no
+// branches, so a loop over it can use vector instructions.
+#[inline(always)]
+fn median_of_sorted(low: [f32; 3], mid: [f32; 3], high: [f32; 3]) -> f32 {
+    median3(
+        larger(larger(low[0], low[1]), low[2]),
+        median3(mid[0], mid[1], mid[2]),
+        smaller(smaller(high[0], high[1]), high[2]),
+    )
 }
 
 #[inline(always)]
-fn median9_network(pixels: [f32; 9]) -> f32 {
-    let mut buf = pixels;
-    let (_, m, _) = buf.select_nth_unstable_by(4, |a, b| {
-        a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)
-    });
-    *m
+fn sort3(a: f32, b: f32, c: f32) -> (f32, f32, f32) {
+    let (lo, hi) = (smaller(a, b), larger(a, b));
+    let (mid, max) = (smaller(hi, c), larger(hi, c));
+    (smaller(lo, mid), larger(lo, mid), max)
 }
 
-fn fill_edge_row(data: &[f32], row: &mut [f32], y: usize, w: usize, h: usize) {
-    for (x, cell) in row.iter_mut().enumerate() {
-        *cell = edge_median(data, x, y, w, h);
+#[inline(always)]
+fn median3(a: f32, b: f32, c: f32) -> f32 {
+    larger(smaller(a, b), smaller(larger(a, b), c))
+}
+
+// Unlike `f32::min` and `f32::max`, these don't handle NaN, so each is one instruction.
+#[inline(always)]
+fn smaller(a: f32, b: f32) -> f32 {
+    if a < b {
+        a
+    } else {
+        b
     }
 }
 
-fn edge_median(data: &[f32], x: usize, y: usize, w: usize, h: usize) -> f32 {
-    let x0 = x.saturating_sub(1);
-    let x1 = if x + 1 < w { x + 1 } else { w - 1 };
-    let y0 = y.saturating_sub(1);
-    let y1 = if y + 1 < h { y + 1 } else { h - 1 };
+#[inline(always)]
+fn larger(a: f32, b: f32) -> f32 {
+    if a > b {
+        a
+    } else {
+        b
+    }
+}
+
+fn edge_median(rows: [Option<&[f32]>; 3], x: usize) -> f32 {
     let mut buf = [0.0_f32; 9];
     let mut n = 0;
-    for ny in y0..=y1 {
-        for nx in x0..=x1 {
-            buf[n] = data[ny * w + nx];
+    for row in rows.into_iter().flatten() {
+        for &v in &row[x.saturating_sub(1)..(x + 2).min(row.len())] {
+            buf[n] = v;
             n += 1;
         }
     }
@@ -71,19 +103,14 @@ fn edge_median(data: &[f32], x: usize, y: usize, w: usize, h: usize) -> f32 {
     buf[n / 2]
 }
 
-fn median_filter_3x3_edge_only(data: &[f32], w: usize, h: usize) -> Vec<f32> {
-    let mut out = vec![0.0_f32; w * h];
-    for y in 0..h {
-        for x in 0..w {
-            out[y * w + x] = edge_median(data, x, y, w, h);
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn median9_network(p: [f32; 9]) -> f32 {
+        let [a, b, c] = [0, 3, 6].map(|i| sort3(p[i], p[i + 1], p[i + 2]));
+        median_of_sorted([a.0, b.0, c.0], [a.1, b.1, c.1], [a.2, b.2, c.2])
+    }
 
     #[test]
     fn median9_network_matches_sort_on_all_permutations() {
@@ -125,14 +152,20 @@ mod tests {
     }
 
     #[test]
-    fn median_filter_3x3_matches_naive() {
+    fn median_row_matches_sort() {
         let w = 17;
-        let h = 13;
-        let data: Vec<f32> = (0..w * h).map(|i| ((i * 37) % 101) as f32).collect();
-        let fast = median_filter_3x3(&data, w, h);
-        let naive = median_filter_3x3_edge_only(&data, w, h);
-        for i in 0..w * h {
-            assert_eq!(fast[i], naive[i], "pixel {i}");
+        let row =
+            |k: usize| -> Vec<f32> { (0..w).map(|i| ((i + k * w) * 37 % 101) as f32).collect() };
+        let rows = [row(0), row(1), row(2)];
+        let [above, here, below] = [0, 1, 2].map(|k| Some(rows[k].as_slice()));
+        for (above, below) in [(above, below), (None, below), (above, None), (None, None)] {
+            let mut out = vec![0.0; w];
+            let mut sorted = std::array::from_fn(|_| vec![0.0; w]);
+            median_row(above, &rows[1], below, &mut sorted, &mut out);
+            let naive: Vec<f32> = (0..w)
+                .map(|x| edge_median([above, here, below], x))
+                .collect();
+            assert_eq!(out, naive);
         }
     }
 }
