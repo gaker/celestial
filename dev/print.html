@@ -37,7 +37,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-68df2c73.js";
+            window.path_to_searchindex_js = "searchindex-fe4bdd93.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-1af05ec6.js"></script>
@@ -8118,6 +8118,46 @@ you call <code>with_metadata</code>, the individual setters such as <code>hint</
 ignored.</p>
 <p>The <code>image-solver</code> command has no flags for the position or the epoch, so
 an image without them in its header needs the library.</p>
+<h2 id="solving-from-a-list-of-stars"><a class="header" href="#solving-from-a-list-of-stars">Solving from a list of stars</a></h2>
+<p>If your program has its own star detector, or no longer has the pixels,
+pass the stars to <code>solve_stars</code> instead of an image. It skips the
+solver’s detector, and the rest of the solve is the same:</p>
+<pre><code class="language-rust ignore">use celestial_catalog::query::catalog::Catalog;
+use celestial_solver::detect::DetectedStar;
+use celestial_solver::error::SolveError;
+use celestial_solver::metadata::image_metadata::ImageMetadata;
+use celestial_solver::solve::{solve_stars, SolveParams, SolveResult};
+
+fn solve_list(
+    found: &amp;[(f64, f64, f64, f64)], // x, y, flux, SNR
+    size: (usize, usize),           // width, height
+    catalog: &amp;Catalog,
+    meta: &amp;ImageMetadata,
+) -&gt; Result&lt;SolveResult, SolveError&gt; {
+    let stars: Vec&lt;DetectedStar&gt; = found
+        .iter()
+        .map(|&amp;(x, y, flux, snr)| DetectedStar {
+            x,
+            y,
+            flux,
+            snr,
+            saturated: false,
+            saturated_count: 0,
+            background: 0.0,
+        })
+        .collect();
+    solve_stars(&amp;stars, size, catalog, meta, &amp;SolveParams::default())
+}</code></pre>
+<ul>
+<li><code>x</code> and <code>y</code> are in pixels, with the center of the first pixel at (0, 0).
+Subtract 1 from positions in the FITS convention.</li>
+<li><code>flux</code> ranks the stars by brightness, so the list can be in any order.
+Stars with equal flux keep their input order. Use a consistent order
+for ties if you need repeatable results.</li>
+<li><code>snr</code> weights each star in the fit.</li>
+<li>The solve doesn’t read <code>saturated</code>, <code>saturated_count</code> or <code>background</code>,
+or <code>SolveParams::detection</code>.</li>
+</ul>
 <h2 id="next-steps-7"><a class="header" href="#next-steps-7">Next steps</a></h2>
 <ul>
 <li>If the solve still fails with good metadata, read <a href="#when-solving-fails">When Solving
