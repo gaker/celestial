@@ -505,6 +505,56 @@ mod tests {
     }
 
     #[test]
+    fn an_exact_duplicate_cannot_confirm_a_quad_near_a_close_pair() {
+        use celestial_catalog::query::quad::tan_deproject_star;
+        use celestial_core::constants::ARCSEC_TO_RAD;
+
+        // Four stars fix the quad. The other references are an isolated star and a
+        // pair two pixels apart. Only three independent confirmations should pass.
+        let pairs = [
+            (112.0, 112.0),
+            (912.0, 112.0),
+            (112.0, 912.0),
+            (912.0, 912.0),
+            (512.0, 612.0),
+            (511.0, 412.0),
+            (513.0, 412.0),
+        ]
+        .map(|(px_x, px_y)| {
+            let xi = (px_x - 512.0) * ARCSEC_TO_RAD;
+            let eta = (px_y - 512.0) * ARCSEC_TO_RAD;
+            let (ra_deg, dec_deg) = tan_deproject_star(xi, eta, TANGENT.0, TANGENT.1);
+            StarPair {
+                px_x,
+                px_y,
+                ra_deg,
+                dec_deg,
+                votes: 1,
+                snr: 20.0,
+            }
+        });
+        let refs = references(&pairs);
+        let score = |stars: &[DetectedStar]| {
+            let field = Field::new(stars, (1024, 1024), TANGENT, &refs);
+            let h = Hypothesis::new(&field, &pairs[..4]).unwrap();
+            h.log_odds(FitStars::Excluded, true)
+        };
+        assert!(score(&detections(&pairs)) > ACCEPT_LOG_ODDS);
+
+        // Report just one detection for the close pair, either on its left star
+        // or halfway between them. Repeating it adds no independent evidence.
+        let scores = [511.0, 512.0].map(|x| {
+            let mut stars = detections(&pairs[..6]);
+            stars[5].x = x;
+            let once = score(&stars);
+            assert!(once <= ACCEPT_LOG_ODDS);
+            stars.push(stars[5].clone());
+            (once, score(&stars))
+        });
+        assert_eq!(scores.map(|(_, twice)| twice), scores.map(|(once, _)| once));
+    }
+
+    #[test]
     fn hypothesis_needs_three_pairs() {
         let pairs = scene(2, 0);
         let stars = detections(&pairs);
