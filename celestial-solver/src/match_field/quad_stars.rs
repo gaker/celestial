@@ -30,7 +30,8 @@ const CONE_MARGIN: f64 = 1.2;
 
 // The image diagonal in degrees at `scale_arcsec` per pixel.
 pub(crate) fn field_diagonal_deg(w: usize, h: usize, scale_arcsec: f64) -> f64 {
-    libm::sqrt((w * w + h * h) as f64) * scale_arcsec / 3600.0
+    let (w, h) = (w as f64, h as f64);
+    libm::sqrt(w * w + h * h) * scale_arcsec / 3600.0
 }
 
 // A cone's stars, brightest first.
@@ -142,7 +143,7 @@ pub(super) fn cone_share(
     scale_arcsec: f64,
     radius_deg: f64,
 ) -> usize {
-    let image_deg2 = (w * h) as f64 * (scale_arcsec / 3600.0) * (scale_arcsec / 3600.0);
+    let image_deg2 = w as f64 * h as f64 * (scale_arcsec / 3600.0) * (scale_arcsec / 3600.0);
     let cone_deg2 = PI * radius_deg * radius_deg;
     let ratio = (cone_deg2 / image_deg2).max(1.0);
     let count = libm::ceil(n_image as f64 * ratio);
