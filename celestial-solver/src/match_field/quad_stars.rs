@@ -337,6 +337,23 @@ mod tests {
         assert_eq!(field_diagonal_deg(3000, 4000, 36.0), 50.0);
     }
 
+    // A star list needs no pixel buffer. Even when the pixel area exceeds usize,
+    // this field is still 3 by 4 degrees at one degree per unit.
+    const UNIT: usize = 1 << (usize::BITS / 2);
+
+    #[test]
+    fn large_star_list_field_has_the_same_diagonal() {
+        let scale = 3600.0 / UNIT as f64;
+        assert_eq!(field_diagonal_deg(3 * UNIT, 4 * UNIT, scale), 5.0);
+    }
+
+    #[test]
+    fn large_star_list_field_has_the_same_cone_share() {
+        let scale = 3600.0 / UNIT as f64;
+        // Ten stars per 12 square degrees gives ceil(10 * pi * 3² / 12).
+        assert_eq!(cone_share(10, 3 * UNIT, 4 * UNIT, scale, 3.0), 24);
+    }
+
     #[test]
     fn stars_to_quad_stars_sorts_by_descending_flux() {
         let stars = vec![
