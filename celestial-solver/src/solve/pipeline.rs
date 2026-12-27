@@ -11,6 +11,7 @@ use crate::error::SolveError;
 use crate::fit_wcs::fit_wcs;
 use crate::fit_wcs::refine::{refine_wcs, RefineParams};
 use crate::fit_wcs::solution::WcsSolution;
+use crate::input;
 use crate::match_field::{match_field, StarPair};
 use crate::metadata::image_metadata::ImageMetadata;
 use crate::verify_solution::{verify_outcome, Evidence};
@@ -34,14 +35,40 @@ pub(super) fn run_pipeline(
     params: &SolveParams,
 ) -> Result<SolveResult, SolveError> {
     check_params(params)?;
-    let epoch = meta.catalog_epoch()?;
-    let w = image.width();
-    let h = image.height();
-
     let stars = time_stage!("detect", v => format!("({} stars)", v.len()),
         detect_stars(image, &params.detection)?);
+    let size = (image.width(), image.height());
+    solve_detections(stars, size, catalog, meta, params)
+}
+
+pub(super) fn run_star_list(
+    stars: &[DetectedStar],
+    (width, height): (usize, usize),
+    catalog: &Catalog,
+    meta: &ImageMetadata,
+    params: &SolveParams,
+) -> Result<SolveResult, SolveError> {
+    check_params(params)?;
+    if width == 0 || height == 0 {
+        return Err(SolveError::InvalidDimensions { width, height });
+    }
+    input::stars(stars)?;
+    let mut stars = stars.to_vec();
+    stars.sort_by(|a, b| b.flux.total_cmp(&a.flux));
+    solve_detections(stars, (width, height), catalog, meta, params)
+}
+
+// The solution of `stars`, the detections of an image of `(w, h)` pixels, brightest first.
+fn solve_detections(
+    stars: Vec<DetectedStar>,
+    (w, h): (usize, usize),
+    catalog: &Catalog,
+    meta: &ImageMetadata,
+    params: &SolveParams,
+) -> Result<SolveResult, SolveError> {
+    let epoch = meta.catalog_epoch()?;
     let field_match = time_stage!("match", fm => format!("({} quads, {} pairs)", fm.matches.len(), fm.pairs.len()),
-        match_field(&stars, image, catalog, &meta.hint, meta.scale_arcsec, epoch, &params.matching)?);
+        match_field(&stars, (w, h), catalog, &meta.hint, meta.scale_arcsec, epoch, &params.matching)?);
     let initial_wcs = time_stage!("fit_wcs", _w => "",
         fit_initial_wcs(&field_match.pairs, w, h, meta, params)?);
     let outcome = time_stage!(

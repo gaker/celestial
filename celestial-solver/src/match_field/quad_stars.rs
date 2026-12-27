@@ -30,7 +30,8 @@ const CONE_MARGIN: f64 = 1.2;
 
 // The image diagonal in degrees at `scale_arcsec` per pixel.
 pub(crate) fn field_diagonal_deg(w: usize, h: usize, scale_arcsec: f64) -> f64 {
-    libm::sqrt((w * w + h * h) as f64) * scale_arcsec / 3600.0
+    let (w, h) = (w as f64, h as f64);
+    libm::sqrt(w * w + h * h) * scale_arcsec / 3600.0
 }
 
 // A cone's stars, brightest first.
@@ -142,7 +143,7 @@ pub(super) fn cone_share(
     scale_arcsec: f64,
     radius_deg: f64,
 ) -> usize {
-    let image_deg2 = (w * h) as f64 * (scale_arcsec / 3600.0) * (scale_arcsec / 3600.0);
+    let image_deg2 = w as f64 * h as f64 * (scale_arcsec / 3600.0) * (scale_arcsec / 3600.0);
     let cone_deg2 = PI * radius_deg * radius_deg;
     let ratio = (cone_deg2 / image_deg2).max(1.0);
     let count = libm::ceil(n_image as f64 * ratio);
@@ -335,6 +336,23 @@ mod tests {
     #[test]
     fn field_diagonal_deg_is_the_pixel_diagonal_times_the_scale() {
         assert_eq!(field_diagonal_deg(3000, 4000, 36.0), 50.0);
+    }
+
+    // A star list needs no pixel buffer. Even when the pixel area exceeds usize,
+    // this field is still 3 by 4 degrees at one degree per unit.
+    const UNIT: usize = 1 << (usize::BITS / 2);
+
+    #[test]
+    fn large_star_list_field_has_the_same_diagonal() {
+        let scale = 3600.0 / UNIT as f64;
+        assert_eq!(field_diagonal_deg(3 * UNIT, 4 * UNIT, scale), 5.0);
+    }
+
+    #[test]
+    fn large_star_list_field_has_the_same_cone_share() {
+        let scale = 3600.0 / UNIT as f64;
+        // Ten stars per 12 square degrees gives ceil(10 * pi * 3² / 12).
+        assert_eq!(cone_share(10, 3 * UNIT, 4 * UNIT, scale, 3.0), 24);
     }
 
     #[test]
