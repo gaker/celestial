@@ -211,8 +211,9 @@ pub fn solve<'a>(image: &'a Image, catalog: &'a Catalog) -> Solver<'a> {
 // no longer has the pixels. `size` is the width and height in pixels of the image the
 // stars come from, and their positions are detection pixels, with the centre of the first
 // pixel at (0, 0). The stars can come in any order, and `SolveResult::stars` has them
-// brightest first. The error is `InvalidDimensions` when a side of `size` is 0, `NoStars`
-// for an empty list, and otherwise as for `Solver::run`. `params.detection` is not used.
+// brightest first, preserving input order for equal flux. The error is
+// `InvalidDimensions` when a side of `size` is 0, `NoStars` for an empty list, and
+// otherwise as for `Solver::run`. `params.detection` is not used.
 pub fn solve_stars(
     stars: &[DetectedStar],
     size: (usize, usize),
@@ -347,6 +348,21 @@ mod tests {
                 assert_eq!(result.stars[0].flux, expected.stars[0].flux);
             }
         }
+    }
+
+    #[test]
+    fn solve_stars_preserves_input_order_for_equal_flux() {
+        let scene = crate::sky_scene::star_field(3, 40, 0, false);
+        let catalog = Catalog::open(scene.catalog.path()).unwrap();
+        let mut stars = scene.detections();
+        stars[1].flux = stars[0].flux;
+        stars.reverse();
+        let params = SolveParams::default();
+        let result = solve_stars(&stars, scene.size, &catalog, &scene.metadata(), &params).unwrap();
+        let position = |s: &DetectedStar| (s.x, s.y);
+        let tied = &stars[stars.len() - 2..];
+        assert_eq!(position(&result.stars[0]), position(&tied[0]));
+        assert_eq!(position(&result.stars[1]), position(&tied[1]));
     }
 
     #[test]

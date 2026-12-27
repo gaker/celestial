@@ -205,6 +205,8 @@ fn solve_list(
 - `x` and `y` are in pixels, with the center of the first pixel at (0, 0).
   Subtract 1 from positions in the FITS convention.
 - `flux` ranks the stars by brightness, so the list can be in any order.
+  Stars with equal flux keep their input order. Use a consistent order
+  for ties if you need repeatable results.
 - `snr` weights each star in the fit.
 - The solve doesn't read `saturated`, `saturated_count` or `background`,
   or `SolveParams::detection`.
