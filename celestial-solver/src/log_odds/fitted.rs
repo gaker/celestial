@@ -1,7 +1,7 @@
 //! The pairs a hypothesis is fitted to.
 
 use super::affine::{AffineFit, LeftOut, Point};
-use super::field::Placement;
+use super::field::{pixel_key, Placement};
 use super::project;
 use crate::match_field::StarPair;
 
@@ -38,6 +38,11 @@ impl FittedPairs {
         AffineFit::new(&points)
     }
 
+    // The tangent-plane position of each pair's catalog star.
+    pub(super) fn tangent_points(&self) -> impl Iterator<Item = Point> + '_ {
+        self.points.iter().map(|&(_, q, _)| q)
+    }
+
     // The index of the pair whose detection is at `x`.
     pub(super) fn find(&self, x: Point) -> Option<usize> {
         let key = pixel_key(x);
@@ -58,9 +63,4 @@ impl FittedPairs {
         let at = placement.pixel(model, sky, q)?;
         model.left_out(q, [p[0] - at[0], p[1] - at[1]])
     }
-}
-
-// Pairs carry the exact detected coordinates, so bit equality identifies a detection.
-fn pixel_key(p: Point) -> (u64, u64) {
-    (p[0].to_bits(), p[1].to_bits())
 }
