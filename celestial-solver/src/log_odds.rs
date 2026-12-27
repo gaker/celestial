@@ -252,11 +252,7 @@ impl<'a> Hypothesis<'a> {
         };
         match fit_stars {
             FitStars::Excluded => None,
-            // A second detection at the same pixel finds the reference taken.
-            FitStars::LeftOut => {
-                let reference = references.fitted[fit_index].take();
-                self.score_left_out(x, fit_index, reference)
-            }
+            FitStars::LeftOut => self.score_left_out(x, fit_index, references.fitted[fit_index]),
         }
     }
 
@@ -311,7 +307,7 @@ impl<'a> Hypothesis<'a> {
 struct Unmatched {
     // By index of `Hypothesis::placed`. False for the reference of a fitted pair.
     free: Vec<bool>,
-    // The reference of each fitted pair, `None` when it is matched or not placed.
+    // The reference of each fitted pair, `None` when it is not placed.
     fitted: Vec<Option<usize>>,
 }
 

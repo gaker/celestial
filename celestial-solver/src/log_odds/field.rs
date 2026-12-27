@@ -1,6 +1,8 @@
 //! The detections and catalog stars a hypothesis is verified against, and the
 //! references a hypothesis places in the image.
 
+use std::collections::HashSet;
+
 use super::affine::{AffineFit, Point};
 use super::{project, MAX_REFERENCES, MAX_SCORED_STARS};
 use crate::detect::DetectedStar;
@@ -9,8 +11,8 @@ use crate::fit_wcs::solution::WcsSolution;
 // The detections and catalog stars a hypothesis is verified against.
 pub(crate) struct Field<'a> {
     pub(super) stars: &'a [DetectedStar],
-    // Indices of the `MAX_SCORED_STARS` brightest detections in descending flux; ties
-    // keep input order.
+    // The brightest detection at each distinct position, in descending flux order.
+    // Ties keep input order.
     pub(super) scored: Vec<usize>,
     pub(super) width: f64,
     pub(super) height: f64,
@@ -31,7 +33,14 @@ impl<'a> Field<'a> {
     ) -> Self {
         let mut scored: Vec<usize> = (0..stars.len()).collect();
         scored.sort_by(|&a, &b| stars[b].flux.total_cmp(&stars[a].flux));
-        scored.truncate(MAX_SCORED_STARS);
+        // An exact copy could claim a second nearby reference. Deduplicate before
+        // the cutoff so copies cannot crowd out fainter detections either.
+        let mut seen = HashSet::new();
+        let scored = scored
+            .into_iter()
+            .filter(|&i| seen.insert(pixel_key([stars[i].x, stars[i].y])))
+            .take(MAX_SCORED_STARS)
+            .collect();
         let references = references
             .iter()
             .filter_map(|&sky| Some((sky, project(sky.0, sky.1, tangent)?)))
@@ -53,6 +62,13 @@ impl<'a> Field<'a> {
     pub(super) fn contains(&self, p: Point) -> bool {
         (0.0..self.width).contains(&p[0]) && (0.0..self.height).contains(&p[1])
     }
+}
+
+// Fitted pairs carry the exact detection coordinates. Both signs of zero denote
+// the same position.
+pub(super) fn pixel_key(p: Point) -> (u64, u64) {
+    let bits = |v: f64| if v == 0.0 { 0 } else { v.to_bits() };
+    (bits(p[0]), bits(p[1]))
 }
 
 // A reference star placed in the image by a hypothesis.
