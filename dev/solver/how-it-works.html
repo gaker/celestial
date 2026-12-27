@@ -36,7 +36,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-7ce1100a.js";
+            window.path_to_searchindex_js = "../searchindex-68df2c73.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-1af05ec6.js"></script>
@@ -256,6 +256,11 @@ quarter of the detections having no catalog counterpart, because satellites,
 hot pixels and stars fainter than the catalog limit are common. The four
 stars of the quad itself are left out, since they agree with the map by
 construction.</p>
+<p>Each catalog star counts for one detection only. A detector can split one
+star into several detections, and a mount that jumps during the exposure
+gives each star several images. If one of those lands near a prediction by
+chance, so do the others, and they say nothing new. The solver treats them
+as detections with no catalog counterpart.</p>
 <p>A match is accepted when the log-odds passes ln(10⁹), about 20.7: odds of
 a billion to one. The threshold comes from the paper’s cost model, in
 which accepting a false match costs far more than missing a true one. The
