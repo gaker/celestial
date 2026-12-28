@@ -336,6 +336,7 @@ dependencies = [
  "celestial-core",
  "celestial-time",
  "celestial-wcs",
+ "criterion",
  "flate2",
  "libm",
  "lz4_flex",
@@ -348,6 +349,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tiff",
+ "wide",
 ]
 
 [[package]]

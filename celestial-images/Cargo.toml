@@ -25,12 +25,19 @@ sha1.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 tiff = { workspace = true, optional = true }
+wide = { workspace = true, optional = true }
 
 [dev-dependencies]
+criterion.workspace = true
 tempfile.workspace = true
 
 [features]
 default = ["parallel"]
-parallel = ["rayon"]
+parallel = ["rayon", "dep:wide"]
 standard-formats = ["dep:png", "dep:tiff"]
+
+[[bench]]
+name = "track_stack"
+harness = false
+required-features = ["parallel"]
 

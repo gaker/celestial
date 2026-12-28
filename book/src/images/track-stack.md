@@ -1,0 +1,137 @@
+# Stacking on Moving Sources
+
+Average fifty registered frames and the stars get cleaner, but an asteroid
+disappears. It sits on a different pixel in each frame, so averaging spreads
+its light into a streak too faint to see. If you knew how it moved, you could
+shift each frame to follow it, and its light would pile up on one pixel. You
+usually don't know, so you try many motions and keep the best one at every
+pixel.
+
+`track_stack::search` does that. Here a source too faint to see in any one
+frame crosses 40 frames of noise at 0.5 pixels per frame:
+
+```rust,ignore
+use celestial_images::track_stack::{search, Cube, Offset, Region, TrackGroup, TrackPlan};
+
+const FRAMES: usize = 40;
+const SIZE: usize = 64;
+
+fn shift(speed: f64, frame: usize) -> i32 {
+    (speed * (frame as f64 - 20.0)).round() as i32
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Noise with standard deviation 1, from a small generator so that the
+    // example always gives the same numbers.
+    let mut state = 88172645463325252u64;
+    let mut uniform = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state >> 40) as f32 / (1u32 << 24) as f32
+    };
+    let mut signal: Vec<f32> = (0..FRAMES * SIZE * SIZE)
+        .map(|_| (0..12).map(|_| uniform()).sum::<f32>() - 6.0)
+        .collect();
+    for frame in 0..FRAMES {
+        let x = 32 + shift(0.5, frame);
+        signal[(frame * SIZE + 30) * SIZE + x as usize] += 1.5;
+    }
+    let weight = vec![1.0; signal.len()];
+
+    // One group per trial speed, from -1 to 1 pixel per frame.
+    let speeds: Vec<f64> = (-10..=10).map(|i| f64::from(i) / 10.0).collect();
+    let groups = speeds
+        .iter()
+        .map(|&v| TrackGroup {
+            segment_offsets: vec![Offset { x: 0, y: 0 }],
+            frame_offsets: (0..FRAMES).map(|f| Offset { x: shift(v, f), y: 0 }).collect(),
+            tracks: vec![vec![Offset { x: 0, y: 0 }]],
+        })
+        .collect();
+    let plan = TrackPlan { segments: vec![0; FRAMES], segment_count: 1, groups };
+
+    let cube = Cube { signal: &signal, weight: &weight, frames: FRAMES, height: SIZE, width: SIZE };
+    let region = Region { x: 0, y: 0, width: SIZE, height: SIZE };
+    let tiles = search(&cube, &plan, region, SIZE)?;
+
+    let tile = &tiles[0];
+    let best = (0..tile.score.len())
+        .max_by(|&a, &b| tile.score[a].total_cmp(&tile.score[b]))
+        .ok_or("empty tile")?;
+    println!("pixel ({}, {})", best % tile.width, best / tile.width);
+    println!("speed {:.1} pixels per frame", speeds[tile.track[best] as usize]);
+    println!("score {:.1}, scatter {:.2}", tile.score[best], tile.scatter.ok_or("no samples")?);
+    Ok(())
+}
+```
+
+```text
+pixel (32, 30)
+speed 0.5 pixels per frame
+score 10.6, scatter 1.00
+```
+
+The source is 1.5 times the noise in one frame, which is nothing: hundreds of
+pixels in every frame are brighter. Following it for 40 frames multiplies that
+by √40.
+
+## What goes in
+
+`signal` and `weight` hold all frames one after another, each row by row. The
+score of a track is the sum of `signal` along it, divided by the square root of
+the sum of `weight`. For plain frames with noise of standard deviation σ, pass
+`value / σ²` and `1 / σ²`, and the score is the signal-to-noise ratio. To search
+for point sources, convolve the frames with the point spread function first.
+
+The units of your images don't matter: multiply every frame by a thousand, and
+the scores stay the same.
+
+Give bad pixels zero signal and zero weight. Pixels outside the frame count that
+way too, so tracks may leave the image. `search` checks all samples first. NaN,
+infinite values, negative weights and a signal where the weight is zero are
+errors, and so are values too large to add up in `f32`.
+
+`search` only knows about whole-pixel offsets, measured from where the source is
+at a reference time you choose. That keeps the motion model yours: straight
+lines, the curve Earth's orbit adds, or an ephemeris all work.
+
+## Many tracks at once
+
+A real search tries thousands of motions, and most of them are nearly the same
+over a short time. A `TrackPlan` uses that:
+
+- **Segments** split the frames into a few stretches of time.
+- **A group** holds similar tracks. Its frames are summed once per segment, along
+  the group's own path.
+- **Each track** in the group adds up those segment sums, shifted to its own
+  positions.
+
+`frame_offsets` are relative to the group's `segment_offsets` entry for that
+frame's segment. The offsets in `tracks` are relative to the reference position,
+one per segment. A track then differs from its exact path by a pixel or so
+inside a segment, so use groups narrow enough that this stays below the width of
+your point spread function.
+
+## What comes out
+
+The region is searched in square tiles, in parallel, and each `TileResult` has
+the best score and its track number for every start pixel. Tracks are numbered in
+plan order. If two tracks tie, the first wins. A pixel where nothing scores above
+zero, or where no track has any weight, has score 0 and track 0. The result doesn't depend on the number of threads.
+
+`scatter` is the standard deviation of all scores in the tile, estimated robustly
+from a sample of them. It should be close to 1 when your weights are right. It's
+`None` when the sampled tracks have no weight anywhere in the tile.
+
+The best of thousands of tries is always high, even in pure noise. To find out
+how high, make frames that hold only noise, with the same bad pixels and noise
+levels as yours, and run the whole search on them. Take the highest score from
+each run. A source is only interesting if it beats nearly all of those.
+
+Reversing the time order of your own frames is a cheaper check, but only if your
+trial motions all point roughly one way. A source moving right looks like one
+moving left when time runs backwards, so a set of motions that covers both finds
+it again at full strength.
+
+This module needs the `parallel` feature, which is on by default.
