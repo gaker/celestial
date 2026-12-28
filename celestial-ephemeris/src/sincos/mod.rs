@@ -137,7 +137,7 @@ pub(crate) fn for_each<T>(
 }
 
 fn sincos(x: [f64; LANES]) -> ([f64; LANES], [f64; LANES]) {
-    let (sin, cos, unhandled) = lanes(f64x8::new(x));
+    let (sin, cos, unhandled) = lanes(f64x8::from(x));
     let (mut sin, mut cos) = (sin.to_array(), cos.to_array());
     if unhandled.any() {
         fall_back(&x, unhandled, &mut sin, &mut cos);
