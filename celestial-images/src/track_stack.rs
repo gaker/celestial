@@ -108,7 +108,7 @@ fn search_with_budget(
     }
     let tile = layout.tile;
     let count = product(&[region.width.div_ceil(tile), region.height.div_ceil(tile)])?;
-    let size = WorkspaceSize::new(&layout, plan.groups.len())?;
+    let size = WorkspaceSize::new(&layout)?;
     let workers = size.workers(budget, count, rayon::current_num_threads())?;
     let mut tiles = reserved(count)?;
     for y in (region.y..region.y + region.height).step_by(tile) {
@@ -131,18 +131,32 @@ fn search_with_budget(
         .try_for_each(|chunk| {
             let mut work = Workspace::new(&size)?;
             for tile in chunk {
-                run_tile(cube, plan, &layout, &mut work, tile)?;
+                run_tile(cube, &layout, &mut work, tile)?;
             }
             Ok::<_, ImageError>(())
         })?;
     Ok(tiles)
 }
 
-struct Layout {
+// One rectangle per occupied segment. The origin is the smallest track
+// offset on each axis. start indexes both packed buffers within a batch.
+struct Window {
+    origin: Offset,
+    width: usize,
+    height: usize,
+    start: usize,
+}
+
+struct Group<'a> {
+    frame_offsets: &'a [Offset],
+    tracks: &'a [Vec<Offset>],
+    windows: Vec<Window>,
+}
+
+struct Layout<'a> {
     tile: usize,
-    // Largest distance between a track's segment offset and its group's.
-    pad: usize,
-    window: usize,
+    groups: Vec<Group<'a>>,
+    coarse: usize,
     longest_segment: usize,
     // Only segments containing frames need storage. Keep both segment and
     // frame order so the floating-point sums agree with the direct search.
@@ -276,8 +290,8 @@ fn minus(a: Offset, b: Offset) -> Offset {
     }
 }
 
-impl Layout {
-    fn new(cube: &Cube, plan: &TrackPlan, region: Region, tile: usize) -> Result<Self> {
+impl<'a> Layout<'a> {
+    fn new(cube: &Cube, plan: &'a TrackPlan, region: Region, tile: usize) -> Result<Self> {
         let samples = cube
             .frames
             .checked_mul(cube.height)
@@ -315,7 +329,14 @@ impl Layout {
             frames.extend_from_slice(members);
             frames_in.push((plan.segments[members[0]], frames));
         }
-        let mut pad = 0;
+        let tile = tile.min(region.width.max(region.height));
+        let mut layout = Self {
+            tile,
+            groups: reserved(plan.groups.len())?,
+            coarse: 0,
+            longest_segment: frames_in.iter().map(|(_, f)| f.len()).max().unwrap_or(0),
+            frames_in,
+        };
         let mut tracks = 0usize;
         for group in &plan.groups {
             tracks = tracks
@@ -337,23 +358,74 @@ impl Layout {
                     "offsets must stay within {MAX_OFFSET} pixels"
                 )));
             }
-            for (segment, _) in &frames_in {
-                let base = group.segment_offsets[*segment];
-                for track in &group.tracks {
-                    pad = pad.max(reach(minus(track[*segment], base)));
-                }
+            if region.width != 0 && region.height != 0 {
+                layout.add_group(group)?;
             }
         }
-        let tile = tile.min(region.width.max(region.height));
-        // Both offsets in a difference are bounded by MAX_OFFSET.
-        let window = tile.checked_add(2 * pad).ok_or_else(too_large)?;
-        Ok(Self {
-            tile,
-            pad,
-            window,
-            longest_segment: frames_in.iter().map(|(_, f)| f.len()).max().unwrap_or(0),
-            frames_in,
-        })
+        // Each batch reuses the same buffers. Pack without gaps and reserve
+        // only as many samples as the largest batch needs.
+        for batch in layout.groups.chunks_mut(GROUP_BATCH) {
+            let mut used = 0usize;
+            for window in batch.iter_mut().flat_map(|group| &mut group.windows) {
+                window.start = used;
+                used = used
+                    .checked_add(product(&[window.width, window.height])?)
+                    .ok_or_else(too_large)?;
+            }
+            layout.coarse = layout.coarse.max(used);
+        }
+        Ok(layout)
+    }
+
+    // A sample is at track[segment] + frame_offset. The group's reference
+    // offset cancels, so the span of the tracks is all the padding we need.
+    // Split in plan order before either span exceeds a tile. Each window is
+    // then at most twice the tile size in each direction, even for a huge gap.
+    fn add_group(&mut self, group: &'a TrackGroup) -> Result<()> {
+        let mut remaining = group.tracks.as_slice();
+        let mut bounds = reserved(self.frames_in.len())?;
+        while let Some(first) = remaining.first() {
+            bounds.clear();
+            bounds.extend(self.frames_in.iter().map(|&(s, _)| (first[s], first[s])));
+            let mut count = 1;
+            for track in &remaining[1..] {
+                let positions = || self.frames_in.iter().map(|&(s, _)| track[s]);
+                if bounds.iter().zip(positions()).any(|(&(lo, hi), p)| {
+                    (hi.x.max(p.x) - lo.x.min(p.x)) as usize > self.tile
+                        || (hi.y.max(p.y) - lo.y.min(p.y)) as usize > self.tile
+                }) {
+                    break;
+                }
+                for ((lo, hi), p) in bounds.iter_mut().zip(positions()) {
+                    lo.x = lo.x.min(p.x);
+                    lo.y = lo.y.min(p.y);
+                    hi.x = hi.x.max(p.x);
+                    hi.y = hi.y.max(p.y);
+                }
+                count += 1;
+            }
+
+            let mut windows = reserved(bounds.len())?;
+            for &(origin, high) in &bounds {
+                let span = minus(high, origin);
+                let padded =
+                    |extra: i32| self.tile.checked_add(extra as usize).ok_or_else(too_large);
+                windows.push(Window {
+                    origin,
+                    width: padded(span.x)?,
+                    height: padded(span.y)?,
+                    start: 0,
+                });
+            }
+            self.groups.try_reserve(1)?;
+            self.groups.push(Group {
+                frame_offsets: &group.frame_offsets,
+                tracks: &remaining[..count],
+                windows,
+            });
+            remaining = &remaining[count..];
+        }
+        Ok(())
     }
 }
 
@@ -363,18 +435,13 @@ struct WorkspaceSize {
 }
 
 impl WorkspaceSize {
-    fn new(layout: &Layout, groups: usize) -> Result<Self> {
+    fn new(layout: &Layout) -> Result<Self> {
         let segments = layout.frames_in.len();
-        let coarse = product(&[
-            groups.min(GROUP_BATCH),
-            segments,
-            layout.window,
-            layout.window,
-        ])?;
+        let coarse = layout.coarse;
         // Both planes, the histogram and the larger of the two row buffers.
         // Score and track vectors live on as part of the result.
         let coarse_rows = product(&[layout.longest_segment, size_of::<&[f32]>()])?;
-        let fine_rows = product(&[segments, size_of::<&[f32]>() + size_of::<usize>()])?
+        let fine_rows = product(&[segments, size_of::<&[f32]>() + size_of::<(usize, usize)>()])?
             .checked_add(product(&[2, layout.tile, size_of::<f32>()])?)
             .ok_or_else(too_large)?;
         let bytes = coarse
@@ -412,14 +479,13 @@ impl Workspace {
 
 fn run_tile(
     cube: &Cube,
-    plan: &TrackPlan,
     layout: &Layout,
     work: &mut Workspace,
     tile: &mut TileResult,
 ) -> Result<()> {
     let mut best = Best::new(tile.width, tile.height)?;
     let mut first = 0;
-    for batch in plan.groups.chunks(GROUP_BATCH) {
+    for batch in layout.groups.chunks(GROUP_BATCH) {
         coarse_sums(
             cube,
             cube.signal,
@@ -436,8 +502,8 @@ fn run_tile(
             batch,
             &mut work.coarse_weight,
         )?;
-        for (slot, group) in batch.iter().enumerate() {
-            fine_scores(layout, group, slot, first, work, &mut best)?;
+        for group in batch {
+            fine_scores(layout, group, first, work, &mut best)?;
             first += group.tracks.len();
         }
     }
@@ -507,37 +573,37 @@ fn coarse_sums(
     source: &[f32],
     tile: &TileResult,
     layout: &Layout,
-    batch: &[TrackGroup],
+    batch: &[Group],
     out: &mut [f32],
 ) -> Result<()> {
     let mut rows = reserved(layout.longest_segment)?;
-    let window = layout.window;
-    let plane = window * window;
-    let left = tile.x as i64 - layout.pad as i64;
-    let top = tile.y as i64 - layout.pad as i64;
-    for (plane_index, (segment, members)) in layout.frames_in.iter().enumerate() {
-        // Align blocks by source row. For groups farther apart than a
-        // window, process the same output rows instead of walking the gap.
-        let bases = || batch.iter().map(|g| g.segment_offsets[*segment].y);
-        let low = bases().min().unwrap_or(0);
-        let span = (bases().max().unwrap_or(low) - low) as usize;
-        let align = span < window;
-        let end = if align { window + span } else { window };
+    for (index, (_, members)) in layout.frames_in.iter().enumerate() {
+        // Align overlapping windows by source row. For distant groups
+        // start all windows together so we never walk the empty gap.
+        let windows = || batch.iter().map(|g| &g.windows[index]);
+        let low = windows().map(|w| w.origin.y).min().unwrap_or(0);
+        let high = windows().map(|w| w.origin.y).max().unwrap_or(low);
+        let align = ((high - low) as usize) < layout.tile;
+        let start = |w: &Window| {
+            if align {
+                (w.origin.y - low) as usize
+            } else {
+                0
+            }
+        };
+        let end = windows().map(|w| start(w) + w.height).max().unwrap_or(0);
         for block in (0..end).step_by(ROW_BLOCK) {
-            for (slot, group) in batch.iter().enumerate() {
-                let base = group.segment_offsets[*segment];
-                let start = if align { (base.y - low) as usize } else { 0 };
-                let line = block.saturating_sub(start);
-                let stop = (block + ROW_BLOCK).saturating_sub(start).min(window);
-                if line >= stop {
-                    continue;
-                }
-                let at = (slot * layout.frames_in.len() + plane_index) * plane;
-                let x = left + i64::from(base.x);
-                let y = top + i64::from(base.y);
-                'lines: for index in line..stop {
-                    let sum = &mut out[at + index * window..][..window];
-                    let y = y + index as i64;
+            for group in batch {
+                let window = &group.windows[index];
+                let first = start(window);
+                let line = block.saturating_sub(first);
+                let stop = (block + ROW_BLOCK).saturating_sub(first).min(window.height);
+                let x = tile.x as i64 + i64::from(window.origin.x);
+                let y = tile.y as i64 + i64::from(window.origin.y);
+                'lines: for row_index in line..stop {
+                    let at = window.start + row_index * window.width;
+                    let sum = &mut out[at..][..window.width];
+                    let y = y + row_index as i64;
                     rows.clear();
                     for &frame in members {
                         let offset = group.frame_offsets[frame];
@@ -546,13 +612,13 @@ fn coarse_sums(
                         if row < 0 || row >= cube.height as i64 {
                             continue;
                         }
-                        if col < 0 || col + window as i64 > cube.width as i64 {
-                            clipped_sum(cube, source, members, &group.frame_offsets, x, y, sum);
+                        if col < 0 || col + window.width as i64 > cube.width as i64 {
+                            clipped_sum(cube, source, members, group.frame_offsets, x, y, sum);
                             continue 'lines;
                         }
                         let start =
                             (frame * cube.height + row as usize) * cube.width + col as usize;
-                        rows.push(&source[start..start + window]);
+                        rows.push(&source[start..start + window.width]);
                     }
                     sum_rows(&rows, sum);
                 }
@@ -655,14 +721,12 @@ impl Best {
 #[inline(always)]
 fn fine_scores(
     layout: &Layout,
-    group: &TrackGroup,
-    slot: usize,
+    group: &Group,
     first: usize,
     work: &Workspace,
     best: &mut Best,
 ) -> Result<()> {
-    let (width, height, window) = (best.width, best.height, layout.window);
-    let plane = window * window;
+    let (width, height) = (best.width, best.height);
     let segments = layout.frames_in.len();
     let (mut signal, mut weight) = (zeroed(width)?, zeroed(width)?);
     let mut starts = reserved(segments)?;
@@ -670,12 +734,10 @@ fn fine_scores(
     for block in (0..height).step_by(FINE_BLOCK) {
         for (number, track) in group.tracks.iter().enumerate() {
             starts.clear();
-            for (plane_index, &(segment, _)) in layout.frames_in.iter().enumerate() {
-                let shift = minus(track[segment], group.segment_offsets[segment]);
-                let (dx, dy) = (shift.x + layout.pad as i32, shift.y + layout.pad as i32);
-                starts.push(
-                    (slot * segments + plane_index) * plane + dy as usize * window + dx as usize,
-                );
+            for (window, &(segment, _)) in group.windows.iter().zip(&layout.frames_in) {
+                let shift = minus(track[segment], window.origin);
+                let start = window.start + shift.y as usize * window.width + shift.x as usize;
+                starts.push((start, window.width));
             }
             for row in block..(block + FINE_BLOCK).min(height) {
                 for (sums, out) in [
@@ -683,7 +745,11 @@ fn fine_scores(
                     (&work.coarse_weight, &mut weight),
                 ] {
                     rows.clear();
-                    rows.extend(starts.iter().map(|s| &sums[s + row * window..][..width]));
+                    rows.extend(
+                        starts
+                            .iter()
+                            .map(|&(s, stride)| &sums[s + row * stride..][..width]),
+                    );
                     sum_rows(&rows, out);
                 }
                 best.update(row, first + number, &signal, &weight);
@@ -1008,11 +1074,60 @@ mod tests {
         group.segment_offsets = vec![at(0, 0); 3];
         group.tracks = vec![vec![at(0, 0); 3], vec![at(0, 0), at(1, 0), at(0, 0)]];
         let layout = Layout::new(&scene.cube(), &plan, FIRST, usize::MAX).unwrap();
-        let size = WorkspaceSize::new(&layout, 1).unwrap();
-        assert_eq!((layout.tile, size.coarse), (1, 9));
+        let size = WorkspaceSize::new(&layout).unwrap();
+        assert_eq!((layout.tile, size.coarse), (1, 2));
         assert_matches_direct(&scene, &plan, FIRST, usize::MAX);
         plan.segment_count = usize::MAX;
         assert!(search(&scene.cube(), &plan, FIRST, 1).is_err());
+    }
+
+    #[test]
+    fn packs_each_group_and_segment_to_its_track_extents() {
+        let scene = Scene::noise(4, 11, 17);
+        let mut group = TrackGroup {
+            segment_offsets: vec![at(0, 0); 2],
+            frame_offsets: vec![at(0, 0); 4],
+            tracks: vec![vec![at(-3, 1), at(2, 4)], vec![at(1, 1), at(2, -2)]],
+        };
+        let first = group.clone();
+        group.tracks.truncate(1);
+        let plan = TrackPlan {
+            segments: vec![0, 1, 0, 1],
+            segment_count: 2,
+            groups: vec![first, group],
+        };
+        let layout = Layout::new(&scene.cube(), &plan, scene.whole(), 8).unwrap();
+        let windows = &layout.groups[0].windows;
+        assert_eq!((windows[0].width, windows[0].height), (12, 8));
+        assert_eq!((windows[1].width, windows[1].height), (8, 14));
+        assert_eq!(layout.coarse, 12 * 8 + 8 * 14 + 2 * 8 * 8);
+        assert_matches_direct(&scene, &plan, scene.whole(), 8);
+    }
+
+    #[test]
+    fn splits_distant_tracks_in_order_across_batches() {
+        // The last track ties the first visible one. Both it and track zero
+        // are sampled for scatter, but only the last one has weight.
+        let far = MAX_OFFSET as i32;
+        let mut offsets = [0; GROUP_BATCH + 1];
+        for (i, x) in offsets[..GROUP_BATCH].iter_mut().enumerate() {
+            if i % 2 == 0 {
+                *x = far;
+            }
+        }
+        // Keep the final track in its own window.
+        offsets[GROUP_BATCH - 1] = -far;
+        let (scene, plan) = row(&[1.0; 5], &[1.0; 5], &offsets);
+        let layout = Layout::new(&scene.cube(), &plan, scene.whole(), 4).unwrap();
+        assert_eq!(layout.groups.len(), GROUP_BATCH + 1);
+        assert_eq!(layout.coarse, GROUP_BATCH * 4 * 4);
+        assert_matches_direct(&scene, &plan, scene.whole(), 4);
+        let (_, reference) = row(&[1.0; 5], &[1.0; 5], &[0]);
+        let run = |p| search(&scene.cube(), p, scene.whole(), 4).unwrap();
+        for (tile, expected) in run(&plan).iter().zip(run(&reference)) {
+            assert!(tile.track.iter().all(|&id| id == 1));
+            assert_eq!(tile.scatter, expected.scatter);
+        }
     }
 
     #[test]
@@ -1041,10 +1156,10 @@ mod tests {
     #[test]
     fn refuses_oversized_buffers_before_allocating_them() {
         let (scene, plan) = row(&[1.0], &[1.0], &[MAX_OFFSET as i32]);
-        assert!(search(&scene.cube(), &plan, FIRST, 1).is_err());
+        assert_matches_direct(&scene, &plan, FIRST, 1);
         let mut layout = Layout::new(&scene.cube(), &plan, FIRST, 1).unwrap();
-        layout.window = usize::MAX;
-        assert!(WorkspaceSize::new(&layout, 1).is_err());
+        layout.coarse = usize::MAX;
+        assert!(WorkspaceSize::new(&layout).is_err());
         assert!(matches!(
             reserved::<u32>(usize::MAX),
             Err(ImageError::Allocation(_))
@@ -1068,7 +1183,7 @@ mod tests {
                 groups: vec![group; GROUP_BATCH],
             };
             let layout = Layout::new(&scene.cube(), &plan, scene.whole(), 128).unwrap();
-            let size = WorkspaceSize::new(&layout, plan.groups.len()).unwrap();
+            let size = WorkspaceSize::new(&layout).unwrap();
             assert!(size.bytes < 15 * 1024 * 1024);
             size.workers(WORKSPACE_BYTES, 256, 8).unwrap()
         };
@@ -1083,7 +1198,7 @@ mod tests {
         let cube = scene.cube();
         let region = scene.whole();
         let layout = Layout::new(&cube, &plan, region, 8).unwrap();
-        let size = WorkspaceSize::new(&layout, plan.groups.len()).unwrap();
+        let size = WorkspaceSize::new(&layout).unwrap();
         let run = |budget| search_with_budget(&cube, &plan, region, 8, budget);
         assert!(run(size.bytes - 1).is_err());
         assert_eq!(size.workers(size.bytes, 6, 8).unwrap(), 1);
