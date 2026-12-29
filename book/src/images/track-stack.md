@@ -123,9 +123,10 @@ zero, or where no track has any weight, has score 0 and track 0. The result does
 Each call to `search` shares a 1.5 GiB workspace budget across its tiles.
 The search processes fewer tiles at once as the space needed per tile grows.
 If even one tile exceeds the budget, the error reports the required bytes.
-Try a smaller tile or split the plan into groups of similar motions to reduce
-padding. Large absolute offsets also increase the space needed for the input
-pixels copied into each workspace.
+Try a smaller tile or group tracks more closely around each group's path.
+The search reads directly from the input frames, so a large displacement
+costs no extra workspace on its own. The largest difference between a track
+and its group's path determines the padding around each segment sum.
 
 The budget covers temporary tile buffers. Allow additional memory for the
 input cube, plan, bookkeeping and returned tiles. Scores and track numbers
