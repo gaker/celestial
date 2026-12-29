@@ -24,6 +24,7 @@ const HIST_PIXEL_STEP: usize = 7;
 const MAD_TO_SIGMA: f64 = 1.4826;
 const MAX_OFFSET: usize = 1 << 20;
 const CHECK_BLOCK: usize = 1 << 16;
+const WORKSPACE_BYTES: usize = 1536 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Offset {
@@ -90,26 +91,54 @@ pub fn search(
     region: Region,
     tile: usize,
 ) -> Result<Vec<TileResult>> {
+    search_with_budget(cube, plan, region, tile, WORKSPACE_BYTES)
+}
+
+fn search_with_budget(
+    cube: &Cube,
+    plan: &TrackPlan,
+    region: Region,
+    tile: usize,
+    budget: usize,
+) -> Result<Vec<TileResult>> {
     let layout = Layout::new(cube, plan, region, tile)?;
     check_samples(cube)?;
-    let mut starts = Vec::new();
+    if region.width == 0 || region.height == 0 {
+        return Ok(Vec::new());
+    }
+    let tile = layout.tile;
+    let count = product(&[region.width.div_ceil(tile), region.height.div_ceil(tile)])?;
+    let size = WorkspaceSize::new(&layout, cube.frames, plan.groups.len())?;
+    let workers = size.workers(budget, count, rayon::current_num_threads())?;
+    let mut tiles = reserved(count)?;
     for y in (region.y..region.y + region.height).step_by(tile) {
         for x in (region.x..region.x + region.width).step_by(tile) {
-            starts.push((x, y));
+            tiles.push(TileResult {
+                x,
+                y,
+                width: tile.min(region.x + region.width - x),
+                height: tile.min(region.y + region.height - y),
+                score: Vec::new(),
+                track: Vec::new(),
+                scatter: None,
+            });
         }
     }
-    Ok(starts
-        .into_par_iter()
-        .with_max_len(1)
-        .map_init(
-            || Workspace::new(&layout),
-            |work, (x, y)| run_tile(cube, plan, &layout, work, x, y),
-        )
-        .collect())
+    // One workspace per chunk bounds the number alive at once, even if Rayon
+    // splits the work differently. Results stay in row-major order.
+    tiles
+        .par_chunks_mut(count.div_ceil(workers))
+        .try_for_each(|chunk| {
+            let mut work = Workspace::new(&size)?;
+            for tile in chunk {
+                run_tile(cube, plan, &layout, &mut work, tile)?;
+            }
+            Ok::<_, ImageError>(())
+        })?;
+    Ok(tiles)
 }
 
 struct Layout {
-    region: Region,
     tile: usize,
     // Largest distance between a track's segment offset and its group's.
     pad: usize,
@@ -117,11 +146,37 @@ struct Layout {
     margin: usize,
     window: usize,
     source: usize,
-    frames_in: Vec<Vec<usize>>,
+    // Only segments containing frames need storage. Keep both segment and
+    // frame order so the floating-point sums agree with the direct search.
+    frames_in: Vec<(usize, Vec<usize>)>,
 }
 
 fn invalid(message: impl Into<String>) -> ImageError {
     ImageError::InvalidDimensions(message.into())
+}
+
+fn too_large() -> ImageError {
+    invalid("shift-and-stack dimensions are too large")
+}
+
+fn product(factors: &[usize]) -> Result<usize> {
+    factors
+        .iter()
+        .copied()
+        .try_fold(1usize, usize::checked_mul)
+        .ok_or_else(too_large)
+}
+
+fn reserved<T>(len: usize) -> Result<Vec<T>> {
+    let mut values = Vec::new();
+    values.try_reserve_exact(len)?;
+    Ok(values)
+}
+
+fn zeroed<T: Default + Clone>(len: usize) -> Result<Vec<T>> {
+    let mut values = reserved(len)?;
+    values.resize(len, T::default());
+    Ok(values)
 }
 
 #[derive(Clone, Copy)]
@@ -252,12 +307,24 @@ impl Layout {
                 "every frame needs a segment number below segment_count",
             ));
         }
-        let mut frames_in = vec![Vec::new(); plan.segment_count];
-        for (frame, &segment) in plan.segments.iter().enumerate() {
-            frames_in[segment].push(frame);
+        let mut order = reserved(cube.frames)?;
+        order.extend(0..cube.frames);
+        order.sort_unstable_by_key(|&f| (plan.segments[f], f));
+        let mut frames_in = reserved(plan.segment_count.min(cube.frames))?;
+        for members in order.chunk_by(|&a, &b| plan.segments[a] == plan.segments[b]) {
+            let mut frames = reserved(members.len())?;
+            frames.extend_from_slice(members);
+            frames_in.push((plan.segments[members[0]], frames));
         }
         let (mut pad, mut margin) = (0, 0);
+        let mut tracks = 0usize;
         for group in &plan.groups {
+            tracks = tracks
+                .checked_add(group.tracks.len())
+                .ok_or_else(too_large)?;
+            if tracks.saturating_sub(1) > u32::MAX as usize {
+                return Err(invalid("track numbers must fit in u32"));
+            }
             if group.segment_offsets.len() != plan.segment_count
                 || group.frame_offsets.len() != cube.frames
                 || group.tracks.iter().any(|t| t.len() != plan.segment_count)
@@ -271,10 +338,10 @@ impl Layout {
                     "offsets must stay within {MAX_OFFSET} pixels"
                 )));
             }
-            for (segment, frames) in frames_in.iter().enumerate().filter(|(_, f)| !f.is_empty()) {
-                let base = group.segment_offsets[segment];
+            for (segment, frames) in &frames_in {
+                let base = group.segment_offsets[*segment];
                 for track in &group.tracks {
-                    pad = pad.max(reach(minus(track[segment], base)));
+                    pad = pad.max(reach(minus(track[*segment], base)));
                 }
                 for &frame in frames {
                     margin = margin.max(reach(plus(base, group.frame_offsets[frame])));
@@ -282,10 +349,15 @@ impl Layout {
                 margin = margin.max(reach(base));
             }
         }
-        let window = tile + 2 * pad;
-        let source = window + 2 * margin;
+        let tile = tile.min(region.width.max(region.height));
+        // Both distances are bounded by twice MAX_OFFSET. Leave room for
+        // signed row offsets and the final partial block in coarse_sums.
+        let window = tile.checked_add(2 * pad).ok_or_else(too_large)?;
+        let source = window.checked_add(2 * margin).ok_or_else(too_large)?;
+        if source > i32::MAX as usize - ROW_BLOCK {
+            return Err(too_large());
+        }
         Ok(Self {
-            region,
             tile,
             pad,
             margin,
@@ -293,6 +365,52 @@ impl Layout {
             source,
             frames_in,
         })
+    }
+}
+
+struct WorkspaceSize {
+    source: usize,
+    coarse: usize,
+    bytes: usize,
+}
+
+impl WorkspaceSize {
+    fn new(layout: &Layout, frames: usize, groups: usize) -> Result<Self> {
+        let segments = layout.frames_in.len();
+        let source = product(&[frames, layout.source, layout.source])?;
+        let coarse = product(&[
+            groups.min(GROUP_BATCH),
+            segments,
+            layout.window,
+            layout.window,
+        ])?;
+        // Both planes, the histogram and the larger of the two row scratch
+        // areas. Score and track vectors live on as part of the result.
+        let coarse_rows = product(&[frames, size_of::<&[f32]>()])?;
+        let fine_rows = product(&[segments, size_of::<&[f32]>() + size_of::<usize>()])?
+            .checked_add(product(&[2, layout.tile, size_of::<f32>()])?)
+            .ok_or_else(too_large)?;
+        let bytes = source
+            .checked_add(coarse)
+            .and_then(|n| n.checked_mul(2 * size_of::<f32>()))
+            .and_then(|n| n.checked_add(HIST_BINS * size_of::<u64>()))
+            .and_then(|n| n.checked_add(coarse_rows.max(fine_rows)))
+            .ok_or_else(too_large)?;
+        Ok(Self {
+            source,
+            coarse,
+            bytes,
+        })
+    }
+
+    fn workers(&self, budget: usize, tiles: usize, threads: usize) -> Result<usize> {
+        if self.bytes > budget {
+            return Err(invalid(format!(
+                "one shift-and-stack tile needs {} workspace bytes, exceeding the {budget}-byte limit",
+                self.bytes
+            )));
+        }
+        Ok(tiles.min(threads).min(budget / self.bytes))
     }
 }
 
@@ -304,16 +422,13 @@ struct Workspace {
 }
 
 impl Workspace {
-    fn new(layout: &Layout) -> Self {
-        let frames: usize = layout.frames_in.iter().map(Vec::len).sum();
-        let source = frames * layout.source * layout.source;
-        let coarse = GROUP_BATCH * layout.frames_in.len() * layout.window * layout.window;
-        Self {
-            signal: vec![0.0; source],
-            weight: vec![0.0; source],
-            coarse_signal: vec![0.0; coarse],
-            coarse_weight: vec![0.0; coarse],
-        }
+    fn new(size: &WorkspaceSize) -> Result<Self> {
+        Ok(Self {
+            signal: zeroed(size.source)?,
+            weight: zeroed(size.source)?,
+            coarse_signal: zeroed(size.coarse)?,
+            coarse_weight: zeroed(size.coarse)?,
+        })
     }
 }
 
@@ -322,14 +437,11 @@ fn run_tile(
     plan: &TrackPlan,
     layout: &Layout,
     work: &mut Workspace,
-    x: usize,
-    y: usize,
-) -> TileResult {
-    load(cube, cube.signal, layout, x, y, &mut work.signal);
-    load(cube, cube.weight, layout, x, y, &mut work.weight);
-    let width = layout.tile.min(layout.region.x + layout.region.width - x);
-    let height = layout.tile.min(layout.region.y + layout.region.height - y);
-    let mut best = Best::new(width, height);
+    tile: &mut TileResult,
+) -> Result<()> {
+    load(cube, cube.signal, layout, tile.x, tile.y, &mut work.signal);
+    load(cube, cube.weight, layout, tile.x, tile.y, &mut work.weight);
+    let mut best = Best::new(tile.width, tile.height)?;
     let mut first = 0;
     for batch in plan.groups.chunks(GROUP_BATCH) {
         coarse_sums(
@@ -338,29 +450,23 @@ fn run_tile(
             batch,
             &work.signal,
             &mut work.coarse_signal,
-        );
+        )?;
         coarse_sums(
             cube.frames,
             layout,
             batch,
             &work.weight,
             &mut work.coarse_weight,
-        );
+        )?;
         for (slot, group) in batch.iter().enumerate() {
-            fine_scores(layout, group, slot, first, work, &mut best);
+            fine_scores(layout, group, slot, first, work, &mut best)?;
             first += group.tracks.len();
         }
     }
-    let scatter = best.scatter();
-    TileResult {
-        x,
-        y,
-        width,
-        height,
-        score: best.score,
-        track: best.track,
-        scatter,
-    }
+    tile.scatter = best.scatter();
+    tile.score = best.score;
+    tile.track = best.track;
+    Ok(())
 }
 
 // Copies the pixels one tile can reach, zero outside the frame. Rows of all
@@ -420,25 +526,21 @@ fn coarse_sums(
     batch: &[TrackGroup],
     source: &[f32],
     out: &mut [f32],
-) {
+) -> Result<()> {
     let (window, margin) = (layout.window, layout.margin as i32);
     let plane = window * window;
-    let mut rows: Vec<&[f32]> = Vec::with_capacity(frames);
-    for (segment, members) in layout
-        .frames_in
-        .iter()
-        .enumerate()
-        .filter(|(_, f)| !f.is_empty())
-    {
-        let bases = || batch.iter().map(|g| g.segment_offsets[segment].y);
+    let mut rows = reserved(frames)?;
+    for (plane_index, (segment, members)) in layout.frames_in.iter().enumerate() {
+        let bases = || batch.iter().map(|g| g.segment_offsets[*segment].y);
         let (low, high) = (
             bases().min().unwrap_or(0),
             bases().max().unwrap_or(0) + window as i32,
         );
         for block in (low..high).step_by(ROW_BLOCK) {
             for (slot, group) in batch.iter().enumerate() {
-                let base = group.segment_offsets[segment];
-                let sums = &mut out[(slot * layout.frames_in.len() + segment) * plane..][..plane];
+                let base = group.segment_offsets[*segment];
+                let sums =
+                    &mut out[(slot * layout.frames_in.len() + plane_index) * plane..][..plane];
                 for line in
                     (block - base.y).max(0)..(block + ROW_BLOCK as i32 - base.y).min(window as i32)
                 {
@@ -455,6 +557,7 @@ fn coarse_sums(
             }
         }
     }
+    Ok(())
 }
 
 #[inline(always)]
@@ -475,15 +578,15 @@ struct Best {
 }
 
 impl Best {
-    fn new(width: usize, height: usize) -> Self {
-        let pixels = width * height;
-        Self {
+    fn new(width: usize, height: usize) -> Result<Self> {
+        let pixels = product(&[width, height])?;
+        Ok(Self {
             width,
             height,
-            score: vec![0.0; pixels],
-            track: vec![0; pixels],
-            histogram: vec![0; HIST_BINS],
-        }
+            score: zeroed(pixels)?,
+            track: zeroed(pixels)?,
+            histogram: zeroed(HIST_BINS)?,
+        })
     }
 
     #[inline(always)]
@@ -555,26 +658,22 @@ fn fine_scores(
     first: usize,
     work: &Workspace,
     best: &mut Best,
-) {
+) -> Result<()> {
     let (width, height, window) = (best.width, best.height, layout.window);
     let plane = window * window;
     let segments = layout.frames_in.len();
-    let (mut signal, mut weight) = (vec![0.0f32; width], vec![0.0f32; width]);
-    let mut starts = Vec::with_capacity(segments);
-    let mut rows: Vec<&[f32]> = Vec::with_capacity(segments);
+    let (mut signal, mut weight) = (zeroed(width)?, zeroed(width)?);
+    let mut starts = reserved(segments)?;
+    let mut rows = reserved(segments)?;
     for block in (0..height).step_by(FINE_BLOCK) {
         for (number, track) in group.tracks.iter().enumerate() {
             starts.clear();
-            for (segment, _) in layout
-                .frames_in
-                .iter()
-                .enumerate()
-                .filter(|(_, f)| !f.is_empty())
-            {
+            for (plane_index, &(segment, _)) in layout.frames_in.iter().enumerate() {
                 let shift = minus(track[segment], group.segment_offsets[segment]);
                 let (dx, dy) = (shift.x + layout.pad as i32, shift.y + layout.pad as i32);
-                starts
-                    .push((slot * segments + segment) * plane + dy as usize * window + dx as usize);
+                starts.push(
+                    (slot * segments + plane_index) * plane + dy as usize * window + dx as usize,
+                );
             }
             for row in block..(block + FINE_BLOCK).min(height) {
                 for (sums, out) in [
@@ -589,6 +688,7 @@ fn fine_scores(
             }
         }
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -767,7 +867,7 @@ mod tests {
         let signal = [0.0, -2.0, 1.0, 3.0, 5.0, 2.0, 7.0, 1.0].repeat(2);
         let weight = [0.0, 1.0, 1.0, 2.0, 3.0, 4.0, 0.5, 5.0].repeat(2);
         for width in 8..=16 {
-            let mut best = Best::new(width, 1);
+            let mut best = Best::new(width, 1).unwrap();
             best.update(0, 1, &[1.0; 16], &[1.0; 16]);
             best.update(0, 2, &signal, &weight);
             for i in 0..width {
@@ -896,6 +996,86 @@ mod tests {
         width: 1,
         height: 1,
     };
+
+    #[test]
+    fn sizes_workspace_for_the_region_and_occupied_segments() {
+        let (scene, mut plan) = row(&[3.0, 5.0], &[1.0; 2], &[0, 1]);
+        plan.segment_count = 3;
+        plan.segments[0] = 1;
+        let group = &mut plan.groups[0];
+        group.segment_offsets = vec![at(0, 0); 3];
+        group.tracks = vec![vec![at(0, 0); 3], vec![at(0, 0), at(1, 0), at(0, 0)]];
+        let layout = Layout::new(&scene.cube(), &plan, FIRST, usize::MAX).unwrap();
+        let size = WorkspaceSize::new(&layout, 1, 1).unwrap();
+        assert_eq!((layout.tile, size.source, size.coarse), (1, 9, 9));
+        assert_matches_direct(&scene, &plan, FIRST, usize::MAX);
+        plan.segment_count = usize::MAX;
+        assert!(search(&scene.cube(), &plan, FIRST, 1).is_err());
+    }
+
+    #[test]
+    fn refuses_oversized_buffers_before_allocating_them() {
+        let (scene, plan) = row(&[1.0], &[1.0], &[MAX_OFFSET as i32]);
+        assert!(search(&scene.cube(), &plan, FIRST, 1).is_err());
+        let layout = Layout::new(&scene.cube(), &plan, FIRST, 1).unwrap();
+        assert!(WorkspaceSize::new(&layout, usize::MAX, 1).is_err());
+        assert!(matches!(
+            reserved::<u32>(usize::MAX),
+            Err(ImageError::Allocation(_))
+        ));
+    }
+
+    #[test]
+    fn workspace_budget_fits_tess_searches() {
+        // A single row is enough to size a 128-pixel tile. Exercise the
+        // planner without allocating the full cubes or any tile buffers.
+        let workers = |frames, margin| {
+            let scene = Scene::noise(frames, 1, 128);
+            let group = TrackGroup {
+                segment_offsets: vec![at(margin, 0); 6],
+                frame_offsets: vec![at(0, 0); frames],
+                tracks: vec![vec![at(margin - 2, 0); 6]],
+            };
+            let plan = TrackPlan {
+                segments: (0..frames).map(|f| f * 6 / frames).collect(),
+                segment_count: 6,
+                groups: vec![group; GROUP_BATCH],
+            };
+            let layout = Layout::new(&scene.cube(), &plan, scene.whole(), 128).unwrap();
+            let size = WorkspaceSize::new(&layout, frames, plan.groups.len()).unwrap();
+            size.workers(WORKSPACE_BYTES, 256, 8).unwrap()
+        };
+        assert_eq!(workers(223, 85), 8); // Sector 89
+        assert!(workers(446, 167) >= 2); // Approximate two-sector span
+    }
+
+    #[test]
+    fn workspace_budget_limits_concurrency_without_changing_results() {
+        let scene = Scene::noise(8, 13, 23);
+        let plan = plan(8);
+        let cube = scene.cube();
+        let region = scene.whole();
+        let layout = Layout::new(&cube, &plan, region, 8).unwrap();
+        let size = WorkspaceSize::new(&layout, cube.frames, plan.groups.len()).unwrap();
+        let run = |budget| search_with_budget(&cube, &plan, region, 8, budget);
+        assert!(run(size.bytes - 1).is_err());
+        assert_eq!(size.workers(size.bytes, 6, 8).unwrap(), 1);
+        assert_eq!(size.workers(3 * size.bytes, 6, 8).unwrap(), 3);
+        let serial = run(size.bytes).unwrap();
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(3)
+            .build()
+            .unwrap();
+        let parallel = pool.install(|| run(3 * size.bytes)).unwrap();
+        assert_eq!(serial.len(), 6);
+        assert_eq!(parallel.len(), serial.len());
+        for (a, b) in serial.iter().zip(&parallel) {
+            assert_eq!((a.x, a.y, a.width, a.height), (b.x, b.y, b.width, b.height));
+            assert_eq!(a.score, b.score);
+            assert_eq!(a.track, b.track);
+            assert_eq!(a.scatter, b.scatter);
+        }
+    }
 
     #[test]
     fn image_units_do_not_change_the_result() {

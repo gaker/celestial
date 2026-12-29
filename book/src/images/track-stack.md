@@ -120,6 +120,17 @@ the best score and its track number for every start pixel. Tracks are numbered i
 plan order. If two tracks tie, the first wins. A pixel where nothing scores above
 zero, or where no track has any weight, has score 0 and track 0. The result doesn't depend on the number of threads.
 
+Each call to `search` shares a 1.5 GiB workspace budget across its tiles.
+The search processes fewer tiles at once as the space needed per tile grows.
+If even one tile exceeds the budget, the error reports the required bytes.
+Try a smaller tile or split the plan into groups of similar motions to reduce
+padding. Large absolute offsets also increase the space needed for the input
+pixels copied into each workspace.
+
+The budget covers temporary tile buffers. Allow additional memory for the
+input cube, plan, bookkeeping and returned tiles. Scores and track numbers
+together use eight bytes per pixel in the search region.
+
 `scatter` is the standard deviation of all scores in the tile, estimated robustly
 from a sample of them. It should be close to 1 when your weights are right. It's
 `None` when the sampled tracks have no weight anywhere in the tile.
