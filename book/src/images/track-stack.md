@@ -137,14 +137,45 @@ The budget covers temporary tile buffers. Allow additional memory for the
 input cube, plan, bookkeeping and returned tiles. Scores and track numbers
 together use eight bytes per pixel in the search region.
 
-`scatter` is the standard deviation of all scores in the tile, estimated robustly
-from a sample of them. It should be close to 1 when your weights are right. It's
-`None` when the sampled tracks have no weight anywhere in the tile.
+## Reading scatter
 
-The best of thousands of tries is always high, even in pure noise. To find out
-how high, make frames that hold only noise, with the same bad pixels and noise
-levels as yours, and run the whole search on them. Take the highest score from
-each run. A source is only interesting if it beats nearly all of those.
+`scatter` estimates the noise scale of **individual track scores** in a tile.
+The search samples scores of both signs before it picks a winner. For
+zero-centered Gaussian noise, the median absolute score is about 0.6745
+times the standard deviation. Multiplying by 1.4826 gives an estimate of
+that standard deviation. Expect a value near 1 if the frames have independent
+noise and the weights describe its variance correctly.
+
+The estimate assumes a center of zero. A persistent residual from subtracting
+a star can raise it even when the noise in each frame stays the same.
+Nearby tracks also share pixels, so they give less independent information
+than their count suggests.
+
+The search samples tracks 0, 16, 32, … in plan order at pixels 0, 7, 14, …
+in row order within each tile. It skips pairs with zero total weight and
+returns `None` if none remain. It groups absolute scores into bins of width
+0.05, pooling everything from 99.95 up in the last bin. It uses the midpoint
+of the bin containing the lower median, then applies the scale factor. One
+bin changes `scatter` by about 0.074.
+
+Check how those strides line up with your data. For instance, if you list
+32 directions around a circle at each speed, the sample sees only two
+opposite directions. A tile width divisible by seven samples the same
+columns in every row. Reordering tracks or changing tile boundaries can
+therefore change `scatter` even when the winning scores stay the same.
+
+## Choosing a detection threshold
+
+Dividing a winning score by `scatter` can help compare tiles. A ratio of
+five still leaves the question of how often noise alone wins by that much
+across all the pixels and motions you tried.
+
+To estimate the false alarm rate for the whole search, run it many times
+on simulated frames without moving sources. Match the observing times,
+masks, noise correlations and stationary residuals as closely as you can.
+Keep the same track order, tiling and candidate cuts. If you rank detections
+by score divided by `scatter`, recompute that ratio in each run. Record the
+largest value in each run and count how often it reaches your threshold.
 
 Reversing the time order of your own frames is a cheaper check, but only if your
 trial motions all point roughly one way. A source moving right looks like one

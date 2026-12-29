@@ -124,7 +124,7 @@ struct Scene {
 impl Scene {
     // Approximate a unit-sigma Gaussian matched filter with a separable
     // binomial kernel. Each axis has squared norm 70. Mask after filtering.
-    fn noise(rng: &mut Random) -> Self {
+    fn noise(rng: &mut Random, mask_fraction: f64) -> Self {
         const PAD: usize = SIZE + 4;
         let filter = |p: &[f64], stride: usize| {
             p[0] + 4.0 * p[stride] + 6.0 * p[2 * stride] + 4.0 * p[3 * stride] + p[4 * stride]
@@ -141,7 +141,7 @@ impl Scene {
                 .flat_map(|row| row.windows(5).map(|p| filter(p, 1)))
                 .collect();
             for j in 0..AREA {
-                if rng.uniform() >= 0.05 {
+                if rng.uniform() >= mask_fraction {
                     let i = f * AREA + j;
                     weight[i] = (1.0 / (sigma * sigma)) as f32;
                     signal[i] = (filter(&rows[j..], SIZE) / (70.0 * sigma)) as f32;
@@ -461,7 +461,7 @@ fn stationary_residuals() {
             vy: 0.0,
         };
         let angle = TWOPI * rng.uniform();
-        let noise = Scene::noise(&mut rng);
+        let noise = Scene::noise(&mut rng, 0.05);
         let mut spike = noise.clone();
         // One 50-sigma outlier in a single unmasked matched-map sample.
         let i = (FRAMES / 2) * AREA + AREA / 2;
@@ -519,4 +519,92 @@ fn stationary_residuals() {
         }
     }
     report(&nulls, &pairs);
+}
+
+// Independent reference: select the lower median from individual absolute
+// scores, then quantize it as the search does. All four sets have weight here.
+fn binned_scale(mut values: Vec<f32>) -> f64 {
+    let middle = (values.len() - 1) / 2;
+    let median = *values.select_nth_unstable_by(middle, f32::total_cmp).1;
+    let bin = ((median * 20.0) as usize).min(1999);
+    (bin as f64 + 0.5) / 20.0 * 1.4826
+}
+
+// The bank has two rings of 32 directions. Stride 16 takes only horizontal
+// motion. Rotating by eight places selects vertical motion on the same pixels.
+// A 35-pixel row also puts every seventh sample in the same five columns.
+fn scatter_reference(scene: &Scene, trials: &[Motion]) -> [f64; 4] {
+    let cube = scene.cube();
+    let mut all = Vec::new();
+    let mut columns = Vec::new();
+    let mut horizontal = Vec::new();
+    let mut vertical = Vec::new();
+    for i in 0..REGION.width * REGION.height {
+        let x = REGION.x + i % REGION.width;
+        let y = REGION.y + i / REGION.width;
+        for (id, &trial) in trials.iter().enumerate() {
+            let sums = direct(&cube, x, y, trial);
+            if sums.iter().all(|s| s.weight == 0.0) {
+                continue;
+            }
+            let value = score(&sums, None).abs();
+            all.push(value);
+            if i % 7 == 0 {
+                columns.push(value);
+                match id % 16 {
+                    0 => horizontal.push(value),
+                    8 => vertical.push(value),
+                    _ => {}
+                }
+            }
+        }
+    }
+    [all, columns, horizontal, vertical].map(binned_scale)
+}
+
+#[test]
+#[ignore = "compare scatter sampling with all trials in release with --nocapture"]
+fn scatter_sampling() {
+    let (mut plan, trials) = bank();
+    let mut means = [[0.0; 4]; 3];
+    let mut changed = [0; 3];
+    for seed in 1..=SEEDS {
+        // Draw the same noise in both fields. Only the masks differ.
+        let clear = Scene::noise(&mut Random(seed), 0.0);
+        let masked = Scene::noise(&mut Random(seed), 0.05);
+        let mut residual = masked.clone();
+        residual.add(
+            Motion {
+                x: 30.0,
+                y: 30.0,
+                vx: 0.0,
+                vy: 0.0,
+            },
+            [1.8; FRAMES],
+        );
+        for (case, scene) in [&clear, &masked, &residual].into_iter().enumerate() {
+            let scales = scatter_reference(scene, &trials);
+            let run = |p: &TrackPlan| search(&scene.cube(), p, REGION, REGION.width).unwrap();
+            let original = run(&plan);
+            plan.groups.rotate_left(8);
+            let rotated = run(&plan);
+            plan.groups.rotate_right(8);
+            assert_eq!(original[0].score, rotated[0].score);
+            assert_eq!(original[0].scatter, Some(scales[2]));
+            assert_eq!(rotated[0].scatter, Some(scales[3]));
+            changed[case] += usize::from(scales[2] != scales[3]);
+            for (sum, value) in means[case].iter_mut().zip(scales) {
+                *sum += value / SEEDS as f64;
+            }
+        }
+    }
+    println!("Mean binned scales over {SEEDS} seeds. Last column counts changes after rotation.");
+    println!("scene        all    columns  horizontal vertical changed");
+    for (i, name) in ["noise", "masked", "residual"].iter().enumerate() {
+        let [a, c, h, v] = means[i];
+        println!(
+            "{name:10} {a:7.4} {c:8.4} {h:10.4} {v:8.4} {:7}",
+            changed[i]
+        );
+    }
 }

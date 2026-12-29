@@ -78,10 +78,10 @@ pub struct TileResult {
     // track 0.
     pub score: Vec<f32>,
     pub track: Vec<u32>,
-    // Robust standard deviation of the scores, estimated from the median
-    // absolute score of every seventh pixel and every sixteenth track, in steps
-    // of 0.05. Pixels without weight are left out. None if that leaves no
-    // samples, for example when every sampled track misses the frame.
+    // Noise scale of individual track scores before selecting the winner.
+    // Assumes zero-centered Gaussian noise. Sample every sixteenth track
+    // and every seventh tile pixel, starting at zero. None if none of
+    // these pairs has positive total weight.
     pub scatter: Option<f64>,
 }
 
@@ -706,6 +706,9 @@ impl Best {
     }
 
     fn scatter(&self) -> Option<f64> {
+        // Estimate sigma from median(|score|) with a fixed center of zero.
+        // Use the midpoint of the lower median bin, including the last bin
+        // where all higher scores accumulate.
         let total: u64 = self.histogram.iter().sum();
         let mut seen = 0;
         for (bin, count) in self.histogram.iter().enumerate() {
@@ -1240,6 +1243,42 @@ mod tests {
         let (scene, plan) = row(&[0.0, -3.0], &[0.0, 1.0], &[0, 1, 5]);
         let found = search(&scene.cube(), &plan, FIRST, 1).unwrap();
         assert_eq!((found[0].score[0], found[0].track[0]), (0.0, 0));
+    }
+
+    #[test]
+    fn scatter_uses_signed_trials_before_selecting_the_winner() {
+        // The track at pixel zero has negative signal. Swapping the two
+        // paths changes which one is sampled, while the winning score stays put.
+        for (offsets, bin) in [([0, 1], 40), ([1, 0], 10)] {
+            let (scene, plan) = row(&[-2.0, 0.5], &[1.0; 2], &offsets);
+            let tiles = search(&scene.cube(), &plan, FIRST, 1).unwrap();
+            assert_eq!(tiles[0].score, [0.5]);
+            assert_eq!(
+                tiles[0].scatter,
+                Some((f64::from(bin) + 0.5) / 20.0 * 1.4826)
+            );
+        }
+    }
+
+    #[test]
+    fn scatter_skips_masked_samples_and_uses_the_lower_median_bin() {
+        let mut signal = [10.0; 15];
+        let mut weight = [1.0; 15];
+        // Sampled pixels 0, 7 and 14 give no weight, a valid zero and
+        // a large score. Both zero and the overflow bin have nonzero midpoints.
+        signal[0] = 0.0;
+        weight[0] = 0.0;
+        signal[7] = 0.0;
+        signal[14] = 200.0;
+        for (w, bin) in [(1.0, 0), (0.0, 1999)] {
+            weight[7] = w;
+            let (scene, plan) = row(&signal, &weight, &[0]);
+            let tiles = search(&scene.cube(), &plan, scene.whole(), 15).unwrap();
+            assert_eq!(
+                tiles[0].scatter,
+                Some((f64::from(bin) + 0.5) / 20.0 * 1.4826)
+            );
+        }
     }
 
     #[test]
