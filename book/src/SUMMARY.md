@@ -53,7 +53,7 @@
 - [XISF Files](./images/xisf.md)
 - [Debayering](./images/debayer.md)
 - [Stretching for Display](./images/stretch.md)
-- [Stacking on Moving Sources](./images/track-stack.md)
+- [Find Moving Sources with Shift-and-Stack](./images/track-stack.md)
 - [SER Video Files](./images/ser.md)
 
 # Catalog
