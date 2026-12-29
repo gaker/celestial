@@ -40,13 +40,12 @@ pub struct Cube<'a> {
     pub width: usize,
 }
 
-// `frame_offsets` has one entry per frame, measured from the segment's own
-// `segment_offsets` entry. Both are positions of the source relative to where
-// it is at the reference time.
+// Frame f in segment s reads start + track[s] + frame_offsets[f].
 #[derive(Clone, Debug)]
 pub struct TrackGroup {
-    pub segment_offsets: Vec<Offset>,
+    // Motion within each segment, shared by all tracks. One offset per frame.
     pub frame_offsets: Vec<Offset>,
+    // Each track gives one offset per segment from the reference position.
     pub tracks: Vec<Vec<Offset>>,
 }
 
@@ -267,12 +266,10 @@ fn reach(offset: Offset) -> usize {
 }
 
 fn all_offsets(group: &TrackGroup) -> impl Iterator<Item = &Offset> {
-    let tracks = group.tracks.iter().flatten();
     group
-        .segment_offsets
+        .frame_offsets
         .iter()
-        .chain(&group.frame_offsets)
-        .chain(tracks)
+        .chain(group.tracks.iter().flatten())
 }
 
 #[cfg(test)]
@@ -345,8 +342,7 @@ impl<'a> Layout<'a> {
             if tracks.saturating_sub(1) > u32::MAX as usize {
                 return Err(invalid("track numbers must fit in u32"));
             }
-            if group.segment_offsets.len() != plan.segment_count
-                || group.frame_offsets.len() != cube.frames
+            if group.frame_offsets.len() != cube.frames
                 || group.tracks.iter().any(|t| t.len() != plan.segment_count)
             {
                 return Err(invalid(
@@ -377,8 +373,7 @@ impl<'a> Layout<'a> {
         Ok(layout)
     }
 
-    // A sample is at track[segment] + frame_offset. The group's reference
-    // offset cancels, so the span of the tracks is all the padding we need.
+    // All tracks share the same frame offsets, so only their span matters.
     // Split in plan order before either span exceeds a tile. Each window is
     // then at most twice the tile size in each direction, even for a huge gap.
     fn add_group(&mut self, group: &'a TrackGroup) -> Result<()> {
@@ -852,7 +847,6 @@ mod tests {
                     })
                     .collect();
                 TrackGroup {
-                    segment_offsets,
                     frame_offsets,
                     tracks,
                 }
@@ -959,13 +953,9 @@ mod tests {
             width: 40,
         };
         let plan = plan(12);
-        let group = &plan.groups[18];
+        // The middle track of group 18 moves one pixel right per frame.
         for frame in 0..12 {
-            let o = plus(
-                group.segment_offsets[plan.segments[frame]],
-                group.frame_offsets[frame],
-            );
-            scene.signal[(frame * 40 + (20 + o.y) as usize) * 40 + (20 + o.x) as usize] = 1.0;
+            scene.signal[(frame * 40 + 20) * 40 + 14 + frame] = 1.0;
         }
         let found = search(&scene.cube(), &plan, scene.whole(), 40).unwrap();
         let i = 20 * 40 + 20;
@@ -984,7 +974,6 @@ mod tests {
             width: 3,
         };
         let still = TrackGroup {
-            segment_offsets: vec![at(0, 0)],
             frame_offsets: vec![at(0, 0)],
             tracks: vec![vec![at(0, 0)]],
         };
@@ -1053,7 +1042,6 @@ mod tests {
             segments: vec![0],
             segment_count: 1,
             groups: vec![TrackGroup {
-                segment_offsets: vec![at(0, 0)],
                 frame_offsets: vec![at(0, 0)],
                 tracks: offsets.iter().map(|&x| vec![at(x, 0)]).collect(),
             }],
@@ -1074,7 +1062,6 @@ mod tests {
         plan.segment_count = 3;
         plan.segments[0] = 1;
         let group = &mut plan.groups[0];
-        group.segment_offsets = vec![at(0, 0); 3];
         group.tracks = vec![vec![at(0, 0); 3], vec![at(0, 0), at(1, 0), at(0, 0)]];
         let layout = Layout::new(&scene.cube(), &plan, FIRST, usize::MAX).unwrap();
         let size = WorkspaceSize::new(&layout).unwrap();
@@ -1088,7 +1075,6 @@ mod tests {
     fn packs_each_group_and_segment_to_its_track_extents() {
         let scene = Scene::noise(4, 11, 17);
         let mut group = TrackGroup {
-            segment_offsets: vec![at(0, 0); 2],
             frame_offsets: vec![at(0, 0); 4],
             tracks: vec![vec![at(-3, 1), at(2, 4)], vec![at(1, 1), at(2, -2)]],
         };
@@ -1139,7 +1125,6 @@ mod tests {
         let far = MAX_OFFSET as i32;
         let base = at(far, -far);
         let group = TrackGroup {
-            segment_offsets: vec![base],
             frame_offsets: vec![
                 base,                 // Entirely outside the frame.
                 at(-far, far),        // Exactly cancels the base.
@@ -1176,9 +1161,8 @@ mod tests {
         let workers = |frames, margin| {
             let scene = Scene::noise(frames, 1, 128);
             let group = TrackGroup {
-                segment_offsets: vec![at(margin, 0); 6],
                 frame_offsets: vec![at(0, 0); frames],
-                tracks: vec![vec![at(margin - 2, 0); 6]],
+                tracks: vec![vec![at(margin - 2, 0); 6], vec![at(margin, 2); 6]],
             };
             let plan = TrackPlan {
                 segments: (0..frames).map(|f| f * 6 / frames).collect(),

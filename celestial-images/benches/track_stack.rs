@@ -46,7 +46,6 @@ fn plan(tracks: usize) -> TrackPlan {
                 })
                 .collect();
             TrackGroup {
-                segment_offsets,
                 frame_offsets,
                 tracks,
             }

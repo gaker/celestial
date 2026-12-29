@@ -84,7 +84,6 @@ fn bank() -> (TrackPlan, Vec<Motion>) {
                 })
                 .collect();
             groups.push(TrackGroup {
-                segment_offsets: bases.to_vec(),
                 frame_offsets,
                 tracks: vec![bases.to_vec()],
             });
