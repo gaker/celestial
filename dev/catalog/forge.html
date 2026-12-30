@@ -36,7 +36,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-b154f221.js";
+            window.path_to_searchindex_js = "../searchindex-f603ea3b.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-85841930.js"></script>
@@ -176,35 +176,38 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="build-a-catalog-with-forge"><a class="header" href="#build-a-catalog-with-forge">Build a Catalog with forge</a></h1>
-<p><code>forge</code> builds a catalog file from the Gaia DR4 and Hipparcos source
+<p><code>forge</code> builds a catalog file from Gaia DR3 or DR4 and Hipparcos source
 data. Use it when the <a href="./get-a-catalog.html">pre-built files</a> don’t fit: you
 want a different magnitude limit, a different HEALPix order or cap, or a
 catalog you built and checked yourself.</p>
 <h2 id="before-you-start"><a class="header" href="#before-you-start">Before you start</a></h2>
-<p>The download is the slow part, and it needs a lot of disk:</p>
+<p>DR4 is the default. Choose how much of GaiaSource to keep on disk.</p>
 <ul>
-<li><strong>The download is 609 GB</strong> from ESA: 581 GB of Gaia source files in
-2,813 parquet files, and the 28 GB table that links Hipparcos stars to
-Gaia DR4. At a steady 100 Mbit/s that’s about 14 hours.</li>
-<li><strong>The build needs about 680 GB of disk</strong>: the source files, plus about
-70 GB of working files at magnitude 18.5. The Gaia ingest and the
-merged file are 23.3 GB each, and <code>build-index</code> writes a third file of
-that size while it sorts.</li>
+<li><strong>Keep nine columns</strong> with <code>forge download-gaia</code>. You can redo the build
+offline with a different magnitude limit. Each Parquet file keeps every
+row in its original order and the original types of <code>source_id</code>, <code>ra</code>,
+<code>dec</code>, <code>pmra</code>, <code>pmdec</code>, <code>parallax</code>, <code>phot_g_mean_mag</code>, <code>ruwe</code> and <code>ref_epoch</code>.</li>
+<li><strong>Keep all columns</strong> with <code>forge download-gaia --complete</code>. Use this for
+work that needs other fields. The 2,813 original DR4 files take 581 GB.</li>
+<li><strong>Skip local GaiaSource files</strong> with <code>forge ingest-gaia --remote</code>.
+This fetches the same nine columns and writes the resulting star records.</li>
 </ul>
-<p>After that, the build is quick. The Gaia ingest reads only the eight
-columns forge needs out of each file’s 127, so it went through all 2.0
-billion rows in about a minute on a 16-core Mac. Building each of the
-three pre-built files from the merged file took 94 to 118 seconds, so you
-can try several orders and caps without repeating the earlier steps.</p>
+<p>For DR4 at magnitude 18.5, allow about 100 GB plus any GaiaSource files
+you keep. That includes 28 GB for the Hipparcos cross-match and about
+70 GB for working files. The Gaia ingest and merged file are 23.3 GB
+each, and <code>build-index</code> writes a third
+file of that size while it sorts. You can try several orders and caps
+with the same merged file.</p>
 <h2 id="the-steps"><a class="header" href="#the-steps">The steps</a></h2>
 <p>Install <code>forge</code> with the <code>cli</code> feature, as <a href="./get-a-catalog.html#install-the-command-line-tools">Get a Catalog
 File</a> shows. The build
-runs in five steps:</p>
+uses DR4 in the following steps. See <a href="#build-from-dr3">Build from DR3</a> for
+the DR3 commands.</p>
 <ol>
-<li><code>download-gaia</code> fetches the Gaia DR4 source files and the table that
-links Hipparcos stars to them.</li>
-<li><code>ingest-gaia</code> reads them and keeps the stars brighter than a magnitude
-limit.</li>
+<li><code>download-gaia</code> fetches the table that links Hipparcos stars to Gaia
+DR4 and, optionally, GaiaSource files.</li>
+<li><code>ingest-gaia</code> reads GaiaSource locally or from ESA and keeps stars
+down to a magnitude limit.</li>
 <li><code>ingest-hipparcos</code> reads the Hipparcos catalog, links its stars to
 Gaia, and moves its positions to the Gaia epoch, J2017.5.</li>
 <li><code>merge</code> combines the two and drops the Gaia or Hipparcos copy of each
@@ -217,11 +220,35 @@ writes the catalog file.</li>
 <code>--verbose</code> (<code>-v</code>). The examples use <code>/data/gaia</code> for the Gaia files,
 <code>/data/hip</code> for the Hipparcos files and <code>/data/work</code> for the working
 directory.</p>
+<h2 id="build-from-dr3"><a class="header" href="#build-from-dr3">Build from DR3</a></h2>
+<p>Pass <code>--catalog=dr3</code> to each download and ingest command. The alias
+<code>--release</code> also works. Keep separate source and working directories for
+each release. For example, to save the complete DR3 Parquet files and
+build at J2016.0, run</p>
+<pre><code class="language-sh">forge download-gaia --complete --catalog=dr3 --output /data/gaia/dr3
+forge ingest-gaia --catalog=dr3 --path /data/gaia/dr3 --output /data/work-dr3 --mag-limit 18.5
+forge ingest-hipparcos --catalog=dr3 --workdir /data/hip --output /data/work-dr3 --mag-limit 7.5
+</code></pre>
+<p>Omit <code>--complete</code> to save just the nine columns. To skip the download
+step entirely, replace <code>--path /data/gaia/dr3</code> with <code>--remote</code>. For DR3,
+<code>ingest-hipparcos</code> uses the EDR3 source IDs directly. Skip the DR4
+neighbourhood table. Continue with <a href="#merge">Merge</a> and <code>build-index</code>
+using <code>/data/work-dr3</code> as the working directory.</p>
+<p>DR3 downloads come from a <a href="https://huggingface.co/datasets/astro-legacy-archive/gaia-dr3-source/tree/c951dd465b2d2552cd0c499461a700200cf58771">pinned Parquet conversion of Gaia DR3 by the
+Astro Legacy Archive</a>.
+Here <code>--complete</code> retrieves all columns of that conversion. The 3,386
+files sit directly under <code>--output</code>. Their names give inclusive ranges of
+order-8 HEALPix pixels, such as <code>GaiaSource_000000-003111.parquet</code>.
+Forge checks that the ranges cover pixels 0 through 786431 once each.
+Both releases use the same nine columns and set the same quality flags.</p>
 <h2 id="download-gaia-dr4"><a class="header" href="#download-gaia-dr4">Download Gaia DR4</a></h2>
+<p>Skip the first command if you plan to use <code>--remote</code>. Both workflows
+need the second command for Hipparcos.</p>
 <pre><code class="language-sh">forge download-gaia --output /data/gaia/GaiaSource
 forge download-gaia --table dr3-neighbourhood --output /data/gaia/Dr3Neighbourhood
 </code></pre>
-<p>The first command fetches the source catalog, and the second fetches
+<p>The first command saves nine columns. Add <code>--complete</code> to download the
+original files. The second always downloads the complete table
 <code>Dr3Neighbourhood</code>, ESA’s table that links each Gaia DR3 source to the
 DR4 sources near it. <code>ingest-hipparcos</code> needs that table, because the
 Hipparcos cross-match that ESA publishes still names Gaia DR3 sources.</p>
@@ -230,15 +257,17 @@ time. Change that with <code>--concurrency</code>. Each failed file is retried u
 three times (<code>--retries</code>), and <code>--limit 10</code> downloads only the first ten
 files, which is enough to try the later steps on a patch of sky. Pass
 <code>--allow-partial-sky</code> to <code>ingest-gaia</code> for such a patch.</p>
-<p>The command records each verified file in <code>gaia_manifest.json</code> in the
-output directory, so you can stop it and run it again: the rerun skips
-every file that the manifest lists with the same size and ETag. If you got
-the files some other way, there’s no manifest. The command then hashes each
-local file of the right size, skips the ones whose MD5 matches ESA’s
-<code>_MD5SUM.txt</code>, and adds them to the manifest. Hashing all 2,813 source
-files reads the 581 GB once, which is limited by disk speed but takes far
-less time than downloading it again. A file that doesn’t match is
-downloaded again.</p>
+<h3 id="resume-or-upgrade-a-download"><a class="header" href="#resume-or-upgrade-a-download">Resume or upgrade a download</a></h3>
+<p>For either release, rerun the command with the same <code>--output</code> to resume.
+Add <code>--complete</code> to replace reduced files with originals. A later run
+without <code>--complete</code> keeps those originals. A failed checksum leaves the
+previous file in place.</p>
+<p>Forge records the source size and ETag in <code>gaia_manifest.json</code>. On a
+rerun it checks these against the listing and checks the local size.
+For reduced files it also verifies the local SHA-256. For complete files,
+forge checks ESA’s MD5 (DR4) or the mirror’s SHA-256 (DR3) when downloading
+or adopting an existing file without a matching manifest entry.</p>
+<h3 id="dr4-sky-coverage"><a class="header" href="#dr4-sky-coverage">DR4 sky coverage</a></h3>
 <p>The files keep ESA’s layout under <code>--output</code>:
 <code>data/region=0013/sector_001/GaiaSource_0013_001_002.parquet</code> is the
 second file of region <code>0013</code>. A region is a HEALPix cell: the first
@@ -249,25 +278,39 @@ covers the sky that way and stops if it doesn’t, because a listing cut
 short would leave files out. <code>--allow-partial-sky</code> downloads such a
 listing anyway.</p>
 <h2 id="ingest-gaia"><a class="header" href="#ingest-gaia">Ingest Gaia</a></h2>
+<p>Run this command to read directly from ESA.</p>
+<pre><code class="language-sh">forge ingest-gaia --remote --output /data/work --mag-limit 18.5
+</code></pre>
+<p>Each worker reads the Parquet footer to locate the columns and fetches
+their compressed bytes with HTTP range requests. It checks the returned
+byte ranges, file size and ETag against the listing. A server that
+ignores a range request causes an error. Verifying the source checksum
+requires a complete file.</p>
+<p>To try one file, add <code>--limit 1 --no-concat</code>. Rerun without those two
+options to finish the sky. Keep <code>gaia_remote_sources.json</code> with the
+parts so the next run can check that their source files haven’t changed.
+If you switch between remote and local input mid-build, use a separate
+working directory.</p>
+<p>Use the following command for either reduced or complete files.</p>
 <pre><code class="language-sh">forge ingest-gaia --path /data/gaia/GaiaSource --output /data/work --mag-limit 18.5
 </code></pre>
-<p>This keeps every Gaia star brighter than G 18.5 and writes them to
-<code>/data/work/gaia_ingest.bin</code>. It finds the files anywhere under <code>--path</code>,
-so ESA’s region folders can stay as they are. The pre-built files used
-18.5, which keeps 416 million stars. The default limit is 15.0. Each half magnitude fainter
-adds a lot of stars, so pick the faintest limit you need rather than the
-faintest you can store.</p>
-<p>The command processes files in parallel, one per core unless you pass
-<code>--threads</code>. It writes a part file for each input file and joins them at
-the end, deleting the parts. If a run stops partway, the next run skips
-every input file that already has a part file. A file fails if one of
-its rows has a <code>ref_epoch</code> other than J2017.5, since forge stores every
-place at that epoch. If a file fails to
-read, the command lists it in <code>failed_files.log</code> and
+<p>Local ingestion finds files anywhere under <code>--path</code>, so ESA’s region
+folders can stay as they are. Both commands keep stars down to G 18.5
+and write them to <code>/data/work/gaia_ingest.bin</code>. The pre-built files used
+18.5, which keeps 416 million stars. The default limit is 15.0. Each
+half magnitude fainter adds a lot of stars, so pick the faintest limit
+you need.</p>
+<p>By default, the command runs one worker per core, capped at four workers
+for remote input. Set <code>--threads</code> to change this. Each worker writes
+a part file per input. The command joins them at the end and deletes
+the parts. On a rerun, it checks each part’s length, epoch and magnitude
+limit before skipping the corresponding input. A file fails if one of
+its rows has a <code>ref_epoch</code> other than the selected epoch, J2017.5 for
+DR4 or J2016.0 for DR3. If a file fails to read, the command lists it in <code>failed_files.log</code> and
 doesn’t write <code>gaia_ingest.bin</code>, so a damaged download can’t produce an
 incomplete catalog.</p>
 <p>Before it reads any file, the command checks the file names. If a
-region is missing, it lists the order-6 HEALPix cells that no file covers
+DR4 region is missing, it lists the order-6 HEALPix cells that no file covers
 and stops:</p>
 <pre><code class="language-text">Error: The GaiaSource files in "/data/gaia/GaiaSource" do not cover the sky once. Each file holds part of a HEALPix region, and the 1,788 Gaia DR4 regions cover the order-6 pixels 00000-49151 once each:
   pixels 28711-28712 have no region
@@ -297,8 +340,8 @@ Hipparcos new reduction (van Leeuwen 2007), and Gaia’s Hipparcos
 cross-match table <code>Hipparcos2BestNeighbour.csv</code> from <code>--workdir</code>. When a
 file is missing, it downloads the compressed copy from CDS or ESA and
 unpacks it, so the first run fetches about 11 MB.</p>
-<p>ESA’s cross-match links Hipparcos stars to Gaia DR3 sources, not DR4 ones,
-so the command follows each link one step further through
+<p>ESA’s cross-match links Hipparcos stars to Gaia DR3 sources. For DR4,
+the command follows each link one step further through
 <code>Dr3Neighbourhood</code>, to the DR4 source that ESA marks as the probable
 match. That works for 96.8% of the stars with a DR3 link. A DR3 source
 with no probable match, or more than one, leaves its star unlinked, and
