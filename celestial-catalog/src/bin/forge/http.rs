@@ -1,14 +1,10 @@
-//! HTTP downloads shared by download-gaia and ingest-hipparcos.
-//!
-//! Integrity rests on the byte count and on gzip: every file forge fetches is gzip, whose
-//! trailer holds a CRC32 of the data. ingest-gaia and ingest-hipparcos check it when they
-//! decompress, and ingest-gaia stops before concatenation when any file fails.
+//! HTTP downloads shared by the download and ingest commands.
 
 use anyhow::Context;
 use reqwest::blocking::{Client, ClientBuilder};
 use reqwest::StatusCode;
 use std::fs::{self, File};
-use std::io::{self, BufWriter};
+use std::io::{self, BufWriter, Read};
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
@@ -77,9 +73,22 @@ impl Downloader {
         })
     }
 
+    pub(crate) fn listing_page(&self, url: &str) -> anyhow::Result<(bytes::Bytes, Option<String>)> {
+        self.with_retries(url, || {
+            let response = checked_get(&self.client, url)?;
+            let next = response
+                .headers()
+                .get(reqwest::header::LINK)
+                .map(|value| value.to_str().map(str::to_owned))
+                .transpose()?;
+            Ok((response.bytes()?, next))
+        })
+    }
+
     // Writes the body of `url` to `dest` and returns its size. The body goes to a `.part` file
     // first, which becomes `dest` only when its size equals `expected_size`, or the
     // Content-Length header when `expected_size` is None.
+    #[cfg(test)]
     pub(crate) fn download(
         &self,
         url: &str,
@@ -89,8 +98,8 @@ impl Downloader {
         self.download_and_check(url, dest, expected_size, |_| Ok(()))
     }
 
-    // As download(), and `check` must also accept the `.part` file before it is renamed. A
-    // rejected file counts as a failed attempt.
+    // Check the size and run `check` on the temporary file before renaming it.
+    // A rejected file counts as a failed attempt.
     pub(crate) fn download_and_check(
         &self,
         url: &str,
@@ -112,6 +121,68 @@ impl Downloader {
             }
             result
         })
+    }
+
+    // A range belongs to the same object as the listing and every other chunk.
+    // Reject a server that ignores Range before reading its (potentially huge) body.
+    pub(crate) fn get_range(
+        &self,
+        url: &str,
+        size: u64,
+        etag: &str,
+        range: std::ops::Range<u64>,
+    ) -> anyhow::Result<bytes::Bytes> {
+        use reqwest::header::{ACCEPT_ENCODING, CONTENT_RANGE, ETAG, IF_MATCH, RANGE};
+
+        anyhow::ensure!(
+            !range.is_empty() && range.end <= size,
+            "Invalid byte range {range:?} for {size} bytes"
+        );
+        anyhow::ensure!(!etag.is_empty(), "Missing ETag for {url}");
+        let span = format!("{}-{}", range.start, range.end - 1);
+        let expected = format!("bytes {span}/{size}");
+        let tag = format!(r#""{etag}""#);
+        let length = range.end - range.start;
+        self.with_retries(url, || {
+            let response = self
+                .client
+                .get(url)
+                .header(RANGE, format!("bytes={span}"))
+                .header(ACCEPT_ENCODING, "identity")
+                .header(IF_MATCH, &tag)
+                .send()?;
+            let status = response.status();
+            if status != StatusCode::PARTIAL_CONTENT {
+                return Err(anyhow::Error::new(StatusError {
+                    status,
+                    url: url.to_string(),
+                })
+                .context("Expected HTTP 206 Partial Content for a range request"));
+            }
+            let headers = response.headers();
+            anyhow::ensure!(
+                headers
+                    .get(CONTENT_RANGE)
+                    .is_some_and(|v| v == expected.as_str()),
+                "Expected Content-Range {expected}, got {:?}",
+                headers.get(CONTENT_RANGE)
+            );
+            anyhow::ensure!(
+                headers.get(ETAG).is_some_and(|v| v == tag.as_str()),
+                "ETag differs from the listing for {url}"
+            );
+            let mut data = Vec::new();
+            response
+                .take(length.saturating_add(1))
+                .read_to_end(&mut data)?;
+            anyhow::ensure!(
+                data.len() as u64 == length,
+                "Expected {length} bytes for range {span}, got {}",
+                data.len()
+            );
+            Ok(data.into())
+        })
+        .with_context(|| format!("Failed to read {expected} from {url}"))
     }
 
     fn with_retries<T>(
@@ -161,13 +232,13 @@ struct StatusError {
     url: String,
 }
 
-// A client error other than 408 Request Timeout or 429 Too Many Requests repeats on every
-// attempt, so it is not retried.
+// Retrying cannot fix a server ignoring Range, or a client error other than 408 or 429.
 fn is_permanent(error: &anyhow::Error) -> bool {
     error.downcast_ref::<StatusError>().is_some_and(|e| {
-        e.status.is_client_error()
-            && e.status != StatusCode::REQUEST_TIMEOUT
-            && e.status != StatusCode::TOO_MANY_REQUESTS
+        e.status.is_success()
+            || (e.status.is_client_error()
+                && e.status != StatusCode::REQUEST_TIMEOUT
+                && e.status != StatusCode::TOO_MANY_REQUESTS)
     })
 }
 
@@ -242,6 +313,38 @@ pub(crate) mod tests {
             max_delay: Duration::from_millis(40),
         };
         Downloader::with_config(timeouts, retry).unwrap()
+    }
+
+    #[test]
+    fn range_checks_status_body_extent_and_version() {
+        let span = "bytes 2-4/9";
+        let client = downloader(2000, 0);
+        for bad in [
+            Reply::ok(b"012345678"),
+            Reply::status("416 Range Not Satisfiable"),
+            Reply::partial(b"234", "bytes 1-3/9", "abc"),
+            Reply::partial(b"234", "bytes 2-4/8", "abc"),
+            Reply::partial(b"234", span, "changed"),
+            Reply::partial(b"23", span, "abc"),
+            Reply::partial(b"2345", span, "abc"),
+        ] {
+            let server = Server::start(vec![bad]);
+            assert!(client.get_range(&server.url, 9, "abc", 2..5).is_err());
+            assert_eq!(server.finish(), 1);
+        }
+    }
+
+    #[test]
+    fn range_retries_transient_failures() {
+        let server = Server::start(vec![
+            Reply::status("503 Service Unavailable"),
+            Reply::partial(b"234", "bytes 2-4/9", "abc"),
+        ]);
+        let bytes = downloader(2000, 1)
+            .get_range(&server.url, 9, "abc", 2..5)
+            .unwrap();
+        assert_eq!(bytes.as_ref(), b"234");
+        assert_eq!(server.finish(), 2);
     }
 
     fn file_names(dir: &Path) -> Vec<String> {

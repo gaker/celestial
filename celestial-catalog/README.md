@@ -1,6 +1,6 @@
 # celestial-catalog
 
-A star catalog built from Gaia DR4 and Hipparcos, stored in one file that
+A star catalog built from Gaia DR3 or DR4 and Hipparcos, stored in one file that
 you query by position without loading it into memory.
 
 [![Crates.io](https://img.shields.io/crates/v/celestial-catalog)](https://crates.io/crates/celestial-catalog)
@@ -169,11 +169,16 @@ If you use the pre-built catalog in published work, please cite Gaia DR4 per ESA
 
 ## Build the catalog from source
 
-Start with a pre-built file if you can. Building your own means
-downloading 609 GB from ESA, 581 GB of it the 2,813 Gaia source files, and
-needs about 680 GB of disk in all, with the working files. The `forge` binary runs the
-pipeline in five steps: download, ingest Gaia, ingest Hipparcos, merge and
-index. Every subcommand takes `--verbose` (`-v`) and `--help`.
+Forge defaults to DR4. For DR3, pass `--catalog=dr3` to `download-gaia`,
+`ingest-gaia` and `ingest-hipparcos`. Skip the neighbourhood download and
+omit `--dr3-neighbourhood`. Use separate source and working directories
+for each release. See the [DR3 instructions](../book/src/catalog/forge.md#build-from-dr3)
+for the Parquet mirror and example commands.
+
+For DR4 at magnitude 18.5, allow about 100 GB of disk if you read GaiaSource
+columns from ESA, or 680 GB if you keep the full Parquet files. The
+`forge` binary runs the pipeline in five steps. Every subcommand takes
+`--verbose` (`-v`) and `--help`.
 
 The ingest steps write to one working directory, and `merge` and
 `build-index` read from it. The examples use `/path/to/workdir`.
@@ -185,19 +190,20 @@ forge download-gaia --output /path/to/gaia/GaiaSource
 forge download-gaia --table dr3-neighbourhood --output /path/to/gaia/Dr3Neighbourhood
 ```
 
-The first command fetches the source catalog. The second fetches
+The first command saves every row and just the nine columns forge reads.
+Add `--complete` to keep all 581 GB of the original DR4 Parquet files.
+Skip it if you plan to use `--remote` in step 2. The second command fetches
 `Dr3Neighbourhood` (28 GB), which step 3 needs to link Hipparcos stars to
 DR4. Files keep ESA's layout, `data/region=<region>/sector_<sector>/`.
 
 Optional flags: `--concurrency` (parallel downloads, default 4), `--retries`
 (default 3), `--limit N` (download only the first N files) and
 `--allow-partial-sky` (download even when ESA's listing leaves part of the
-sky uncovered). A rerun skips
-each file that `gaia_manifest.json` in `--output` records as downloaded with
-the same size and ETag, so you can stop and resume the download. A local
-file of the right size with no manifest entry, such as one fetched some other
-way, is hashed and skipped if its MD5 matches ESA's `_MD5SUM.txt`. A file
-that doesn't match is downloaded again.
+sky uncovered). Rerun with the same output directory to resume using
+`gaia_manifest.json`. Adding `--complete` upgrades reduced files in place.
+Rerunning without it keeps any complete files. Forge checks reduced files
+against a local SHA-256 and verifies complete DR4 files against ESA's MD5
+when downloading them or adding them to the manifest.
 
 Each file belongs to a HEALPix region named in its file name:
 `GaiaSource_0013_001_002.parquet` is file 2 of region `0013`, a cell whose
@@ -208,6 +214,19 @@ files cover the sky, and stops if ESA's listing leaves a gap.
 
 ### Step 2: Ingest Gaia
 
+This command fetches the nine columns needed for ingestion.
+
+```sh
+forge ingest-gaia --remote --output /path/to/workdir --mag-limit 18.5
+```
+
+For a trial, add `--limit 1 --no-concat`. Keep `gaia_remote_sources.json`
+with the parts when resuming. Remote ingestion checks the file size,
+ETag and returned byte ranges. See the [forge guide](../book/src/catalog/forge.md)
+for disk requirements and download options.
+
+Use this command to read reduced or complete files saved in step 1.
+
 ```sh
 forge ingest-gaia \
     --path /path/to/gaia/GaiaSource \
@@ -215,8 +234,9 @@ forge ingest-gaia \
     --mag-limit 18.5
 ```
 
-`--mag-limit` defaults to 15.0. The pre-built catalog uses 18.5. Optional
-flags: `--threads` (`-t`, default 0 for all cores) and `--no-concat`, which
+`--mag-limit` defaults to 15.0. The pre-built catalog uses 18.5.
+Set `--threads` (`-t`) to change the default of one worker per core,
+capped at four for remote reads. The `--no-concat` flag
 keeps the per-file `gaia_part_*.bin` files and skips writing
 `gaia_ingest.bin`. Ingest finds the files anywhere under `--path`, and reads
 only the nine columns it needs, so it goes through all 2.0 billion rows in
@@ -231,7 +251,7 @@ way. To build from part of the sky, such as a `--limit` download, pass
 run that joins the parts checks them. Neither flag allows a file that appears
 twice or a region that overlaps another.
 
-Ingest skips any input file whose `gaia_part_*.bin` file already exists in
+Ingest skips input files with a valid `gaia_part_*.bin` file in
 `--output`, so an interrupted run picks up where it stopped. A finished run
 deletes the part files. To change `--mag-limit` after an interrupted run,
 delete the leftover `gaia_part_*.bin` files first, because ingest refuses to

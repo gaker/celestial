@@ -1,7 +1,7 @@
 // Records of hip2.dat, the Hipparcos new reduction (van Leeuwen 2007, CDS catalogue I/311),
-// and their propagation from the Hipparcos epoch J1991.25 to the Gaia DR4 epoch.
+// and their propagation from the Hipparcos epoch J1991.25 to the selected Gaia epoch.
 
-use crate::gaia::GAIA_DR4_EPOCH;
+use crate::gaia_tables::Release;
 use crate::intermediate;
 use celestial_catalog::query::catalog::{
     StarRecord, FLAG_HAS_PARALLAX, FLAG_HAS_PROPER_MOTION, FLAG_SOURCE_HIPPARCOS,
@@ -26,7 +26,7 @@ const PMDEC_MAS_YR: (usize, usize) = (60, 68);
 const HPMAG: (usize, usize) = (129, 136);
 const B_V: (usize, usize) = (152, 158);
 
-// A hip2.dat record: its J1991.25 astrometry and its place and motion at J2017.5.
+// A hip2.dat record: its J1991.25 astrometry and its place and motion at the Gaia epoch.
 pub(crate) struct Hip2Star {
     pub(crate) hip: u32,
     pub(crate) hpmag: f32,
@@ -48,7 +48,7 @@ impl Hip2Star {
     // Returns None when a field other than B-V is missing or does not parse, or the record
     // cannot be propagated, for example a Dec beyond the pole. Every hip2.dat record has a
     // parallax and a proper motion, so a field that fails to parse marks a corrupt line.
-    pub(crate) fn parse(line: &str) -> Option<Self> {
+    pub(crate) fn parse(line: &str, catalog: Release) -> Option<Self> {
         let bytes = line.as_bytes();
         // hip2.dat has no radial velocities, so the propagation uses zero.
         let star = CatalogStar {
@@ -64,7 +64,7 @@ impl Hip2Star {
             hpmag: field::<f32>(bytes, HPMAG).filter(|m| m.is_finite())?,
             b_v: finite(bytes, B_V),
             at_hipparcos_epoch: star,
-            at_gaia_epoch: propagate(&star).ok()?,
+            at_gaia_epoch: propagate(&star, catalog).ok()?,
         })
     }
 
@@ -89,8 +89,8 @@ impl Hip2Star {
     }
 }
 
-fn propagate(star: &CatalogStar) -> CoordResult<Place> {
-    let moved = star.propagate(&epoch(HIPPARCOS_EPOCH), &epoch(GAIA_DR4_EPOCH))?;
+fn propagate(star: &CatalogStar, catalog: Release) -> CoordResult<Place> {
+    let moved = star.propagate(&epoch(HIPPARCOS_EPOCH), &epoch(catalog.epoch()))?;
     Ok(Place {
         ra: reduce_ra_deg(moved.ra.degrees()),
         dec: moved.dec.degrees(),
@@ -139,7 +139,7 @@ pub(crate) mod tests {
     }
 
     fn place(astrometry: [&str; 5]) -> Place {
-        Hip2Star::parse(&hip2_line(1, astrometry, "5.0000"))
+        Hip2Star::parse(&hip2_line(1, astrometry, "5.0000"), Release::Dr4)
             .unwrap()
             .at_gaia_epoch
     }
@@ -233,12 +233,12 @@ pub(crate) mod tests {
     #[test]
     fn test_unparseable_parallax_or_motion_rejects_the_line() {
         let good = ["1.0000000000", "0.5000000000", "10.00", "10.00", "-10.00"];
-        assert!(Hip2Star::parse(&hip2_line(1, good, "5.0000")).is_some());
+        assert!(Hip2Star::parse(&hip2_line(1, good, "5.0000"), Release::Dr4).is_some());
         for field in 2..5 {
             let mut bad = good;
             bad[field] = "1O.00";
             let line = hip2_line(1, bad, "5.0000");
-            assert!(Hip2Star::parse(&line).is_none(), "{bad:?}");
+            assert!(Hip2Star::parse(&line, Release::Dr4).is_none(), "{bad:?}");
         }
     }
 
@@ -249,7 +249,7 @@ pub(crate) mod tests {
             ["1.0000000000", "0.5000000000", "0.00", "3.00", "0.00"],
             "5.0000",
         );
-        let record = Hip2Star::parse(&line).unwrap().record(-7);
+        let record = Hip2Star::parse(&line, Release::Dr4).unwrap().record(-7);
         assert_eq!(
             (record.source_id, record.parallax, record.mag),
             (-7, 0.0, 5.0)

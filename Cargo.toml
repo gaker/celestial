@@ -34,6 +34,7 @@ celestial-eop-data = "0.1.38"
 anyhow = "1.0"
 bytemuck = { version = "1.25", features = ["derive"] }
 byteorder = "1.5"
+bytes = "1"
 clap = { version = "4.6", features = ["derive"] }
 criterion = "0.8"
 env_logger = "0.11"

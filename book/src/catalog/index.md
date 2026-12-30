@@ -113,9 +113,9 @@ offline and fast.
   Command](./query-catalog.md).
 - To search from your own code, read [Search the Catalog from
   Rust](./search.md).
-- To build a file yourself from Gaia DR4 and Hipparcos, read [Build a
-  Catalog with forge](./forge.md). Download a pre-built file first if you
-  can: the build needs about 680 GB of disk.
+- To build a file yourself from Gaia DR3 or DR4 and Hipparcos, read [Build a
+  Catalog with forge](./forge.md). Read nine columns remotely, save them
+  locally or download complete Parquet files.
 - To understand how the file is laid out and what the size settings do,
   read [How the Catalog File Works](./how-it-works.md).
 - For how the plate solver uses the catalog, and how each size did on real

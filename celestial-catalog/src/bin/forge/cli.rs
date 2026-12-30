@@ -1,6 +1,6 @@
 //! CLI argument definitions for forge
 
-use crate::gaia_tables::GaiaTable;
+use crate::gaia_tables::{GaiaTable, Release};
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
@@ -19,13 +19,13 @@ pub(crate) struct Cli {
 
 #[derive(Subcommand)]
 pub(crate) enum Commands {
-    /// Download a Gaia DR4 table from the ESA CDN
+    /// Download a Gaia table as Parquet files
     DownloadGaia(DownloadGaiaArgs),
 
-    /// Ingest Gaia DR4 GaiaSource parquet files
+    /// Ingest GaiaSource Parquet files
     IngestGaia(IngestGaiaArgs),
 
-    /// Ingest Hipparcos catalog with epoch propagation to J2017.5
+    /// Ingest Hipparcos at the selected Gaia epoch
     IngestHipparcos(IngestHipparcosArgs),
 
     /// Merge ingested catalogs with cross-match deduplication
@@ -37,12 +37,26 @@ pub(crate) enum Commands {
 
 #[derive(Parser)]
 pub(crate) struct DownloadGaiaArgs {
-    /// Table to download: gaia-source (581 GB) for ingest-gaia, or dr3-neighbourhood (28 GB)
-    /// for ingest-hipparcos
+    #[arg(
+        long,
+        visible_alias = "release",
+        value_enum,
+        default_value = "dr4",
+        help = "Gaia release (DR3 uses the Astro Legacy Archive Parquet mirror)"
+    )]
+    pub(crate) catalog: Release,
+
+    #[arg(
+        long,
+        help = "Keep all columns of the original GaiaSource files (default: the nine forge uses)"
+    )]
+    pub(crate) complete: bool,
+
+    /// Table to download. The DR4 dr3-neighbourhood table always downloads in full.
     #[arg(long, value_enum, default_value = "gaia-source")]
     pub(crate) table: GaiaTable,
 
-    /// Output directory. Files are saved in ESA's layout, data/region=<region>/sector_<sector>/
+    /// Output directory for this release. DR4 keeps ESA's directory layout.
     #[arg(long)]
     pub(crate) output: PathBuf,
 
@@ -64,10 +78,33 @@ pub(crate) struct DownloadGaiaArgs {
 }
 
 #[derive(Parser)]
+#[command(group(clap::ArgGroup::new("input").required(true).args(["path", "remote"])))]
 pub(crate) struct IngestGaiaArgs {
+    #[arg(
+        long,
+        visible_alias = "release",
+        value_enum,
+        default_value = "dr4",
+        help = "Gaia release (DR3 uses the Astro Legacy Archive Parquet mirror)"
+    )]
+    pub(crate) catalog: Release,
+
     /// Directory searched, with its subdirectories, for GaiaSource_*.parquet files
     #[arg(long)]
-    pub(crate) path: PathBuf,
+    pub(crate) path: Option<PathBuf>,
+
+    #[arg(
+        long,
+        help = "Read only the required GaiaSource columns from the source server. Use download-gaia --complete to keep full Parquet files"
+    )]
+    pub(crate) remote: bool,
+
+    #[arg(
+        long,
+        conflicts_with = "path",
+        help = "Read the first N remote files (use with --allow-partial-sky or --no-concat)"
+    )]
+    pub(crate) limit: Option<std::num::NonZeroUsize>,
 
     /// Magnitude limit (keep stars brighter than this)
     #[arg(long, default_value = "15.0")]
@@ -85,13 +122,22 @@ pub(crate) struct IngestGaiaArgs {
     #[arg(long)]
     pub(crate) allow_partial_sky: bool,
 
-    /// Number of threads for parallel processing (0 = all cores)
+    /// Worker threads (0 = all cores locally, up to four workers remotely)
     #[arg(short, long, default_value = "0")]
     pub(crate) threads: usize,
 }
 
 #[derive(Parser)]
 pub(crate) struct IngestHipparcosArgs {
+    #[arg(
+        long,
+        visible_alias = "release",
+        value_enum,
+        default_value = "dr4",
+        help = "Gaia release to match and propagate Hipparcos stars to"
+    )]
+    pub(crate) catalog: Release,
+
     /// Working directory for source data (hip2.dat, crossmatch CSV).
     /// Files are downloaded automatically if not present.
     #[arg(long)]
@@ -99,8 +145,8 @@ pub(crate) struct IngestHipparcosArgs {
 
     /// Directory searched, with its subdirectories, for the Gaia DR4 Dr3Neighbourhood files
     /// (forge download-gaia --table dr3-neighbourhood)
-    #[arg(long)]
-    pub(crate) dr3_neighbourhood: PathBuf,
+    #[arg(long, required_if_eq("catalog", "dr4"))]
+    pub(crate) dr3_neighbourhood: Option<PathBuf>,
 
     /// Link Hipparcos stars even when the Dr3Neighbourhood files leave part of the sky
     /// uncovered
@@ -146,4 +192,51 @@ fn parse_healpix_order(text: &str) -> Result<u32, String> {
     let order = text.parse::<u32>().map_err(|e| e.to_string())?;
     crate::build_index::check_build_order(order)?;
     Ok(order)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn downloads_default_to_reduced_dr4() {
+        let parse = |args: &[&str]| {
+            let cli = Cli::try_parse_from(
+                ["forge", "download-gaia", "--output", "out"]
+                    .into_iter()
+                    .chain(args.iter().copied()),
+            )
+            .unwrap();
+            let Commands::DownloadGaia(args) = cli.command else {
+                unreachable!()
+            };
+            (args.catalog, args.complete)
+        };
+        assert_eq!(parse(&[]), (Release::Dr4, false));
+        assert_eq!(parse(&["--complete"]), (Release::Dr4, true));
+        assert_eq!(
+            parse(&["--complete", "--catalog=dr3"]),
+            (Release::Dr3, true)
+        );
+        assert_eq!(parse(&["--release", "dr3"]), (Release::Dr3, false));
+    }
+
+    #[test]
+    fn gaia_ingest_requires_one_source_and_limits_remote_files_only() {
+        let parse = |args: &[&str]| {
+            Cli::try_parse_from(
+                ["forge", "ingest-gaia", "--output", "out"]
+                    .into_iter()
+                    .chain(args.iter().copied()),
+            )
+        };
+        assert!(parse(&["--path", "input"]).is_ok());
+        assert!(parse(&["--remote"]).is_ok());
+        assert!(parse(&["--remote", "--limit", "1", "--no-concat"]).is_ok());
+        assert!(parse(&[]).is_err());
+        assert!(parse(&["--limit", "1"]).is_err());
+        assert!(parse(&["--path", "input", "--remote"]).is_err());
+        assert!(parse(&["--path", "input", "--limit", "1"]).is_err());
+        assert!(parse(&["--remote", "--limit", "0"]).is_err());
+    }
 }

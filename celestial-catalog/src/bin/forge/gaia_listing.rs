@@ -14,11 +14,12 @@ use quick_xml::Reader;
 
 pub(crate) struct RemoteFile {
     pub(crate) key: String,
-    // The key without the table's key prefix: data/region=<region>/sector_<sector>/<file name>.
-    // download-gaia keeps this layout under its output directory.
+    // Relative to the output directory. DR3 uses just the file name, while DR4
+    // keeps ESA's data/region=<region>/sector_<sector>/<file name> layout.
     pub(crate) path: String,
     pub(crate) size: u64,
     pub(crate) etag: String,
+    pub(crate) sha256: Option<String>,
 }
 
 struct ListingPage {
@@ -185,6 +186,7 @@ impl ListingParser {
                 path,
                 size,
                 etag,
+                sha256: None,
             };
             self.files.push(file);
         }

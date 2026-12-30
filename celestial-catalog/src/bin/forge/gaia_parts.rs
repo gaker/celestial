@@ -3,8 +3,9 @@
 // A part file has the gaia_ingest.bin layout: an intermediate header of kind Gaia, which
 // carries the magic, the record count, the epoch and the magnitude limit, then the records.
 
-use crate::gaia::{GaiaReader, RowCounts, GAIA_DR4_EPOCH};
+use crate::gaia::{GaiaReader, RowCounts};
 use crate::gaia_coverage::{self, GAIA_SOURCE_FILES, PART_FILES};
+use crate::gaia_tables::Release;
 use crate::intermediate::{self, Header, Kind, HEADER_SIZE, RECORD_SIZE};
 use anyhow::Context;
 use std::fs::{self, File};
@@ -16,17 +17,13 @@ const PART_PREFIX: &str = "gaia_part_";
 // Maps GaiaSource_0013_001_002.parquet to gaia_part_0013_001_002.bin in `output_dir`.
 pub(crate) fn part_path(input: &Path, output_dir: &Path) -> Option<PathBuf> {
     let filename = input.file_name()?.to_str()?;
-    gaia_coverage::parse_name(filename, GAIA_SOURCE_FILES)?;
+    if gaia_coverage::parse_name(filename, GAIA_SOURCE_FILES).is_none() {
+        crate::dr3::parse_name(filename).ok()?;
+    }
     let stem = filename
         .strip_prefix(GAIA_SOURCE_FILES.prefix)?
         .strip_suffix(GAIA_SOURCE_FILES.suffix)?;
     Some(output_dir.join(format!("{PART_PREFIX}{stem}.bin")))
-}
-
-pub(crate) fn part_exists(input: &Path, output_dir: &Path) -> bool {
-    part_path(input, output_dir)
-        .and_then(|path| fs::metadata(path).ok())
-        .is_some_and(|meta| meta.len() > 0)
 }
 
 // Writes the reader's rows to `output` through a temporary file, so an interrupted run leaves
@@ -56,16 +53,16 @@ fn write_records(mut reader: GaiaReader, path: &Path, mag_limit: f32) -> anyhow:
         intermediate::write_record(&mut writer, &star)?;
     }
     let counts = reader.counts();
-    let header = gaia_header(counts.kept, mag_limit);
+    let header = gaia_header(counts.kept, mag_limit, reader.catalog);
     intermediate::finish(writer, &header)?;
     Ok(counts)
 }
 
-fn gaia_header(records: u64, mag_limit: f32) -> Header {
+fn gaia_header(records: u64, mag_limit: f32, catalog: Release) -> Header {
     Header {
         kind: Kind::Gaia,
         records,
-        epoch: GAIA_DR4_EPOCH,
+        epoch: catalog.epoch(),
         mag_limit,
     }
 }
@@ -78,16 +75,17 @@ pub(crate) fn concatenate(
     output_dir: &Path,
     mag_limit: f32,
     allow_partial_sky: bool,
+    catalog: Release,
 ) -> anyhow::Result<()> {
     let parts = collect_part_files(output_dir)?;
     if parts.is_empty() {
         anyhow::bail!("No part files found in {:?}", output_dir);
     }
-    check_part_coverage(output_dir, &parts, allow_partial_sky)?;
+    check_part_coverage(output_dir, &parts, allow_partial_sky, catalog)?;
     println!("\n=== Concatenating {} part files ===", parts.len());
     let final_path = output_dir.join(Kind::Gaia.file_name());
     let temp_path = final_path.with_extension("bin.tmp");
-    let written = write_concatenated(&parts, &temp_path, mag_limit).and_then(|total| {
+    let written = write_concatenated(&parts, &temp_path, mag_limit, catalog).and_then(|total| {
         fs::rename(&temp_path, &final_path)?;
         Ok(total)
     });
@@ -104,6 +102,7 @@ fn check_part_coverage(
     output_dir: &Path,
     parts: &[PathBuf],
     allow_partial_sky: bool,
+    catalog: Release,
 ) -> anyhow::Result<()> {
     let names: Vec<String> = parts
         .iter()
@@ -114,6 +113,9 @@ fn check_part_coverage(
                 .into_owned()
         })
         .collect();
+    if catalog == Release::Dr3 {
+        return crate::dr3::check(names.iter().map(String::as_str), allow_partial_sky);
+    }
     gaia_coverage::check(
         &gaia_coverage::find_problems(names.iter().map(String::as_str), PART_FILES),
         &format!("The part files in {output_dir:?}"),
@@ -123,7 +125,7 @@ fn check_part_coverage(
     )
 }
 
-fn collect_part_files(output_dir: &Path) -> anyhow::Result<Vec<PathBuf>> {
+pub(crate) fn collect_part_files(output_dir: &Path) -> anyhow::Result<Vec<PathBuf>> {
     let mut files = Vec::new();
     for entry in fs::read_dir(output_dir)? {
         let path = entry?.path();
@@ -141,10 +143,15 @@ fn is_part_file(path: &Path) -> bool {
         .is_some_and(|n| n.starts_with(PART_PREFIX) && n.ends_with(".bin"))
 }
 
-fn write_concatenated(parts: &[PathBuf], output: &Path, mag_limit: f32) -> anyhow::Result<u64> {
-    let total = total_records(parts, mag_limit)?;
+fn write_concatenated(
+    parts: &[PathBuf],
+    output: &Path,
+    mag_limit: f32,
+    catalog: Release,
+) -> anyhow::Result<u64> {
+    let total = total_records(parts, mag_limit, catalog)?;
     let mut writer = BufWriter::new(File::create(output)?);
-    writer.write_all(&gaia_header(total, mag_limit).to_bytes())?;
+    writer.write_all(&gaia_header(total, mag_limit, catalog).to_bytes())?;
     let mut copied = 0u64;
     for path in parts {
         copied = copied.saturating_add(copy_part(&mut writer, path)?);
@@ -159,10 +166,10 @@ fn write_concatenated(parts: &[PathBuf], output: &Path, mag_limit: f32) -> anyho
 }
 
 // Reads only the headers, so the part files are not all open at once.
-fn total_records(parts: &[PathBuf], mag_limit: f32) -> anyhow::Result<u64> {
+fn total_records(parts: &[PathBuf], mag_limit: f32, catalog: Release) -> anyhow::Result<u64> {
     let mut total = 0u64;
     for path in parts {
-        let records = read_part_header(path, mag_limit)?.records;
+        let records = read_part_header(path, mag_limit, catalog)?.records;
         total = total
             .checked_add(records)
             .with_context(|| format!("The part files hold more than {} records", u64::MAX))?;
@@ -172,17 +179,22 @@ fn total_records(parts: &[PathBuf], mag_limit: f32) -> anyhow::Result<u64> {
 
 // open_path checks the magic, the version and the claimed count against the file length.
 // Part files written before they had a header fail the magic check.
-fn read_part_header(path: &Path, mag_limit: f32) -> anyhow::Result<Header> {
+pub(crate) fn read_part_header(
+    path: &Path,
+    mag_limit: f32,
+    catalog: Release,
+) -> anyhow::Result<Header> {
     let (header, _) = intermediate::open_path(path, Kind::Gaia).with_context(|| {
         format!(
             "{path:?} is not a part file of this version; delete the {PART_PREFIX}*.bin files \
              and rerun"
         )
     })?;
-    if header.mag_limit != mag_limit || header.epoch != GAIA_DR4_EPOCH {
+    let epoch = catalog.epoch();
+    if header.mag_limit != mag_limit || header.epoch != epoch {
         anyhow::bail!(
             "Part file {path:?} was written with mag_limit {} at epoch J{}, not {mag_limit} at \
-             J{GAIA_DR4_EPOCH}; delete the {PART_PREFIX}*.bin files and rerun",
+             J{epoch:.1}; delete the {PART_PREFIX}*.bin files and rerun",
             header.mag_limit,
             header.epoch
         );
@@ -218,7 +230,12 @@ mod tests {
     fn write_test_part(path: &Path, rows: &[TestRow]) -> RowCounts {
         let input = path.with_extension("parquet");
         write_parquet(&input, rows);
-        write_part(GaiaReader::open(&input, 18.5).unwrap(), path, 18.5).unwrap()
+        write_part(
+            GaiaReader::open(&input, 18.5, Release::Dr4).unwrap(),
+            path,
+            18.5,
+        )
+        .unwrap()
     }
 
     fn three_rows() -> [TestRow; 3] {
@@ -254,7 +271,7 @@ mod tests {
         let counts = write_test_part(&path, &three_rows());
         assert_eq!((counts.read, counts.kept), (3, 2));
         let (header, _) = intermediate::open_path(&path, Kind::Gaia).unwrap();
-        assert_eq!(header, gaia_header(2, 18.5));
+        assert_eq!(header, gaia_header(2, 18.5, Release::Dr4));
         assert!(!path.with_extension("bin.tmp").exists());
     }
 
@@ -264,9 +281,9 @@ mod tests {
         for name in ["gaia_part_000_001_001.bin", "gaia_part_000_001_002.bin"] {
             write_test_part(&dir.path().join(name), &three_rows());
         }
-        concatenate(dir.path(), 18.5, true).unwrap();
+        concatenate(dir.path(), 18.5, true, Release::Dr4).unwrap();
         let (header, mut reader) = intermediate::open(dir.path(), Kind::Gaia).unwrap();
-        assert_eq!(header, gaia_header(4, 18.5));
+        assert_eq!(header, gaia_header(4, 18.5, Release::Dr4));
         let star = intermediate::read_record(&mut reader).unwrap();
         assert_eq!(
             (star.source_id, star.ra, star.dec, star.mag),
@@ -276,13 +293,26 @@ mod tests {
     }
 
     fn assert_concatenate_fails_and_keeps_parts(dir: &Path, names: &[&str], expected: &str) {
-        let err = format!("{:#}", concatenate(dir, 18.5, true).unwrap_err());
+        let err = format!(
+            "{:#}",
+            concatenate(dir, 18.5, true, Release::Dr4).unwrap_err()
+        );
         assert!(err.contains(expected), "{err}");
         assert!(!dir.join("gaia_ingest.bin").exists());
         assert!(!dir.join("gaia_ingest.bin.tmp").exists());
         for name in names {
             assert!(dir.join(name).exists(), "{name} was deleted");
         }
+    }
+
+    #[test]
+    fn resume_rejects_parts_from_another_release() {
+        let dir = tempfile::tempdir().unwrap();
+        let part = dir.path().join("gaia_part_000_001_001.bin");
+        write_test_part(&part, &three_rows());
+        read_part_header(&part, 18.5, Release::Dr4).unwrap();
+        let err = read_part_header(&part, 18.5, Release::Dr3).unwrap_err();
+        assert!(err.to_string().contains("J2016.0"));
     }
 
     // The format before part files had a header was an 8-byte record count. Two parts that
@@ -302,7 +332,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let names = ["gaia_part_000_001_001.bin", "gaia_part_000_001_002.bin"];
         write_test_part(&dir.path().join(names[0]), &three_rows());
-        let mut bytes = gaia_header(u64::MAX / 2, 18.5).to_bytes().to_vec();
+        let mut bytes = gaia_header(u64::MAX / 2, 18.5, Release::Dr4)
+            .to_bytes()
+            .to_vec();
         bytes.extend_from_slice(&[0; RECORD_SIZE]);
         fs::write(dir.path().join(names[1]), bytes).unwrap();
         assert_concatenate_fails_and_keeps_parts(dir.path(), &names, "claims 9223372036854775807");
@@ -312,7 +344,11 @@ mod tests {
     fn test_part_from_another_mag_limit_is_rejected() {
         let dir = tempfile::tempdir().unwrap();
         let names = ["gaia_part_000_001_001.bin"];
-        fs::write(dir.path().join(names[0]), gaia_header(0, 15.0).to_bytes()).unwrap();
+        fs::write(
+            dir.path().join(names[0]),
+            gaia_header(0, 15.0, Release::Dr4).to_bytes(),
+        )
+        .unwrap();
         assert_concatenate_fails_and_keeps_parts(dir.path(), &names, "mag_limit 15");
     }
 

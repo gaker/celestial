@@ -5,6 +5,11 @@ version, so one entry covers all of them.
 
 ## Unreleased
 
+### celestial-catalog
+
+- `forge download-gaia` now saves just the nine GaiaSource columns needed for ingestion. Add `--complete` to keep the original Parquet files or upgrade a reduced download. Use `forge ingest-gaia --remote` to skip local Parquet files.
+- `forge` defaults to DR4. Pass `--catalog=dr3` to `download-gaia`, `ingest-gaia` and `ingest-hipparcos` to build at J2016.0 using the Astro Legacy Archive Parquet mirror and direct Hipparcos cross-matches.
+
 ### celestial-images
 
 - The default `parallel` feature now includes `detect`. Find stars in an `Image` or a pixel slice, read or subtract rows of the spatial background, and reuse the model when changing detection thresholds on the same frame.

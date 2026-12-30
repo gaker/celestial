@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 #[derive(Clone)]
 pub(crate) struct Reply {
     status: &'static str,
+    headers: String,
     // The Content-Length header value. It may differ from the bytes sent.
     content_length: Option<usize>,
     // Body pieces, each sent after its pause.
@@ -21,14 +22,24 @@ impl Reply {
     pub(crate) fn ok(body: &[u8]) -> Self {
         Reply {
             status: "200 OK",
+            headers: String::new(),
             content_length: Some(body.len()),
             chunks: vec![(Duration::ZERO, body.to_vec())],
+        }
+    }
+
+    pub(crate) fn partial(body: &[u8], span: &str, etag: &str) -> Self {
+        Reply {
+            status: "206 Partial Content",
+            headers: format!("Content-Range: {span}\r\nETag: \"{etag}\"\r\n"),
+            ..Self::ok(body)
         }
     }
 
     pub(crate) fn status(status: &'static str) -> Self {
         Reply {
             status,
+            headers: String::new(),
             content_length: Some(0),
             chunks: Vec::new(),
         }
@@ -38,6 +49,7 @@ impl Reply {
     pub(crate) fn without_length(body: &[u8]) -> Self {
         Reply {
             status: "200 OK",
+            headers: String::new(),
             content_length: None,
             chunks: vec![(Duration::ZERO, body.to_vec())],
         }
@@ -48,6 +60,7 @@ impl Reply {
         let size = body.len().div_ceil(pieces);
         Reply {
             status: "200 OK",
+            headers: String::new(),
             content_length: Some(body.len()),
             chunks: body.chunks(size).map(|c| (pause, c.to_vec())).collect(),
         }
@@ -58,6 +71,7 @@ impl Reply {
     pub(crate) fn stalled(declared: usize, sent: usize, stall: Duration) -> Self {
         Reply {
             status: "200 OK",
+            headers: String::new(),
             content_length: Some(declared),
             chunks: vec![(Duration::ZERO, vec![b'x'; sent]), (stall, Vec::new())],
         }
@@ -147,6 +161,7 @@ fn serve(stream: TcpStream, reply: &Reply) -> std::io::Result<()> {
     }
     let mut stream = stream;
     write!(stream, "HTTP/1.1 {}\r\nConnection: close\r\n", reply.status)?;
+    stream.write_all(reply.headers.as_bytes())?;
     if let Some(len) = reply.content_length {
         write!(stream, "Content-Length: {}\r\n", len)?;
     }

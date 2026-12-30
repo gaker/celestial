@@ -1,10 +1,8 @@
 # Get a Catalog File
 
-Every search needs a catalog file. Building one from the survey data
-means downloading 609 GB and needs about 680 GB of disk, so start with a
-pre-built file. This page
-covers downloading one, checking it, and picking the size that fits your
-work.
+Every search needs a catalog file. Start with a pre-built file unless
+you need to [build your own](./forge.md). This page covers downloading
+one, checking it, and picking the size that fits your work.
 
 ## Download a pre-built file
 

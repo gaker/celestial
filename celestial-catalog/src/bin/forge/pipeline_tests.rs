@@ -1,4 +1,4 @@
-// hip2.dat lines and Gaia DR4 parquet rows through ingest-hipparcos, ingest-gaia, merge and
+// hip2.dat lines and Gaia parquet rows through ingest-hipparcos, ingest-gaia, merge and
 // build-index, then Catalog::open.
 
 use crate::cli::{BuildIndexArgs, Cli, Commands, IngestHipparcosArgs};
@@ -100,17 +100,26 @@ fn write_gaia_inputs(dir: &Path) {
 fn run_pipeline(dir: &Path) -> Catalog {
     let hip_args = IngestHipparcosArgs {
         workdir: dir.join("hip"),
-        dr3_neighbourhood: dir.join("dr3"),
+        catalog: crate::gaia_tables::Release::Dr4,
+        dr3_neighbourhood: Some(dir.join("dr3")),
         allow_partial_sky: true,
         mag_limit: 7.0,
         output: dir.join("work"),
     };
     std::fs::create_dir(&hip_args.workdir).unwrap();
-    write_neighbourhood(&hip_args.dr3_neighbourhood, "0", &NEIGHBOURHOOD);
+    write_neighbourhood(
+        hip_args.dr3_neighbourhood.as_deref().unwrap(),
+        "0",
+        &NEIGHBOURHOOD,
+    );
     write_hipparcos_inputs(&hip_args.workdir);
     write_gaia_inputs(&dir.join("gaia"));
     ingest_hipparcos::run(&hip_args, &cli()).unwrap();
     ingest(&dir.join("gaia"), &dir.join("work"), false).unwrap();
+    finish_pipeline(dir)
+}
+
+fn finish_pipeline(dir: &Path) -> Catalog {
     merge(&dir.join("work")).unwrap();
     let build_args = BuildIndexArgs {
         workdir: dir.join("work"),
@@ -145,6 +154,66 @@ fn test_hip2_and_gaia_rows_build_the_expected_catalog() {
     assert_eq!(catalog.header().mag_limit, 18.5);
 }
 
+#[test]
+fn dr3_uses_edr3_links_directly_at_j2016() {
+    use crate::gaia_tables::Release;
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let hip = dir.join("hip");
+    let gaia = dir.join("gaia");
+    std::fs::create_dir(&hip).unwrap();
+    std::fs::create_dir(&gaia).unwrap();
+    write_hipparcos_inputs(&hip);
+    let rows = [
+        position_only(10, 101.287, -16.716, 8.5),
+        row(20, 279.2347, 38.7836, 0.5),
+        row(30, 37.9546, 89.2641, 1.9),
+    ]
+    .map(|r| TestRow {
+        ref_epoch: Some(2016.0),
+        ..r
+    });
+    crate::gaia::tests::write_parquet(&gaia.join("GaiaSource_000000-786431.parquet"), &rows);
+    ingest_hipparcos::run(
+        &IngestHipparcosArgs {
+            workdir: hip,
+            catalog: Release::Dr3,
+            dr3_neighbourhood: None,
+            allow_partial_sky: false,
+            mag_limit: 7.0,
+            output: dir.join("work"),
+        },
+        &cli(),
+    )
+    .unwrap();
+    crate::ingest_gaia::run(
+        &crate::cli::IngestGaiaArgs {
+            catalog: Release::Dr3,
+            path: Some(gaia),
+            remote: false,
+            limit: None,
+            mag_limit: 18.5,
+            output: dir.join("work"),
+            no_concat: false,
+            allow_partial_sky: false,
+            threads: 1,
+        },
+        &cli(),
+    )
+    .unwrap();
+    let catalog = finish_pipeline(dir);
+    assert_eq!(catalog.header().epoch, 2016.0);
+    let mut stars: Vec<_> = (0..catalog.header().npix)
+        .flat_map(|pixel| catalog.stars_in_pixel(pixel).iter())
+        .map(|s| (s.source_id, s.flags & FLAG_SOURCE_HIPPARCOS != 0))
+        .collect();
+    stars.sort_unstable();
+    assert_eq!(
+        stars,
+        [(-71683, true), (10, true), (20, false), (30, false)]
+    );
+}
+
 // HIP 5 and HIP 6 both match Gaia source 1005, and HIP 7 alone matches 1007.
 fn merge_shared_match(dir: &Path, shared: TestRow) -> Vec<(i64, u16)> {
     let hipdir = dir.join("hip");
@@ -161,7 +230,8 @@ fn merge_shared_match(dir: &Path, shared: TestRow) -> Vec<(i64, u16)> {
     write_neighbourhood(&dir.join("dr3"), "0", &[(1005, 15, true), (1007, 17, true)]);
     let hip_args = IngestHipparcosArgs {
         workdir: hipdir,
-        dr3_neighbourhood: dir.join("dr3"),
+        catalog: crate::gaia_tables::Release::Dr4,
+        dr3_neighbourhood: Some(dir.join("dr3")),
         allow_partial_sky: true,
         mag_limit: 9.0,
         output: dir.join("work"),
