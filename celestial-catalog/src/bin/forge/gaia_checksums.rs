@@ -1,4 +1,4 @@
-//! Checks local Gaia files against ESA's `_MD5SUM.txt`.
+//! Checks DR4 files against ESA's MD5 list and computes SHA-256 for DR3 and reduced files.
 //!
 //! The bucket's ETags are multipart upload hashes such as `"05b7...f845-5"`, not MD5s of the
 //! files, so they can't confirm that a local file is a complete copy. ESA's list can.
@@ -75,9 +75,16 @@ impl Md5List {
     }
 }
 
+pub(crate) fn sha256(path: &Path) -> io::Result<String> {
+    digest_file(path, sha2::Sha256::new())
+}
+
 fn file_md5(path: &Path) -> io::Result<String> {
+    digest_file(path, Md5::new())
+}
+
+fn digest_file(path: &Path, mut hasher: impl Digest) -> io::Result<String> {
     let mut file = File::open(path)?;
-    let mut hasher = Md5::new();
     let mut buffer = vec![0u8; 1 << 20];
     loop {
         let read = file.read(&mut buffer)?;
@@ -97,6 +104,14 @@ fn hex(digest: &[u8]) -> String {
 pub(crate) mod tests {
     use super::*;
 
+    pub(crate) fn md5_list(files: &[RemoteFile], contents: &[u8]) -> Md5List {
+        let text = files
+            .iter()
+            .map(|f| md5_line(&f.path, contents))
+            .collect::<String>();
+        parse(&text).unwrap()
+    }
+
     // md5sum line for `contents` stored as `name`.
     pub(crate) fn md5_line(name: &str, contents: &[u8]) -> String {
         format!("{}  {name}\n", hex(&Md5::digest(contents)))
@@ -104,6 +119,7 @@ pub(crate) mod tests {
 
     fn remote(name: &str) -> RemoteFile {
         RemoteFile {
+            sha256: None,
             key: format!("Gaia/{name}"),
             path: name.to_string(),
             size: 3,

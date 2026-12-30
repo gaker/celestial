@@ -1,17 +1,13 @@
-//! Download a Gaia DR4 table from the ESA CDN
-//!
-//! Lists the S3 bucket, builds a manifest with ETags,
-//! and downloads files with resume support and parallel fetching. Files keep ESA's layout,
-//! data/region=<region>/sector_<sector>/<file name>, under the output directory.
+//! Download complete Gaia tables or project GaiaSource onto the columns forge reads.
 
 use crate::cli::{Cli, DownloadGaiaArgs};
 use crate::gaia_checksums::{self, Check};
 use crate::gaia_coverage;
-use crate::gaia_listing::{list_remote_files, RemoteFile};
+use crate::gaia_listing::RemoteFile;
 use crate::gaia_manifest::{
     has_size, load_manifest, plan_downloads, ManifestStore, MANIFEST_FILENAME,
 };
-use crate::gaia_tables::{GaiaTable, CDN_BASE};
+use crate::gaia_tables::{GaiaTable, Release};
 use crate::http::Downloader;
 use anyhow::Context;
 use std::fs;
@@ -19,7 +15,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-const BYTES_PER_GB: f64 = 1_073_741_824.0;
+const BYTES_PER_GIB: f64 = 1_073_741_824.0;
 
 struct DownloadJob<'a> {
     http: &'a Downloader,
@@ -27,6 +23,8 @@ struct DownloadJob<'a> {
     base_url: &'a str,
     output: &'a Path,
     concurrency: usize,
+    complete: bool,
+    md5: Option<gaia_checksums::Md5List>,
 }
 
 struct Progress {
@@ -37,19 +35,32 @@ struct Progress {
 }
 
 pub(crate) fn run(args: &DownloadGaiaArgs, cli: &Cli) -> anyhow::Result<()> {
+    anyhow::ensure!(args.limit != Some(0), "--limit must be positive");
     fs::create_dir_all(&args.output)?;
     print_plan(args);
     let http = Downloader::new(args.retries)?;
-    let remote_files = list_files(&http, args.table, args.limit, cli.verbose)?;
+    let remote_files = list_files(&http, args.catalog, args.table, args.limit, cli.verbose)?;
+    let complete = args.complete || args.table == GaiaTable::Dr3Neighbourhood;
     check_listing(&remote_files, args)?;
     let path = args.output.join(MANIFEST_FILENAME);
     let manifest = load_manifest(&path)?;
-    let planned = plan_downloads(&remote_files, &manifest, &args.output);
+    let planned = plan_downloads(&remote_files, &manifest, &args.output, complete);
+    let md5 = if complete && args.catalog == Release::Dr4 && !planned.is_empty() {
+        Some(gaia_checksums::fetch(
+            &http,
+            args.catalog.base_url(),
+            args.table,
+        )?)
+    } else {
+        None
+    };
     let store = ManifestStore::new(manifest, path);
     let job = DownloadJob {
         http: &http,
         table: args.table,
-        base_url: CDN_BASE,
+        base_url: args.catalog.base_url(),
+        complete,
+        md5,
         output: &args.output,
         concurrency: args.concurrency,
     };
@@ -65,7 +76,15 @@ pub(crate) fn run(args: &DownloadGaiaArgs, cli: &Cli) -> anyhow::Result<()> {
 }
 
 fn print_plan(args: &DownloadGaiaArgs) {
-    println!("=== Gaia DR4 Download: {:?} ===", args.table);
+    let mode = if args.complete || args.table == GaiaTable::Dr3Neighbourhood {
+        "complete files"
+    } else {
+        "nine columns"
+    };
+    println!(
+        "=== Gaia {} Download: {:?} ({mode}) ===",
+        args.catalog, args.table
+    );
     println!("Output: {:?}", args.output);
     println!("Concurrency: {}", args.concurrency);
     if let Some(limit) = args.limit {
@@ -76,21 +95,23 @@ fn print_plan(args: &DownloadGaiaArgs) {
 
 fn list_files(
     http: &Downloader,
+    catalog: Release,
     table: GaiaTable,
     limit: Option<usize>,
     verbose: bool,
 ) -> anyhow::Result<Vec<RemoteFile>> {
-    println!("Listing files from ESA CDN...");
-    let mut remote_files = list_remote_files(http, table, verbose)?;
+    println!("Listing Gaia {catalog} files...");
+    let mut remote_files = catalog.list(http, table, verbose)?;
+    anyhow::ensure!(!remote_files.is_empty(), "Empty Gaia listing");
     remote_files.sort_by(|a, b| a.path.cmp(&b.path));
     if let Some(limit) = limit {
         remote_files.truncate(limit);
     }
     let total_size: u64 = remote_files.iter().map(|f| f.size).sum();
     println!(
-        "Found {} files ({:.1} GB total)",
+        "Found {} files ({:.1} GiB before column selection)",
         remote_files.len(),
-        total_size as f64 / BYTES_PER_GB
+        total_size as f64 / BYTES_PER_GIB
     );
     Ok(remote_files)
 }
@@ -104,6 +125,9 @@ fn check_listing(files: &[RemoteFile], args: &DownloadGaiaArgs) -> anyhow::Resul
     let names = files
         .iter()
         .map(|f| f.path.rsplit('/').next().unwrap_or(&f.path));
+    if args.catalog == Release::Dr3 {
+        return crate::dr3::check(names, args.allow_partial_sky);
+    }
     let problems = gaia_coverage::find_problems(names, args.table.naming());
     if problems.is_empty() {
         return Ok(());
@@ -120,20 +144,17 @@ fn check_listing(files: &[RemoteFile], args: &DownloadGaiaArgs) -> anyhow::Resul
 }
 
 fn print_download_plan(skipped: usize, to_download: &[&RemoteFile]) {
-    let size: u64 = to_download.iter().map(|f| f.size).sum();
     println!(
-        "Skipping {} already downloaded, {} to download ({:.1} GB)",
+        "Skipping {} already downloaded, {} to download",
         skipped,
-        to_download.len(),
-        size as f64 / BYTES_PER_GB
+        to_download.len()
     );
     println!();
 }
 
 // A file of the listed size that the manifest doesn't record, such as one fetched by another
-// tool, is hashed and skipped when its MD5 matches ESA's list. Hashing reads the whole file,
-// which is still much faster than downloading it again. ESA's list is fetched only when some
-// file needs it.
+// tool, is hashed and skipped when it matches the release's checksum. A reduced
+// download only needs ESA's MD5 list when adopting an existing original.
 fn skip_verified_local_files<'a>(
     job: &DownloadJob,
     planned: Vec<&'a RemoteFile>,
@@ -145,7 +166,25 @@ fn skip_verified_local_files<'a>(
     if local.is_empty() {
         return Ok(absent);
     }
-    let list = gaia_checksums::fetch(job.http, job.base_url, job.table)?;
+    if local[0].sha256.is_some() {
+        let mut left = absent;
+        for file in local {
+            let hash = gaia_checksums::sha256(&job.output.join(&file.path))?;
+            if Some(&hash) == file.sha256.as_ref() {
+                store.record(file)?;
+            } else {
+                left.push(file);
+            }
+        }
+        return Ok(left);
+    }
+    let fetched;
+    let list = if let Some(list) = &job.md5 {
+        list
+    } else {
+        fetched = gaia_checksums::fetch(job.http, job.base_url, job.table)?;
+        &fetched
+    };
     println!(
         "Checking {} local files against ESA's MD5 list...",
         local.len()
@@ -154,7 +193,7 @@ fn skip_verified_local_files<'a>(
     let checked = AtomicUsize::new(0);
     in_pool(job.concurrency, |s| {
         for file in local {
-            let (unverified, checked, list) = (&unverified, &checked, &list);
+            let (unverified, checked, list) = (&unverified, &checked, list);
             s.spawn(move |_| {
                 let verified = verify_local_file(job, file, list, store);
                 let done = checked.fetch_add(1, Ordering::Relaxed) + 1;
@@ -190,15 +229,15 @@ fn verify_local_file(
             }
         },
         Ok(Check::Differs) => {
-            eprintln!("{name} doesn't match ESA's MD5, so it is downloaded again");
+            eprintln!("{name} doesn't match ESA's MD5");
             false
         }
         Ok(Check::NotListed) => {
-            eprintln!("{name} isn't in ESA's MD5 list, so it is downloaded again");
+            eprintln!("{name} isn't in ESA's MD5 list");
             false
         }
         Err(e) => {
-            eprintln!("Failed to read {name} ({e}), so it is downloaded again");
+            eprintln!("Failed to read {name} ({e})");
             false
         }
     }
@@ -228,7 +267,7 @@ fn download_and_record(
         for &file in files {
             let progress = &progress;
             s.spawn(move |_| match download_one(job, file, store) {
-                Ok(()) => progress.record_success(file),
+                Ok(bytes) => progress.record_success(file, bytes),
                 Err(e) => progress.record_failure(file, &e),
             });
         }
@@ -236,14 +275,45 @@ fn download_and_record(
     Ok(progress)
 }
 
-fn download_one(job: &DownloadJob, file: &RemoteFile, store: &ManifestStore) -> anyhow::Result<()> {
+fn download_one(
+    job: &DownloadJob,
+    file: &RemoteFile,
+    store: &ManifestStore,
+) -> anyhow::Result<u64> {
     let url = format!("{}{}", job.base_url, file.key);
     let dest = job.output.join(&file.path);
     if let Some(dir) = dest.parent() {
         fs::create_dir_all(dir).with_context(|| format!("Failed to create {dir:?}"))?;
     }
-    job.http.download(&url, &dest, Some(file.size))?;
-    store.record(file)
+    if !job.complete {
+        anyhow::ensure!(!dest.try_exists()? || crate::gaia::remote::is_reduced(&dest),
+            "Refusing to replace {dest:?} with a reduced file. Use --complete to refresh the original");
+        let bytes = crate::gaia::remote::download_reduced(job.http, &url, file, &dest)?;
+        store.record_reduced(file, &dest)?;
+        return Ok(bytes);
+    }
+    if let Some(expected) = &file.sha256 {
+        job.http
+            .download_and_check(&url, &dest, Some(file.size), |part| {
+                anyhow::ensure!(
+                    gaia_checksums::sha256(part)? == *expected,
+                    "DR3 SHA-256 mismatch"
+                );
+                Ok(())
+            })?;
+    } else {
+        let list = job.md5.as_ref().context("Missing DR4 checksum list")?;
+        job.http
+            .download_and_check(&url, &dest, Some(file.size), |part| {
+                anyhow::ensure!(
+                    matches!(list.check(file, part)?, Check::Matches),
+                    "DR4 file failed ESA's MD5 check"
+                );
+                Ok(())
+            })?;
+    }
+    store.record(file)?;
+    Ok(file.size)
 }
 
 impl Progress {
@@ -256,16 +326,16 @@ impl Progress {
         }
     }
 
-    fn record_success(&self, file: &RemoteFile) {
+    fn record_success(&self, file: &RemoteFile, transferred: u64) {
         let done = self.completed.fetch_add(1, Ordering::Relaxed) + 1;
-        let bytes = self.bytes.fetch_add(file.size, Ordering::Relaxed) + file.size;
+        let bytes = self.bytes.fetch_add(transferred, Ordering::Relaxed) + transferred;
         println!(
-            "[{}/{}] {} ({:.1} MB) - {:.1} GB done",
+            "[{}/{}] {} ({:.1} MiB) - {:.3} GiB done",
             done,
             self.total,
             file.path,
-            file.size as f64 / 1_048_576.0,
-            bytes as f64 / BYTES_PER_GB,
+            transferred as f64 / 1_048_576.0,
+            bytes as f64 / BYTES_PER_GIB,
         );
     }
 
@@ -290,7 +360,7 @@ fn print_summary(progress: &Progress, skipped: usize) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gaia_checksums::tests::md5_line;
+    use crate::gaia_checksums::tests::{md5_line, md5_list};
     use crate::gaia_manifest::{save_manifest, FileEntry, Manifest};
     use crate::http::tests::downloader;
     use crate::test_server::{Reply, Server};
@@ -298,6 +368,7 @@ mod tests {
 
     fn remote(name: &str, etag: &str) -> RemoteFile {
         RemoteFile {
+            sha256: None,
             key: format!("Gaia/{name}"),
             path: name.to_string(),
             size: 3,
@@ -310,7 +381,9 @@ mod tests {
             http,
             table: GaiaTable::GaiaSource,
             base_url,
+            md5: None,
             output,
+            complete: true,
             concurrency: 1,
         }
     }
@@ -321,8 +394,53 @@ mod tests {
 
     fn planned(remote: &[RemoteFile], dir: &Path) -> Vec<String> {
         let manifest = load_manifest(&dir.join(MANIFEST_FILENAME)).unwrap();
-        let plan = plan_downloads(remote, &manifest, dir);
+        let plan = plan_downloads(remote, &manifest, dir, true);
         plan.iter().map(|f| f.path.clone()).collect()
+    }
+
+    #[test]
+    fn complete_upgrades_reduced_files_and_default_keeps_complete_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.parquet");
+        let manifest = dir.path().join(MANIFEST_FILENAME);
+        let store = store(Manifest::default(), &manifest);
+        let files = [remote("a.parquet", "original")];
+        let needed = |complete| {
+            let saved = load_manifest(&manifest).unwrap();
+            !plan_downloads(&files, &saved, dir.path(), complete).is_empty()
+        };
+        fs::write(&path, b"ab").unwrap();
+        store.record_reduced(&files[0], &path).unwrap();
+        assert!(!needed(false));
+        assert!(needed(true));
+        fs::write(&path, b"ac").unwrap();
+        assert!(needed(false));
+        fs::write(&path, b"abc").unwrap();
+        store.record(&files[0]).unwrap();
+        assert!(!needed(true));
+        assert!(!needed(false));
+    }
+
+    #[test]
+    fn failed_complete_checksum_keeps_the_reduced_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.parquet");
+        let manifest = dir.path().join(MANIFEST_FILENAME);
+        let store = store(Manifest::default(), &manifest);
+        let mut file = remote("a.parquet", "original");
+        file.sha256 = Some("bad".into());
+        fs::write(&path, b"ab").unwrap();
+        store.record_reduced(&file, &path).unwrap();
+        let server = Server::start(vec![Reply::ok(b"abc")]);
+        let http = downloader(1000, 0);
+        let job = job(&http, &server.url, dir.path());
+        let error = download_one(&job, &file, &store).unwrap_err();
+        server.join();
+        assert!(format!("{error:#}").contains("SHA-256 mismatch"));
+        assert_eq!(fs::read(path).unwrap(), b"ab");
+        assert!(load_manifest(&manifest).unwrap().files["a.parquet"]
+            .reduced
+            .is_some());
     }
 
     // The third request stalls and then fails, as a run stopped by Ctrl-C during its third
@@ -345,7 +463,8 @@ mod tests {
         let progress = std::thread::scope(|s| {
             let run = s.spawn(|| {
                 let to_download: Vec<&RemoteFile> = files.iter().collect();
-                let job = job(&http, &server.url, dir.path());
+                let mut job = job(&http, &server.url, dir.path());
+                job.md5 = Some(md5_list(&files, b"abc"));
                 let store = store(Manifest::default(), &manifest_path);
                 download_and_record(&job, &to_download, &store)
             });
@@ -372,6 +491,7 @@ mod tests {
             etag: "old".to_string(),
             size: 3,
             downloaded: true,
+            reduced: None,
         };
         manifest.files.insert("a.parquet".to_string(), entry);
         save_manifest(&manifest, &manifest_path).unwrap();
@@ -379,7 +499,8 @@ mod tests {
         let server = Server::start(vec![Reply::status("503 Service Unavailable")]);
         let http = downloader(1000, 0);
         let to_download: Vec<&RemoteFile> = files.iter().collect();
-        let job = job(&http, &server.url, dir.path());
+        let mut job = job(&http, &server.url, dir.path());
+        job.md5 = Some(md5_list(&files, b"new"));
         let store = store(manifest, &manifest_path);
         let progress = download_and_record(&job, &to_download, &store).unwrap();
         server.join();
@@ -450,6 +571,8 @@ mod tests {
 
     fn args(limit: Option<usize>, allow_partial_sky: bool) -> DownloadGaiaArgs {
         DownloadGaiaArgs {
+            complete: true,
+            catalog: Release::Dr4,
             table: GaiaTable::GaiaSource,
             output: "unused".into(),
             concurrency: 1,

@@ -7,7 +7,8 @@ version, so one entry covers all of them.
 
 ### celestial-catalog
 
-- `forge ingest-gaia --remote` reads nine Gaia DR4 columns directly from ESA. Use `forge download-gaia` to keep the full Parquet files for local builds.
+- `forge download-gaia` now saves just the nine GaiaSource columns needed for ingestion. Add `--complete` to keep the original Parquet files or upgrade a reduced download. Use `forge ingest-gaia --remote` to skip local Parquet files.
+- `forge` defaults to DR4. Pass `--catalog=dr3` to `download-gaia`, `ingest-gaia` and `ingest-hipparcos` to build at J2016.0 using the Astro Legacy Archive Parquet mirror and direct Hipparcos cross-matches.
 
 ### celestial-images
 

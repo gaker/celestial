@@ -73,9 +73,22 @@ impl Downloader {
         })
     }
 
+    pub(crate) fn listing_page(&self, url: &str) -> anyhow::Result<(bytes::Bytes, Option<String>)> {
+        self.with_retries(url, || {
+            let response = checked_get(&self.client, url)?;
+            let next = response
+                .headers()
+                .get(reqwest::header::LINK)
+                .map(|value| value.to_str().map(str::to_owned))
+                .transpose()?;
+            Ok((response.bytes()?, next))
+        })
+    }
+
     // Writes the body of `url` to `dest` and returns its size. The body goes to a `.part` file
     // first, which becomes `dest` only when its size equals `expected_size`, or the
     // Content-Length header when `expected_size` is None.
+    #[cfg(test)]
     pub(crate) fn download(
         &self,
         url: &str,
@@ -85,8 +98,8 @@ impl Downloader {
         self.download_and_check(url, dest, expected_size, |_| Ok(()))
     }
 
-    // As download(), and `check` must also accept the `.part` file before it is renamed. A
-    // rejected file counts as a failed attempt.
+    // Check the size and run `check` on the temporary file before renaming it.
+    // A rejected file counts as a failed attempt.
     pub(crate) fn download_and_check(
         &self,
         url: &str,

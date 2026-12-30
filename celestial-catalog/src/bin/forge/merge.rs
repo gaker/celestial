@@ -1,8 +1,8 @@
 //! Catalog merging: Hipparcos + Gaia deduplication
 //!
-//! A star in both catalogs keeps its Gaia DR4 record when that record has a measured parallax
-//! and proper motion, and its Hipparcos record otherwise. Gaia DR4 measures the place at
-//! J2017.5; the Hipparcos place is a 26.25-year extrapolation from J1991.25.
+//! A star in both catalogs keeps its Gaia record when that record has a measured parallax
+//! and proper motion, and its Hipparcos record otherwise. Hipparcos positions have already
+//! been propagated from J1991.25 to the selected Gaia epoch.
 //!
 //! A Gaia source that more than one Hipparcos star cross-matches loses its Gaia record, and
 //! every one of those Hipparcos stars stays, under its negated HIP number.

@@ -21,6 +21,15 @@ pub(crate) struct FileEntry {
     pub(crate) etag: String,
     pub(crate) size: u64,
     pub(crate) downloaded: bool,
+    // Absent on original files, including manifests from earlier forge versions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) reduced: Option<Reduced>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct Reduced {
+    pub(crate) size: u64,
+    pub(crate) sha256: String,
 }
 
 // The manifest shared by the threads that download or verify files.
@@ -39,6 +48,18 @@ impl ManifestStore {
 
     // Records `file` as downloaded with the listing's ETag and saves the manifest.
     pub(crate) fn record(&self, file: &RemoteFile) -> anyhow::Result<()> {
+        self.save(file, None)
+    }
+
+    pub(crate) fn record_reduced(&self, file: &RemoteFile, path: &Path) -> anyhow::Result<()> {
+        let reduced = Reduced {
+            size: fs::metadata(path)?.len(),
+            sha256: crate::gaia_checksums::sha256(path)?,
+        };
+        self.save(file, Some(reduced))
+    }
+
+    fn save(&self, file: &RemoteFile, reduced: Option<Reduced>) -> anyhow::Result<()> {
         let mut manifest = self
             .manifest
             .lock()
@@ -47,6 +68,7 @@ impl ManifestStore {
             etag: file.etag.clone(),
             size: file.size,
             downloaded: true,
+            reduced,
         };
         manifest.files.insert(file.path.clone(), entry);
         save_manifest(&manifest, &self.path)
@@ -85,21 +107,35 @@ pub(crate) fn plan_downloads<'a>(
     remote: &'a [RemoteFile],
     manifest: &Manifest,
     output_dir: &Path,
+    complete: bool,
 ) -> Vec<&'a RemoteFile> {
     remote
         .iter()
-        .filter(|f| !is_already_good(f, manifest, output_dir))
+        .filter(|f| !is_already_good(f, manifest, output_dir, complete))
         .collect()
 }
 
-fn is_already_good(file: &RemoteFile, manifest: &Manifest, output_dir: &Path) -> bool {
-    if !has_size(&output_dir.join(&file.path), file.size) {
+fn is_already_good(
+    file: &RemoteFile,
+    manifest: &Manifest,
+    output_dir: &Path,
+    complete: bool,
+) -> bool {
+    let path = output_dir.join(&file.path);
+    let Some(entry) = manifest.files.get(&file.path) else {
+        return false;
+    };
+    if !entry.downloaded || entry.etag != file.etag || entry.size != file.size {
         return false;
     }
-    manifest
-        .files
-        .get(&file.path)
-        .is_some_and(|entry| entry.etag == file.etag && entry.size == file.size && entry.downloaded)
+    match &entry.reduced {
+        None => has_size(&path, file.size),
+        Some(reduced) => {
+            !complete
+                && has_size(&path, reduced.size)
+                && crate::gaia_checksums::sha256(&path).is_ok_and(|hash| hash == reduced.sha256)
+        }
+    }
 }
 
 pub(crate) fn has_size(path: &Path, size: u64) -> bool {
@@ -138,6 +174,7 @@ mod tests {
             etag: "e".to_string(),
             size: 3,
             downloaded: true,
+            reduced: None,
         };
         manifest.files.insert("a.parquet".to_string(), entry);
         save_manifest(&manifest, &path).unwrap();

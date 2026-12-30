@@ -1,18 +1,24 @@
 // A Parquet page reader asks for many small reads. Fetch the compressed column
 // chunks first so decoding a page never causes a separate network request.
-use super::{GaiaReader, COLUMNS};
+use super::{GaiaReader, Release, COLUMNS};
 use crate::gaia_listing::RemoteFile;
 use crate::http::Downloader;
 use crate::parquet_columns;
 use anyhow::{ensure, Context};
 use bytes::Bytes;
+use parquet::column::writer::ColumnCloseResult;
 use parquet::errors::{ParquetError, Result as ParquetResult};
+use parquet::file::metadata::KeyValue;
 use parquet::file::metadata::{FooterTail, ParquetMetaDataReader};
+use parquet::file::properties::WriterProperties;
 use parquet::file::reader::{ChunkReader, Length};
 use parquet::file::serialized_reader::SerializedFileReader;
+use parquet::file::writer::SerializedFileWriter;
+use parquet::schema::types::Type;
 use std::collections::BTreeMap;
 use std::io::Cursor;
 use std::ops::Range;
+use std::path::Path;
 
 impl GaiaReader {
     pub(crate) fn open_remote(
@@ -20,12 +26,83 @@ impl GaiaReader {
         url: &str,
         source: &RemoteFile,
         mag_limit: f32,
+        catalog: Release,
     ) -> anyhow::Result<Self> {
         let chunks = fetch_columns(source.size, |range| {
             http.get_range(url, source.size, &source.etag, range)
         })?;
-        Self::from_file(SerializedFileReader::new(chunks)?, mag_limit)
+        Self::from_file(SerializedFileReader::new(chunks)?, mag_limit, catalog)
     }
+}
+
+// Copy encoded pages without rounding values, filtering rows, or recompressing.
+// Parquet's writer relocates page offsets and builds a fresh, nine-column footer.
+pub(crate) fn download_reduced(
+    http: &Downloader,
+    url: &str,
+    source: &RemoteFile,
+    dest: &Path,
+) -> anyhow::Result<u64> {
+    let chunks = fetch_columns(source.size, |range| {
+        http.get_range(url, source.size, &source.etag, range)
+    })?;
+    write_projection(&chunks, dest, url, &source.etag)?;
+    Ok(chunks.data.values().map(|b| b.len() as u64).sum())
+}
+
+const SOURCE: &str = "celestial.forge.source";
+
+pub(crate) fn is_reduced(path: &Path) -> bool {
+    use parquet::file::reader::FileReader;
+    parquet_columns::open(path).is_ok_and(|file| {
+        file.metadata()
+            .file_metadata()
+            .key_value_metadata()
+            .is_some_and(|entries| entries.iter().any(|pair| pair.key == SOURCE))
+    })
+}
+
+fn write_projection(chunks: &Chunks, dest: &Path, url: &str, etag: &str) -> anyhow::Result<()> {
+    let meta = ParquetMetaDataReader::new().parse_and_finish(chunks)?;
+    let mut indices = parquet_columns::find_columns(&meta, &COLUMNS)?;
+    indices.sort_unstable();
+    let source = meta.file_metadata().schema_descr();
+    let fields = indices
+        .iter()
+        .map(|&i| source.column(i).self_type_ptr())
+        .collect();
+    let schema = Type::group_type_builder(source.name())
+        .with_fields(fields)
+        .build()?;
+    let props = WriterProperties::builder()
+        .set_key_value_metadata(Some(vec![
+            KeyValue::new(SOURCE.into(), url.to_owned()),
+            KeyValue::new("celestial.forge.etag".into(), etag.to_owned()),
+        ]))
+        .build();
+    crate::intermediate::write_via_temp(dest, |out| {
+        let mut writer = SerializedFileWriter::new(out, schema.into(), props.into())?;
+        for group in meta.row_groups() {
+            let mut output = writer.next_row_group()?;
+            for i in indices {
+                let column = group.column(i);
+                output.append_column(
+                    chunks,
+                    ColumnCloseResult {
+                        bytes_written: column.compressed_size().try_into()?,
+                        rows_written: group.num_rows().try_into()?,
+                        metadata: column.clone(),
+                        bloom_filter: None,
+                        column_index: None,
+                        offset_index: None,
+                    },
+                )?;
+            }
+            output.close()?;
+        }
+        writer.close()?;
+        Ok(())
+    })
 }
 
 fn fetch_columns(
@@ -167,14 +244,36 @@ mod tests {
         }
         // Two footer requests, then the selected columns in adjacent runs.
         assert!(requests.len() <= 6);
-        let local = GaiaReader::open(&path, 18.5).unwrap();
-        let remote =
-            GaiaReader::from_file(SerializedFileReader::new(chunks).unwrap(), 18.5).unwrap();
+        let projected = dir.path().join("reduced.parquet");
+        write_projection(&chunks, &projected, "test", "v1").unwrap();
+        assert!(is_reduced(&projected));
+        assert!(!is_reduced(&path));
+        let reduced = parquet_columns::open(&projected).unwrap();
+        assert_eq!(
+            reduced
+                .metadata()
+                .file_metadata()
+                .schema_descr()
+                .num_columns(),
+            9
+        );
+        assert_eq!(reduced.metadata().file_metadata().num_rows(), 3);
+        assert_eq!(reduced.num_row_groups(), 2);
+        let local = GaiaReader::open(&path, 18.5, Release::Dr4).unwrap();
+        let remote = GaiaReader::from_file(
+            SerializedFileReader::new(chunks).unwrap(),
+            18.5,
+            Release::Dr4,
+        )
+        .unwrap();
         let a = dir.path().join("local.bin");
         let b = dir.path().join("remote.bin");
         let counts = write_part(local, &a, 18.5).unwrap();
         assert_eq!((counts.read, counts.kept), (3, 2));
         assert_eq!(write_part(remote, &b, 18.5).unwrap(), counts);
+        assert_eq!(fs::read(&a).unwrap(), fs::read(&b).unwrap());
+        let reduced = GaiaReader::open(&projected, 18.5, Release::Dr4).unwrap();
+        assert_eq!(write_part(reduced, &b, 18.5).unwrap(), counts);
         assert_eq!(fs::read(a).unwrap(), fs::read(b).unwrap());
     }
 

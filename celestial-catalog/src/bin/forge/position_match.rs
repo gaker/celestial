@@ -1,5 +1,5 @@
 // Pairs each Hipparcos record that has no cross-match, whose source_id is its negated HIP
-// number, with a Gaia record at its place. merge requires both inputs at one epoch, J2017.5,
+// number, with a Gaia record at its place. merge requires both inputs at one epoch,
 // so the stored places compare directly.
 
 use celestial_catalog::query::catalog::{StarRecord, FLAG_GAIA_FULL_ASTROMETRY};

@@ -1,11 +1,11 @@
-//! Gaia DR4 catalog ingestion
+//! Gaia catalog ingestion
 
 use crate::cli::{Cli, IngestGaiaArgs};
 use crate::gaia::{GaiaReader, RowCounts};
 use crate::gaia_coverage::{self, GAIA_SOURCE_FILES};
-use crate::gaia_listing::{list_remote_files, RemoteFile};
+use crate::gaia_listing::RemoteFile;
 use crate::gaia_parts::{collect_part_files, concatenate, part_path, read_part_header, write_part};
-use crate::gaia_tables::{GaiaTable, CDN_BASE};
+use crate::gaia_tables::{GaiaTable, Release};
 use crate::http::Downloader;
 use crate::intermediate;
 use anyhow::Context;
@@ -31,12 +31,12 @@ impl Input<'_> {
         }
     }
 
-    fn open(&self, mag_limit: f32) -> anyhow::Result<GaiaReader> {
+    fn open(&self, mag_limit: f32, catalog: Release) -> anyhow::Result<GaiaReader> {
         match self {
-            Self::Local(path) => GaiaReader::open(path, mag_limit),
+            Self::Local(path) => GaiaReader::open(path, mag_limit, catalog),
             Self::Remote(http, file) => {
-                let url = format!("{CDN_BASE}{}", file.key);
-                GaiaReader::open_remote(http, &url, file, mag_limit)
+                let url = format!("{}{}", catalog.base_url(), file.key);
+                GaiaReader::open_remote(http, &url, file, mag_limit, catalog)
             }
         }
     }
@@ -54,8 +54,13 @@ pub(crate) fn run(args: &IngestGaiaArgs, cli: &Cli) -> anyhow::Result<()> {
         paths.into_iter().map(Input::Local).collect()
     } else {
         http = Downloader::new(3)?;
-        let mut listing = list_remote_files(&http, GaiaTable::GaiaSource, cli.verbose)?;
-        anyhow::ensure!(!listing.is_empty(), "No GaiaSource files in ESA's listing");
+        let mut listing = args
+            .catalog
+            .list(&http, GaiaTable::GaiaSource, cli.verbose)?;
+        anyhow::ensure!(
+            !listing.is_empty(),
+            "No GaiaSource files in the remote listing"
+        );
         listing.sort_by(|a, b| a.path.cmp(&b.path));
         if let Some(limit) = args.limit {
             listing.truncate(limit.get());
@@ -95,7 +100,7 @@ fn ingest_inputs(
 fn checked_parts(files: &[Input<'_>], args: &IngestGaiaArgs) -> anyhow::Result<Vec<PathBuf>> {
     let parts = collect_part_files(&args.output)?;
     for part in &parts {
-        read_part_header(part, args.mag_limit)?;
+        read_part_header(part, args.mag_limit, args.catalog)?;
     }
     let manifest = args.output.join("gaia_remote_sources.json");
     if !args.remote {
@@ -162,7 +167,12 @@ fn finish(args: &IngestGaiaArgs, failed: usize) -> anyhow::Result<()> {
              a part file are skipped"
         );
     }
-    concatenate(&args.output, args.mag_limit, args.allow_partial_sky)
+    concatenate(
+        &args.output,
+        args.mag_limit,
+        args.allow_partial_sky,
+        args.catalog,
+    )
 }
 
 // Runs before any file is read, so a missing file stops the run at once. With --no-concat
@@ -178,6 +188,9 @@ fn check_sky_coverage(files: &[Input<'_>], args: &IngestGaiaArgs) -> anyhow::Res
     let names = files
         .iter()
         .filter_map(|input| input.path().file_name()?.to_str());
+    if args.catalog == Release::Dr3 {
+        return crate::dr3::check(names, allow_gaps.is_some());
+    }
     let source = args
         .path
         .as_ref()
@@ -212,11 +225,14 @@ fn validate_args(args: &IngestGaiaArgs) -> anyhow::Result<()> {
 }
 
 fn print_plan(args: &IngestGaiaArgs, file_count: usize) {
-    println!("=== Gaia DR4 Ingestion ===");
+    println!("=== Gaia {} Ingestion ===", args.catalog);
     if let Some(path) = &args.path {
         println!("Input directory: {path:?}");
     } else {
-        println!("Reading GaiaSource columns from ESA");
+        println!(
+            "Reading GaiaSource columns from {}",
+            args.catalog.base_url()
+        );
     }
     println!("Files found: {}", file_count);
     println!("Magnitude limit: {:.1}", args.mag_limit);
@@ -306,7 +322,7 @@ fn create_progress_bar(total: u64) -> anyhow::Result<ProgressBar> {
 
 fn process_single_file(input: &Input<'_>, args: &IngestGaiaArgs, cli: &Cli) -> FileResult {
     let path = input.path();
-    let result = ingest_file(input, &args.output, args.mag_limit);
+    let result = ingest_file(input, &args.output, args.mag_limit, args.catalog);
     match &result {
         Err(e) => eprintln!("\nWarning: {}: {e:#}", path.display()),
         Ok(counts) if cli.verbose => eprintln!("\n{}: {counts:?}", path.display()),
@@ -315,7 +331,12 @@ fn process_single_file(input: &Input<'_>, args: &IngestGaiaArgs, cli: &Cli) -> F
     result
 }
 
-fn ingest_file(file: &Input<'_>, output_dir: &Path, mag_limit: f32) -> FileResult {
+fn ingest_file(
+    file: &Input<'_>,
+    output_dir: &Path,
+    mag_limit: f32,
+    catalog: Release,
+) -> FileResult {
     let input = file.path();
     let output = part_path(input, output_dir).with_context(|| {
         format!(
@@ -323,7 +344,7 @@ fn ingest_file(file: &Input<'_>, output_dir: &Path, mag_limit: f32) -> FileResul
              part file name"
         )
     })?;
-    write_part(file.open(mag_limit)?, &output, mag_limit)
+    write_part(file.open(mag_limit, catalog)?, &output, mag_limit)
 }
 
 fn print_summary(file_count: usize, counts: &RowCounts, failed: usize) {
@@ -382,6 +403,7 @@ pub(crate) mod tests {
         allow_partial_sky: bool,
     ) -> anyhow::Result<()> {
         let args = || IngestGaiaArgs {
+            catalog: Release::Dr4,
             path: Some(input.to_path_buf()),
             remote: false,
             limit: None,
@@ -403,6 +425,7 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let output = dir.path().join("out");
         let mut args = IngestGaiaArgs {
+            catalog: Release::Dr4,
             path: None,
             remote: true,
             limit: None,
@@ -418,6 +441,7 @@ pub(crate) mod tests {
             Input::Remote(
                 &http,
                 RemoteFile {
+                    sha256: None,
                     key:
                         "Gaia/gdr4/GaiaSource/data/region=0/sector_001/GaiaSource_0_001_001.parquet"
                             .into(),
@@ -432,7 +456,12 @@ pub(crate) mod tests {
         assert!(checked_parts(&files, &args).unwrap().is_empty());
         let path = dir.path().join("input.parquet");
         write_parquet(&path, &[row(42, 10.0, 20.0, 13.0)]);
-        write_part(GaiaReader::open(&path, 18.5).unwrap(), &part, 18.5).unwrap();
+        write_part(
+            GaiaReader::open(&path, 18.5, Release::Dr4).unwrap(),
+            &part,
+            18.5,
+        )
+        .unwrap();
         assert!(checked_parts(&[input("new")], &args).is_err());
         assert!(checked_parts(&[], &args).is_err());
         assert_eq!(
@@ -612,7 +641,7 @@ pub(crate) mod tests {
         write_sky_without_two_regions(&input);
         ingest_with(&input, &output, true, false).unwrap();
         assert!(output.join("gaia_part_B_001_001.bin").exists());
-        let err = concatenate(&output, 18.5, false).unwrap_err();
+        let err = concatenate(&output, 18.5, false, Release::Dr4).unwrap_err();
         let err = format!("{err:#}");
         assert!(err.contains("The part files in"), "{err}");
         assert!(err.contains("pixels 12288-16383 have no region"), "{err}");

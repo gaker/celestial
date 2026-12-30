@@ -1,7 +1,8 @@
-//! Gaia DR4 GaiaSource reader
+//! GaiaSource Parquet reader
 //!
 //! Reads the columns forge needs from one GaiaSource parquet file, a row group at a time.
 
+use crate::gaia_tables::Release;
 use crate::intermediate;
 use crate::parquet_columns::{self, read_column};
 use anyhow::Context;
@@ -14,10 +15,7 @@ use parquet::data_type::{DoubleType, FloatType, Int64Type};
 use parquet::file::reader::{FileReader, RowGroupReader};
 use std::path::Path;
 
-mod remote;
-
-// Gaia DR4 positions are given at epoch J2017.5. A row's ref_epoch must equal it.
-pub(crate) const GAIA_DR4_EPOCH: f64 = 2017.5;
+pub(crate) mod remote;
 
 // No star is brighter than Sirius, V = -1.46, so a smaller magnitude is a corrupt value.
 const MIN_MAG: f32 = -2.0;
@@ -93,6 +91,7 @@ struct RowGroup {
 
 pub(crate) struct GaiaReader {
     file: Box<dyn FileReader>,
+    pub(crate) catalog: Release,
     indices: ColumnIndices,
     mag_limit: f32,
     next_group: usize,
@@ -102,14 +101,19 @@ pub(crate) struct GaiaReader {
 }
 
 impl GaiaReader {
-    pub(crate) fn open(path: &Path, mag_limit: f32) -> anyhow::Result<Self> {
-        Self::from_file(parquet_columns::open(path)?, mag_limit)
+    pub(crate) fn open(path: &Path, mag_limit: f32, catalog: Release) -> anyhow::Result<Self> {
+        Self::from_file(parquet_columns::open(path)?, mag_limit, catalog)
     }
 
-    fn from_file(file: impl FileReader + 'static, mag_limit: f32) -> anyhow::Result<Self> {
+    fn from_file(
+        file: impl FileReader + 'static,
+        mag_limit: f32,
+        catalog: Release,
+    ) -> anyhow::Result<Self> {
         let indices = ColumnIndices(parquet_columns::find_columns(file.metadata(), &COLUMNS)?);
         Ok(Self {
             file: Box::new(file),
+            catalog,
             indices,
             mag_limit,
             next_group: 0,
@@ -129,7 +133,7 @@ impl GaiaReader {
             return Ok(false);
         }
         let group = self.file.get_row_group(self.next_group)?;
-        let loaded = read_row_group(group.as_ref(), &self.indices)
+        let loaded = read_row_group(group.as_ref(), &self.indices, self.catalog.epoch())
             .with_context(|| format!("Row group {}", self.next_group))?;
         self.next_group += 1;
         self.group = Some(loaded);
@@ -180,14 +184,17 @@ impl Iterator for GaiaReader {
     }
 }
 
-fn read_row_group(group: &dyn RowGroupReader, indices: &ColumnIndices) -> anyhow::Result<RowGroup> {
+fn read_row_group(
+    group: &dyn RowGroupReader,
+    indices: &ColumnIndices,
+    epoch: f64,
+) -> anyhow::Result<RowGroup> {
     let rows = parquet_columns::row_count(group)?;
     let index = |col: Col| indices.0[col as usize];
-    check_epochs(&read_column::<DoubleType>(
-        group,
-        index(Col::RefEpoch),
-        rows,
-    )?)?;
+    check_epochs(
+        &read_column::<DoubleType>(group, index(Col::RefEpoch), rows)?,
+        epoch,
+    )?;
     Ok(RowGroup {
         source_id: read_column::<Int64Type>(group, index(Col::SourceId), rows)?,
         ra: read_column::<DoubleType>(group, index(Col::Ra), rows)?,
@@ -201,12 +208,12 @@ fn read_row_group(group: &dyn RowGroupReader, indices: &ColumnIndices) -> anyhow
 }
 
 // A row at another epoch, or with none, would be stored at the wrong place for its motion.
-fn check_epochs(epochs: &[Option<f64>]) -> anyhow::Result<()> {
-    let Some(i) = epochs.iter().position(|&e| e != Some(GAIA_DR4_EPOCH)) else {
+fn check_epochs(epochs: &[Option<f64>], epoch: f64) -> anyhow::Result<()> {
+    let Some(i) = epochs.iter().position(|&e| e != Some(epoch)) else {
         return Ok(());
     };
     let shown = epochs[i].map_or_else(|| "null".to_string(), |e| e.to_string());
-    anyhow::bail!("Row {i} has ref_epoch {shown}, expected J{GAIA_DR4_EPOCH}")
+    anyhow::bail!("Row {i} has ref_epoch {shown}, expected J{epoch:.1}")
 }
 
 impl RowGroup {
@@ -355,7 +362,7 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("GaiaSource_000_001_001.parquet");
         write_parquet_groups(&path, groups);
-        let mut reader = GaiaReader::open(&path, 18.5).unwrap();
+        let mut reader = GaiaReader::open(&path, 18.5, Release::Dr4).unwrap();
         let stars = reader.by_ref().map(|s| s.unwrap()).collect();
         (stars, reader.counts())
     }
@@ -481,7 +488,7 @@ pub(crate) mod tests {
         };
         for (epoch, shown) in [(Some(2016.0), "2016"), (None, "null")] {
             write_parquet_groups(&path, &[&[at(1, Some(2017.5))], &[at(2, epoch)]]);
-            let mut reader = GaiaReader::open(&path, 18.5).unwrap();
+            let mut reader = GaiaReader::open(&path, 18.5, Release::Dr4).unwrap();
             assert_eq!(reader.next().unwrap().unwrap().source_id, 1);
             let err = format!("{:#}", reader.next().unwrap().unwrap_err());
             assert_eq!(
@@ -505,7 +512,10 @@ pub(crate) mod tests {
         )
         .unwrap();
         writer.close().unwrap();
-        let err = format!("{:#}", GaiaReader::open(&path, 18.5).err().unwrap());
+        let err = format!(
+            "{:#}",
+            GaiaReader::open(&path, 18.5, Release::Dr4).err().unwrap()
+        );
         assert_eq!(err, "Missing column: ruwe");
     }
 
@@ -524,7 +534,10 @@ pub(crate) mod tests {
         )
         .unwrap();
         writer.close().unwrap();
-        let err = format!("{:#}", GaiaReader::open(&path, 18.5).err().unwrap());
+        let err = format!(
+            "{:#}",
+            GaiaReader::open(&path, 18.5, Release::Dr4).err().unwrap()
+        );
         assert_eq!(
             err,
             "Column ra is FLOAT with repetition level 0, expected DOUBLE with no repetition"
@@ -536,7 +549,10 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("GaiaSource_000_001_001.parquet");
         std::fs::write(&path, b"not parquet").unwrap();
-        let err = format!("{:#}", GaiaReader::open(&path, 18.5).err().unwrap());
+        let err = format!(
+            "{:#}",
+            GaiaReader::open(&path, 18.5, Release::Dr4).err().unwrap()
+        );
         assert!(err.contains("is not a readable parquet file"), "{err}");
     }
 }

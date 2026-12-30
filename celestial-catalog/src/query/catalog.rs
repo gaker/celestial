@@ -159,9 +159,9 @@ pub const FLAG_RUWE_SUSPECT: u16 = 1 << 2;
 pub const FLAG_SOURCE_HIPPARCOS: u16 = 1 << 5;
 // The Gaia record has a measured parallax and proper motion. Hipparcos records never set it.
 pub const FLAG_GAIA_FULL_ASTROMETRY: u16 = 1 << 6;
-// Catalogs built from Gaia DR3 (epoch 2016.0) also set bits 3, 4 and 7, for a solution other
-// than 5-parameter, a high BP/RP flux excess and a duplicated source. Gaia DR4 has no
-// equivalent of them, so they are not defined here.
+// Older DR3 catalogs built from ECSV also set bits 3, 4 and 7, for a solution other
+// than 5-parameter, a high BP/RP flux excess and a duplicated source. The Parquet
+// pipeline uses the same flags for DR3 and DR4 and leaves these bits clear.
 
 // Writes one pixel table entry. The reserved bytes 12 to 15 are zero.
 pub fn pixel_entry_bytes(offset: u64, count: u32) -> [u8; PIXEL_ENTRY_SIZE] {

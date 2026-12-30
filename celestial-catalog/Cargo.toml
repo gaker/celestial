@@ -39,6 +39,7 @@ serde = { workspace = true, features = ["derive"], optional = true }
 serde_json = { workspace = true, optional = true }
 reqwest = { workspace = true, features = ["blocking"], optional = true }
 quick-xml = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
 md-5 = { workspace = true, optional = true }
 parquet = { workspace = true, features = ["zstd"], optional = true }
 
@@ -49,4 +50,4 @@ tempfile.workspace = true
 default = []
 # Exposes query::test_support, which writes small catalog files, to sibling crates' tests
 test-support = []
-cli = ["dep:bytes", "dep:anyhow", "dep:clap", "dep:flate2", "dep:rayon", "dep:indicatif", "dep:serde", "dep:serde_json", "dep:reqwest", "dep:quick-xml", "dep:md-5", "dep:parquet"]
+cli = ["dep:bytes", "dep:anyhow", "dep:clap", "dep:flate2", "dep:rayon", "dep:indicatif", "dep:serde", "dep:serde_json", "dep:reqwest", "dep:quick-xml", "dep:sha2", "dep:md-5", "dep:parquet"]

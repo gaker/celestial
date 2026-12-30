@@ -2,14 +2,14 @@
 //!
 //! Parses hip2.dat fixed-width format from I/311.
 //! Auto-downloads from CDS if not present locally.
-//! Epoch-propagates positions from J1991.25 to J2017.5.
+//! Epoch-propagates positions from J1991.25 to the Gaia epoch.
 //!
-//! Each star's Gaia DR4 source comes from two cross-matches: Hipparcos2BestNeighbour links
+//! DR3 uses the first cross-match directly. Hipparcos2BestNeighbour links
 //! the HIP number to a Gaia EDR3 source, and Dr3Neighbourhood links that source to DR4.
 
 use crate::cli::{Cli, IngestHipparcosArgs};
 use crate::dr3_neighbourhood::{self, Links};
-use crate::gaia::GAIA_DR4_EPOCH;
+use crate::gaia_tables::Release;
 use crate::hip2::Hip2Star;
 use crate::http::Downloader;
 use crate::intermediate::{self, Header, Kind};
@@ -40,6 +40,12 @@ struct IngestStats {
 }
 
 pub(crate) fn run(args: &IngestHipparcosArgs, cli: &Cli) -> anyhow::Result<()> {
+    match (args.catalog, &args.dr3_neighbourhood) {
+        (Release::Dr3, Some(_)) => anyhow::bail!("--dr3-neighbourhood is only for DR4"),
+        (Release::Dr4, None) => anyhow::bail!("DR4 needs --dr3-neighbourhood"),
+        _ => {}
+    }
+    let epoch = args.catalog.epoch();
     fs::create_dir_all(&args.workdir)?;
     fs::create_dir_all(&args.output)?;
     let http = Downloader::new(DOWNLOAD_RETRIES)?;
@@ -58,16 +64,19 @@ pub(crate) fn run(args: &IngestHipparcosArgs, cli: &Cli) -> anyhow::Result<()> {
     print_plan(args, cli);
     let edr3 = load_crossmatch(&crossmatch_path)?;
     println!("Loaded {} EDR3 cross-match entries", edr3.len());
-    let wanted: HashSet<i64> = edr3.values().copied().collect();
-    let links =
-        dr3_neighbourhood::find_links(&args.dr3_neighbourhood, &wanted, args.allow_partial_sky)?;
-    print_links(&links);
-    let crossmatch = chain(&edr3, &links);
-    let parsed = parse_hip2(&hip_path, args.mag_limit)?;
+    let crossmatch = if let Some(dir) = &args.dr3_neighbourhood {
+        let wanted: HashSet<i64> = edr3.values().copied().collect();
+        let links = dr3_neighbourhood::find_links(dir, &wanted, args.allow_partial_sky)?;
+        print_links(&links);
+        chain(&edr3, &links)
+    } else {
+        edr3
+    };
+    let parsed = parse_hip2(&hip_path, args.mag_limit, args.catalog)?;
     let (unique, shared) = split_matches(&parsed.stars, &crossmatch);
-    let stats = write_output(&parsed.stars, &unique, &args.output, args.mag_limit)?;
-    write_shared_matches(&shared, &args.output, args.mag_limit)?;
-    print_validation(&parsed.stars, &unique);
+    let stats = write_output(&parsed.stars, &unique, &args.output, args.mag_limit, epoch)?;
+    write_shared_matches(&shared, &args.output, args.mag_limit, epoch)?;
+    print_validation(&parsed.stars, &unique, epoch);
     print_summary(&parsed, &stats, shared.len());
     Ok(())
 }
@@ -167,7 +176,7 @@ fn parse_crossmatch_line(line: &str) -> Option<(u32, i64)> {
     Some((hip, gaia_id))
 }
 
-fn parse_hip2(path: &Path, mag_limit: f32) -> anyhow::Result<ParsedHip2> {
+fn parse_hip2(path: &Path, mag_limit: f32, catalog: Release) -> anyhow::Result<ParsedHip2> {
     let file = File::open(path).context("Failed to open hip2.dat")?;
     let mut parsed = ParsedHip2 {
         stars: Vec::with_capacity(120_000),
@@ -179,7 +188,7 @@ fn parse_hip2(path: &Path, mag_limit: f32) -> anyhow::Result<ParsedHip2> {
         if line.trim().is_empty() {
             continue;
         }
-        let Some(star) = Hip2Star::parse(&line) else {
+        let Some(star) = Hip2Star::parse(&line, catalog) else {
             eprintln!("Warning: skipped hip2.dat line {}", line_num + 1);
             parsed.rows_skipped += 1;
             continue;
@@ -192,7 +201,7 @@ fn parse_hip2(path: &Path, mag_limit: f32) -> anyhow::Result<ParsedHip2> {
     Ok(parsed)
 }
 
-// Splits the cross-matches of the kept stars into those whose Gaia DR4 source no other kept
+// Splits the cross-matches of the kept stars into those whose Gaia source no other kept
 // star matches, keyed by HIP number, and the sources that more than one kept star matches.
 fn split_matches(
     stars: &[Hip2Star],
@@ -214,7 +223,7 @@ fn split_matches(
     (unique, shared)
 }
 
-// A star without a unique Gaia DR4 cross-match gets its HIP number negated, which no Gaia DR4
+// A star without a unique Gaia cross-match gets its HIP number negated, which no Gaia
 // source_id uses. Two stars that match one source would otherwise share its ID.
 fn source_id(hip: u32, unique_matches: &HashMap<u32, i64>) -> i64 {
     unique_matches.get(&hip).copied().unwrap_or(-i64::from(hip))
@@ -226,11 +235,12 @@ fn write_shared_matches(
     shared: &BTreeSet<i64>,
     output_dir: &Path,
     mag_limit: f32,
+    epoch: f64,
 ) -> anyhow::Result<()> {
     let header = Header {
         kind: Kind::SharedMatches,
         records: shared.len() as u64,
-        epoch: GAIA_DR4_EPOCH,
+        epoch,
         mag_limit,
     };
     let path = output_dir.join(Kind::SharedMatches.file_name());
@@ -250,12 +260,13 @@ fn write_output(
     unique_matches: &HashMap<u32, i64>,
     output_dir: &Path,
     mag_limit: f32,
+    epoch: f64,
 ) -> anyhow::Result<IngestStats> {
     let output_path = output_dir.join(Kind::Hipparcos.file_name());
     let header = Header {
         kind: Kind::Hipparcos,
         records: stars.len() as u64,
-        epoch: GAIA_DR4_EPOCH,
+        epoch,
         mag_limit,
     };
     let stats = intermediate::write_via_temp(&output_path, |writer| {
@@ -286,13 +297,19 @@ fn write_records<W: Write>(
     Ok(stats)
 }
 
-fn print_validation(stars: &[Hip2Star], unique_matches: &HashMap<u32, i64>) {
+fn print_validation(stars: &[Hip2Star], unique_matches: &HashMap<u32, i64>, epoch: f64) {
     println!("\n=== Validation (known stars) ===");
-    validate_star(stars, unique_matches, 32349, "Sirius");
-    validate_star(stars, unique_matches, 91262, "Vega");
+    validate_star(stars, unique_matches, epoch, 32349, "Sirius");
+    validate_star(stars, unique_matches, epoch, 91262, "Vega");
 }
 
-fn validate_star(stars: &[Hip2Star], unique_matches: &HashMap<u32, i64>, hip: u32, name: &str) {
+fn validate_star(
+    stars: &[Hip2Star],
+    unique_matches: &HashMap<u32, i64>,
+    epoch: f64,
+    hip: u32,
+    name: &str,
+) {
     let Some(star) = stars.iter().find(|s| s.hip == hip) else {
         println!("HIP {} ({}): not found in filtered catalog", hip, name);
         return;
@@ -304,7 +321,7 @@ fn validate_star(stars: &[Hip2Star], unique_matches: &HashMap<u32, i64>, hip: u3
         "no unique Gaia match"
     };
     println!(
-        "HIP {} ({}): RA={:.6} Dec={:.6} deg (J{GAIA_DR4_EPOCH}), Hp={:.3}, {}",
+        "HIP {} ({}): RA={:.6} Dec={:.6} deg (J{epoch:.1}), Hp={:.3}, {}",
         hip, name, place.ra, place.dec, star.hpmag, match_status
     );
     print_source_details(star, source_id(hip, unique_matches));
@@ -360,7 +377,7 @@ mod tests {
     fn parse_lines(dir: &Path, lines: &[String]) -> ParsedHip2 {
         let path = dir.join("hip2.dat");
         std::fs::write(&path, lines.join("\n") + "\n").unwrap();
-        parse_hip2(&path, 7.0).unwrap()
+        parse_hip2(&path, 7.0, Release::Dr4).unwrap()
     }
 
     fn parse_two_lines(dir: &Path) -> ParsedHip2 {
@@ -383,7 +400,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let parsed = parse_two_lines(dir.path());
         let crossmatch = HashMap::from([(1, 77)]);
-        write_output(&parsed.stars, &crossmatch, dir.path(), 7.0).unwrap();
+        write_output(&parsed.stars, &crossmatch, dir.path(), 7.0, 2017.5).unwrap();
         let (header, mut reader) = intermediate::open(dir.path(), Kind::Hipparcos).unwrap();
         let expected = Header {
             kind: Kind::Hipparcos,
@@ -451,7 +468,7 @@ mod tests {
         // A non-empty directory at the final name makes the rename fail after the write.
         let target = dir.path().join(Kind::SharedMatches.file_name());
         std::fs::create_dir_all(target.join("x")).unwrap();
-        assert!(write_shared_matches(&BTreeSet::from([5]), dir.path(), 7.0).is_err());
+        assert!(write_shared_matches(&BTreeSet::from([5]), dir.path(), 7.0, 2017.5).is_err());
         assert!(!target.with_extension("bin.tmp").exists());
     }
 
