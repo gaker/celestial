@@ -6,7 +6,7 @@
 //! at the call site.
 //!
 //! ```rust,ignore
-//! use celestial_solver::detect::{find_bright_stars, DetectionParams};
+//! use celestial_images::detect::{find_bright_stars, DetectionParams};
 //!
 //! let image: Vec<u16> = vec![/* raw16 from an astro camera */];
 //! let stars = find_bright_stars(&image, 4656, 3520, &DetectionParams::default())?;
@@ -19,12 +19,11 @@ mod dedup;
 mod params;
 pub mod pixel;
 mod saturation;
-pub(crate) mod stats;
+mod stats;
 mod structure;
 #[cfg(test)]
-pub(crate) mod test_images;
+mod test_images;
 
-use crate::error::SolveError;
 use background::{estimate_background, BackgroundMap};
 use centroid::{centroid_regions, CentroidSettings};
 use components::StarRegion;
@@ -33,6 +32,29 @@ use params::check_params;
 use pixel::Pixel;
 use rayon::prelude::*;
 use saturation::estimate_saturation;
+
+#[derive(Debug, thiserror::Error)]
+pub enum DetectionError {
+    #[error("invalid image dimensions {width}x{height}")]
+    InvalidDimensions { width: usize, height: usize },
+
+    #[error("pixel buffer holds {actual} values but a {width}x{height} image needs {expected}")]
+    BufferLength {
+        width: usize,
+        height: usize,
+        expected: usize,
+        actual: usize,
+    },
+
+    #[error("invalid parameter {name}: {reason}")]
+    InvalidParameter { name: &'static str, reason: String },
+
+    #[error("image has no finite pixels")]
+    NoFinitePixels,
+
+    #[error("{name} is not finite: the pixel values overflow f64 arithmetic")]
+    NonFiniteStatistic { name: &'static str },
+}
 
 /// A star detected in the image.
 ///
@@ -44,7 +66,7 @@ use saturation::estimate_saturation;
 /// # Examples
 ///
 /// ```rust,ignore
-/// use celestial_solver::detect::{find_bright_stars, DetectionParams};
+/// use celestial_images::detect::{find_bright_stars, DetectionParams};
 ///
 /// let image = vec![0u16; 128 * 128];
 /// let stars = find_bright_stars(&image, 128, 128, &DetectionParams::default())?;
@@ -79,7 +101,7 @@ pub struct DetectedStar {
 /// # Examples
 ///
 /// ```rust,ignore
-/// use celestial_solver::detect::DetectionParams;
+/// use celestial_images::detect::DetectionParams;
 ///
 /// let params = DetectionParams {
 ///     min_snr: 8.0,
@@ -149,11 +171,11 @@ impl Default for DetectionParams {
 ///
 /// # Errors
 ///
-/// [`SolveError::InvalidDimensions`] for a zero width or height,
-/// [`SolveError::BufferLength`] when `image.len() != width * height`,
-/// [`SolveError::NoFinitePixels`] when every pixel is NaN or infinite,
-/// [`SolveError::NonFiniteStatistic`] when the background or its noise overflows, and
-/// [`SolveError::InvalidParameter`] when a field of `params` is out of range:
+/// [`DetectionError::InvalidDimensions`] for a zero width or height,
+/// [`DetectionError::BufferLength`] when `image.len() != width * height`,
+/// [`DetectionError::NoFinitePixels`] when every pixel is NaN or infinite,
+/// [`DetectionError::NonFiniteStatistic`] when the background or its noise overflows, and
+/// [`DetectionError::InvalidParameter`] when a field of `params` is out of range:
 /// `mesh_size` of 0, `structure_layers` above 10,
 /// `min_structure_size` above `max_structure_size`, `min_coverage` outside 0 to 1,
 /// `min_snr` or `min_spacing` negative or not finite, or `saturation_adu` negative or
@@ -162,7 +184,7 @@ impl Default for DetectionParams {
 /// # Examples
 ///
 /// ```rust,ignore
-/// use celestial_solver::detect::{find_bright_stars, DetectionParams};
+/// use celestial_images::detect::{find_bright_stars, DetectionParams};
 ///
 /// // u16 raw from an astro camera
 /// let image: Vec<u16> = vec![0; 4656 * 3520];
@@ -173,7 +195,7 @@ pub fn find_bright_stars<T: Pixel>(
     width: usize,
     height: usize,
     params: &DetectionParams,
-) -> Result<Vec<DetectedStar>, SolveError> {
+) -> Result<Vec<DetectedStar>, DetectionError> {
     check_params(params)?;
     let t = std::time::Instant::now();
     let bg = estimate_background(image, width, height, params.mesh_size)?;
@@ -223,15 +245,6 @@ fn brightest_first(mut stars: Vec<DetectedStar>, min_spacing: f64) -> Vec<Detect
     stars
 }
 
-// The reference pixel (CRPIX) of every WCS fit and the origin of the quad-star tangent
-// plane. Detection coordinates are 0-based: the centre of the first pixel is 0.0, so
-// the image spans -0.5 to width - 0.5 and this point is half a pixel right of and
-// below its geometric centre. In the corner-origin frame, where the first pixel's outer
-// corner is 0.0, it is (width + 1, height + 1) / 2.
-pub(crate) fn image_centre(width: usize, height: usize) -> (f64, f64) {
-    (width as f64 / 2.0, height as f64 / 2.0)
-}
-
 fn find_regions<T: Pixel>(
     image: &[T],
     bg: &BackgroundMap,
@@ -269,12 +282,6 @@ mod tests {
         add_gaussian, gaussian_image, gaussian_profile, quantised_frame, sample_sigma_about_10,
     };
     use super::*;
-
-    #[test]
-    fn image_centre_is_half_the_size_in_detection_pixels() {
-        assert_eq!(image_centre(4944, 3284), (2472.0, 1642.0));
-        assert_eq!(image_centre(2327, 1761), (1163.5, 880.5));
-    }
 
     #[test]
     fn find_bright_stars_flat_field_returns_empty() {
@@ -468,7 +475,7 @@ mod tests {
         let err = find_bright_stars(&image, 0, 0, &DetectionParams::default()).unwrap_err();
         assert!(matches!(
             err,
-            SolveError::InvalidDimensions {
+            DetectionError::InvalidDimensions {
                 width: 0,
                 height: 0
             }
@@ -484,7 +491,7 @@ mod tests {
         let err = find_bright_stars(&one_centred_star(128, 128), 128, 128, &params).unwrap_err();
         assert!(matches!(
             err,
-            SolveError::InvalidParameter {
+            DetectionError::InvalidParameter {
                 name: "mesh_size",
                 ..
             }
@@ -498,7 +505,7 @@ mod tests {
             find_bright_stars(&image[..1000], 128, 128, &DetectionParams::default()).unwrap_err();
         assert!(matches!(
             err,
-            SolveError::BufferLength {
+            DetectionError::BufferLength {
                 width: 128,
                 height: 128,
                 expected: 16384,
@@ -530,7 +537,7 @@ mod tests {
         let err = find_bright_stars(&image, 128, 128, &nan_snr).unwrap_err();
         assert!(matches!(
             err,
-            SolveError::InvalidParameter {
+            DetectionError::InvalidParameter {
                 name: "min_snr",
                 ..
             }
@@ -542,7 +549,7 @@ mod tests {
         let err = find_bright_stars(&image, 128, 128, &layers).unwrap_err();
         assert!(matches!(
             err,
-            SolveError::InvalidParameter {
+            DetectionError::InvalidParameter {
                 name: "structure_layers",
                 ..
             }

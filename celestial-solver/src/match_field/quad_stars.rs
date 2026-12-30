@@ -8,9 +8,10 @@ use celestial_time::julian::JulianDate;
 
 use super::uniform::{brightest_in_cells, disc_cell_share, image_cell_px};
 use super::MatchParams;
-use crate::detect::{image_centre, DetectedStar};
+use crate::detect::DetectedStar;
 use crate::error::SolveError;
 use crate::log_odds::MAX_REFERENCES;
+use crate::pixel_frame::image_centre;
 
 pub(crate) fn search_radius(
     w: usize,

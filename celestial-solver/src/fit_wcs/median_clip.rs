@@ -1,6 +1,5 @@
 // Clipping of the pairs whose residual is an outlier against the median residual.
 
-use crate::detect::stats::median_in_place;
 use crate::error::SolveError;
 use crate::log_odds::POSITION_SIGMA_PX;
 
@@ -25,7 +24,20 @@ fn clip_threshold(errs: &[f64], mask: &[bool]) -> Option<f64> {
     if active.len() < 3 {
         return None;
     }
-    let sigma = median_in_place(&mut active)? / rayleigh_median_per_sigma();
+    let n = active.len();
+    let (lower, &mut hi, _) = active.select_nth_unstable_by(n / 2, |a, b| {
+        a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let median = if n % 2 == 1 {
+        hi
+    } else {
+        let lo = lower
+            .iter()
+            .copied()
+            .reduce(|a, b| if b > a { b } else { a })?;
+        (lo + hi) * 0.5
+    };
+    let sigma = median / rayleigh_median_per_sigma();
     Some((3.0 * sigma).max(POSITION_SIGMA_PX))
 }
 
@@ -69,6 +81,14 @@ mod tests {
     fn clip_threshold_is_three_rayleigh_sigmas_of_the_active_residuals() {
         let errs = [1.0, 2.0, 3.0, 4.0, 5.0, 100.0];
         let mask = [true, true, true, true, true, false];
+        assert_eq!(clip_threshold(&errs, &mask), Some(7.643896202592171));
+    }
+
+    #[test]
+    fn clip_threshold_averages_the_two_middle_active_residuals() {
+        // The middle pair is 2 and 4, giving the same median of 3 as the odd case.
+        let errs = [7.0, 1.0, 4.0, 100.0, 2.0];
+        let mask = [true, true, true, false, true];
         assert_eq!(clip_threshold(&errs, &mask), Some(7.643896202592171));
     }
 

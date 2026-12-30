@@ -3,10 +3,10 @@
 use celestial_catalog::query::catalog::Catalog;
 use celestial_time::julian::JulianDate;
 
+use celestial_images::detect::{find_bright_stars, DetectedStar, DetectionParams};
 use celestial_images::formats::image::Image;
 use celestial_images::formats::pixel_data::PixelData;
 
-use crate::detect::{find_bright_stars, DetectedStar, DetectionParams};
 use crate::error::SolveError;
 use crate::fit_wcs::fit_wcs;
 use crate::fit_wcs::refine::{refine_wcs, RefineParams};
@@ -197,8 +197,13 @@ mod tests {
         // variant, and verify the detector finds it through all six match arms.
         let w = 128;
         let h = 128;
-        let base =
-            crate::detect::test_images::gaussian_image(w, h, (64.0, 64.0), 5000.0, 2.0, 100.0);
+        let base: Vec<f32> = (0..w * h)
+            .map(|i| {
+                let dx = (i % w) as f64 - 64.0;
+                let dy = (i / w) as f64 - 64.0;
+                100.0 + 5000.0 * libm::exp(-(dx * dx + dy * dy) / 8.0) as f32
+            })
+            .collect();
 
         // (variant_name, pixel_data), built so each variant carries a detectable star.
         let cases: Vec<(&str, PixelData)> = vec![

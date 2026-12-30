@@ -16,6 +16,7 @@ celestial-wcs.workspace = true
 byteorder.workspace = true
 libm.workspace = true
 flate2.workspace = true
+log = { workspace = true, optional = true }
 lz4_flex.workspace = true
 memmap2.workspace = true
 png = { workspace = true, optional = true }
@@ -33,7 +34,7 @@ tempfile.workspace = true
 
 [features]
 default = ["parallel"]
-parallel = ["rayon", "dep:wide"]
+parallel = ["rayon", "dep:wide", "dep:log"]
 standard-formats = ["dep:png", "dep:tiff"]
 
 [[bench]]

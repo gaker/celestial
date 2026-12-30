@@ -1,8 +1,8 @@
-// Synthetic star images shared by the detection and solve tests.
+// Synthetic star images shared by the detection tests.
 
 // A circular Gaussian of height 1 and width `sigma` centred on `(cx, cy)`, evaluated at
 // each pixel of a `w` x `h` image in row-major order.
-pub(crate) fn gaussian_profile(
+pub(super) fn gaussian_profile(
     w: usize,
     h: usize,
     (cx, cy): (f64, f64),
@@ -18,7 +18,7 @@ pub(crate) fn gaussian_profile(
 }
 
 // Adds a circular Gaussian of height `peak` and width `sigma` centred on `centre`.
-pub(crate) fn add_gaussian(
+pub(super) fn add_gaussian(
     image: &mut [f32],
     w: usize,
     h: usize,
@@ -32,7 +32,7 @@ pub(crate) fn add_gaussian(
 }
 
 // A `w` x `h` image of constant `bg` with one Gaussian star added.
-pub(crate) fn gaussian_image(
+pub(super) fn gaussian_image(
     w: usize,
     h: usize,
     centre: (f64, f64),
@@ -48,7 +48,7 @@ pub(crate) fn gaussian_image(
 // A 128 x 128 u8 frame at 10 ADU with about 2% of pixels at 11, the quantised sky of a
 // low-gain camera. Each star is a 3 x 3 pyramid: `peak` at the centre, halfway between
 // 10 and `peak` on the ring.
-pub(crate) fn quantised_frame(stars: &[(usize, usize, u8)]) -> Vec<u8> {
+pub(super) fn quantised_frame(stars: &[(usize, usize, u8)]) -> Vec<u8> {
     let mut state = 3_u64;
     let mut image: Vec<u8> = (0..128 * 128)
         .map(|_| {
@@ -75,7 +75,7 @@ pub(crate) fn quantised_frame(stars: &[(usize, usize, u8)]) -> Vec<u8> {
 
 // Sample standard deviation of `image - 10` from integer sums. Every intermediate the
 // float code forms is exact for these frames, so the result matches it bit for bit.
-pub(crate) fn sample_sigma_about_10(image: &[u8]) -> f64 {
+pub(super) fn sample_sigma_about_10(image: &[u8]) -> f64 {
     let n = image.len() as i64;
     let (s, q) = image.iter().fold((0_i64, 0_i64), |(s, q), &v| {
         let r = v as i64 - 10;

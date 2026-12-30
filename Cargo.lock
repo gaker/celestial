@@ -339,6 +339,7 @@ dependencies = [
  "criterion",
  "flate2",
  "libm",
+ "log",
  "lz4_flex",
  "memmap2",
  "png",

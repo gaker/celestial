@@ -8,7 +8,7 @@
 /// # Examples
 ///
 /// ```rust,ignore
-/// use celestial_solver::detect::pixel::Pixel;
+/// use celestial_images::detect::pixel::Pixel;
 ///
 /// assert_eq!(42u16.to_f64(), 42.0);
 /// ```
