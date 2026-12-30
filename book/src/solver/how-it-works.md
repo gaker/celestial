@@ -24,9 +24,12 @@ images" (AJ 139, 1782).
 
 ## Finding the stars
 
-Detection has to find stars and only stars. Hot pixels, nebulosity,
-galaxy cores and gradients from the moon all stand above the background
-too, and each false star is noise for the matcher.
+The solver calls the [star detector in celestial-images](../images/detect.md).
+You can run that step on its own to inspect the stars or the background.
+
+Hot pixels, nebulosity, galaxy cores and gradients from the moon all
+stand above the background too, and each false star is noise for the
+matcher.
 
 The detector first models the background on a grid of 64-pixel cells, so a
 gradient across the frame doesn't read as signal. It then builds a
@@ -37,12 +40,12 @@ cosmic rays, regions over 2000 pixels are nebulae or galaxies, and both are
 dropped. So are regions within 5 pixels of the edge, whose light is cut
 off.
 
-Each surviving region gets a centroid, a sub-pixel position from the
-pixel values above the local background. A star needs a signal-to-noise
-ratio of at least 5, and a fainter detection within 20 pixels of a
-brighter one is dropped as a duplicate. Stars with large saturated cores
-are rejected, because their centroids are poor. The output is a list
-sorted by flux, brightest first.
+For each surviving region the detector refines a brightness-weighted
+center with a Gaussian window as wide as the star. A star needs a
+signal-to-noise ratio of at least 5, and a fainter detection within
+20 pixels of a brighter one is dropped as a duplicate. Stars with large
+saturated cores are rejected because their centroids are poor. The
+output is a list sorted by flux, brightest first.
 
 Detection works on whatever pixel type the file holds: 8-bit and 16-bit
 camera frames and 32-bit float stacks all solve without conversion.

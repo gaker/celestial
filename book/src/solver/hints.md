@@ -169,13 +169,14 @@ an image without them in its header needs the library.
 
 ## Solving from a list of stars
 
-If your program has its own star detector, or no longer has the pixels,
-pass the stars to `solve_stars` instead of an image. It skips the
-solver's detector, and the rest of the solve is the same:
+If you already [detected stars with celestial-images](../images/detect.md),
+pass that list directly to `solve_stars`. It skips detection and runs the
+rest of the solve as usual. You can also supply positions from your own
+detector.
 
 ```rust,ignore
 use celestial_catalog::query::catalog::Catalog;
-use celestial_solver::detect::DetectedStar;
+use celestial_images::detect::DetectedStar;
 use celestial_solver::error::SolveError;
 use celestial_solver::metadata::image_metadata::ImageMetadata;
 use celestial_solver::solve::{solve_stars, SolveParams, SolveResult};
