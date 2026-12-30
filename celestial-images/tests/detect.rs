@@ -2,9 +2,29 @@
 
 use celestial_images::detect::background::estimate_background;
 use celestial_images::detect::{
-    find_bright_stars, find_bright_stars_with_background, DetectedStar, DetectionError,
-    DetectionParams,
+    find_bright_stars, find_bright_stars_in_image, find_bright_stars_with_background, DetectedStar,
+    DetectionError, DetectionParams,
 };
+use celestial_images::formats::image::Image;
+
+#[test]
+fn image_detection_accepts_a_flat_plane_and_rejects_multiple_channels() {
+    let params = DetectionParams::default();
+    let blank = Image::new(vec![0u16; 12].into(), [4, 3]);
+    assert!(find_bright_stars_in_image(&blank, &params)
+        .unwrap()
+        .is_empty());
+    let rgb = Image::new(vec![0u16; 36].into(), [4, 3, 3]);
+    assert!(matches!(
+        find_bright_stars_in_image(&rgb, &params),
+        Err(DetectionError::BufferLength {
+            width: 4,
+            height: 3,
+            expected: 12,
+            actual: 36
+        })
+    ));
+}
 
 #[test]
 fn rows_interpolate_cell_medians_and_keep_signed_residuals() {

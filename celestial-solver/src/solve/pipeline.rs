@@ -3,9 +3,8 @@
 use celestial_catalog::query::catalog::Catalog;
 use celestial_time::julian::JulianDate;
 
-use celestial_images::detect::{find_bright_stars, DetectedStar, DetectionParams};
+use celestial_images::detect::{find_bright_stars_in_image, DetectedStar, DetectionParams};
 use celestial_images::formats::image::Image;
-use celestial_images::formats::pixel_data::PixelData;
 
 use crate::error::SolveError;
 use crate::fit_wcs::fit_wcs;
@@ -98,20 +97,7 @@ fn solve_detections(
 }
 
 fn detect_stars(image: &Image, params: &DetectionParams) -> Result<Vec<DetectedStar>, SolveError> {
-    let w = image.width();
-    let h = image.height();
-    let stars = match &image.pixels {
-        PixelData::U8(v) => find_bright_stars(v, w, h, params)?,
-        PixelData::I8(v) => find_bright_stars(v, w, h, params)?,
-        PixelData::U16(v) => find_bright_stars(v, w, h, params)?,
-        PixelData::I16(v) => find_bright_stars(v, w, h, params)?,
-        PixelData::U32(v) => find_bright_stars(v, w, h, params)?,
-        PixelData::I32(v) => find_bright_stars(v, w, h, params)?,
-        PixelData::U64(v) => find_bright_stars(v, w, h, params)?,
-        PixelData::I64(v) => find_bright_stars(v, w, h, params)?,
-        PixelData::F32(v) => find_bright_stars(v, w, h, params)?,
-        PixelData::F64(v) => find_bright_stars(v, w, h, params)?,
-    };
+    let stars = find_bright_stars_in_image(image, params)?;
     if stars.is_empty() {
         return Err(SolveError::NoStars);
     }
@@ -179,77 +165,13 @@ mod tests {
         build_catalog_keep_alive, meta_at, pairs_on_tangent_plane, zero_image,
     };
 
-    fn image_with_one_star(pixels: PixelData, w: usize, h: usize) -> Image {
-        Image::new(pixels, [w, h])
-    }
-
     #[test]
     fn detect_stars_zero_image_errors_with_no_stars_detected() {
         let img = zero_image(128, 128);
         let err =
             detect_stars(&img, &DetectionParams::default()).expect_err("zero image must error");
+        assert!(matches!(err, SolveError::NoStars));
         assert!(err.to_string().contains("no stars detected"));
-    }
-
-    #[test]
-    fn detect_stars_finds_star_in_each_pixel_type() {
-        // Build a synthetic star in f32 once, cast/scale into each PixelData
-        // variant, and verify the detector finds it through all six match arms.
-        let w = 128;
-        let h = 128;
-        let base: Vec<f32> = (0..w * h)
-            .map(|i| {
-                let dx = (i % w) as f64 - 64.0;
-                let dy = (i / w) as f64 - 64.0;
-                100.0 + 5000.0 * libm::exp(-(dx * dx + dy * dy) / 8.0) as f32
-            })
-            .collect();
-
-        // (variant_name, pixel_data), built so each variant carries a detectable star.
-        let cases: Vec<(&str, PixelData)> = vec![
-            (
-                "U8",
-                PixelData::from(
-                    base.iter()
-                        .map(|&v| (v / 25.0).clamp(0.0, 255.0) as u8)
-                        .collect::<Vec<_>>(),
-                ),
-            ),
-            (
-                "U16",
-                PixelData::from(
-                    base.iter()
-                        .map(|&v| v.clamp(0.0, 65535.0) as u16)
-                        .collect::<Vec<_>>(),
-                ),
-            ),
-            (
-                "I16",
-                PixelData::from(
-                    base.iter()
-                        .map(|&v| v.clamp(0.0, 32767.0) as i16)
-                        .collect::<Vec<_>>(),
-                ),
-            ),
-            (
-                "I32",
-                PixelData::from(base.iter().map(|&v| v as i32).collect::<Vec<_>>()),
-            ),
-            ("F32", PixelData::from(base.clone())),
-            (
-                "F64",
-                PixelData::from(base.iter().map(|&v| v as f64).collect::<Vec<_>>()),
-            ),
-        ];
-
-        for (name, pixels) in cases {
-            let img = image_with_one_star(pixels, w, h);
-            let stars = detect_stars(&img, &DetectionParams::default())
-                .unwrap_or_else(|e| panic!("{name}: detect_stars failed: {e}"));
-            assert!(!stars.is_empty(), "{name}: expected ≥1 star");
-            // The painted star sits at (64, 64).
-            assert_eq!((stars[0].x, stars[0].y), (64.0, 64.0), "{name}");
-        }
     }
 
     #[test]

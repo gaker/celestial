@@ -24,6 +24,8 @@ mod structure;
 #[cfg(test)]
 mod test_images;
 
+use crate::formats::image::Image;
+use crate::formats::pixel_data::with_samples;
 use background::{estimate_background, BackgroundMap};
 use centroid::{centroid_regions, CentroidSettings};
 use components::StarRegion;
@@ -207,6 +209,15 @@ pub fn find_bright_stars<T: Pixel>(
     Ok(detect(image, &bg, params))
 }
 
+// A single plane in stored pixel order, with the same length check as a raw slice.
+pub fn find_bright_stars_in_image(
+    image: &Image,
+    params: &DetectionParams,
+) -> Result<Vec<DetectedStar>, DetectionError> {
+    let (w, h) = (image.width(), image.height());
+    with_samples!(&image.pixels, samples => find_bright_stars(samples, w, h, params))
+}
+
 // Reuse the map and noise of this same, unchanged frame. Geometry and mesh size
 // can be checked here, but the model does not retain a copy of the pixels.
 pub fn find_bright_stars_with_background<T: Pixel>(
@@ -319,6 +330,33 @@ mod tests {
         add_gaussian, gaussian_image, gaussian_profile, quantised_frame, sample_sigma_about_10,
     };
     use super::*;
+
+    #[test]
+    fn detect_stars_finds_star_in_each_pixel_type() {
+        use crate::formats::pixel_data::PixelData;
+
+        let (w, h) = (128, 128);
+        let base = gaussian_image(w, h, (64.0, 64.0), 5000.0, 2.0, 100.0);
+        // Scale the star to fit each 8-bit type. The others can hold its full peak.
+        let cases = [
+            PixelData::U8(base.iter().map(|&v| (v / 25.0) as u8).collect()),
+            PixelData::I8(base.iter().map(|&v| (v / 50.0) as i8).collect()),
+            PixelData::U16(base.iter().map(|&v| v as u16).collect()),
+            PixelData::I16(base.iter().map(|&v| v as i16).collect()),
+            PixelData::U32(base.iter().map(|&v| v as u32).collect()),
+            PixelData::I32(base.iter().map(|&v| v as i32).collect()),
+            PixelData::U64(base.iter().map(|&v| v as u64).collect()),
+            PixelData::I64(base.iter().map(|&v| v as i64).collect()),
+            PixelData::F64(base.iter().map(|&v| v as f64).collect()),
+            PixelData::F32(base),
+        ];
+        for pixels in cases {
+            let image = Image::new(pixels, [w, h]);
+            let stars = find_bright_stars_in_image(&image, &DetectionParams::default()).unwrap();
+            assert_eq!(stars.len(), 1);
+            assert_eq!((stars[0].x, stars[0].y), (64.0, 64.0));
+        }
+    }
 
     #[test]
     fn find_bright_stars_flat_field_returns_empty() {
