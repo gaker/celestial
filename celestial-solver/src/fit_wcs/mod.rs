@@ -22,11 +22,11 @@ mod tangent_projection;
 use celestial_catalog::query::quad::tan_deproject_star;
 use celestial_core::constants::{DEG_TO_RAD, PI};
 
-use crate::detect::image_centre;
 use crate::error::SolveError;
 use crate::input;
 use crate::log_odds::POSITION_SIGMA_PX;
 use crate::match_field::StarPair;
+use crate::pixel_frame::image_centre;
 use solution::WcsSolution;
 
 use cd_matrix::{

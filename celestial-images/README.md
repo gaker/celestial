@@ -52,6 +52,24 @@ celestial-images = "0.5"
   and BGGR sensors, and an auto-stretch for display (`Stretch::stf`) that
   sets the black point and midtones from each channel's median and MAD.
 
+## Find stars
+
+Open a single-channel image and run the plate solver's detector without
+loading a catalog. The result lists the brightest stars first.
+
+```rust,ignore
+use celestial_images::detect::{find_bright_stars_in_image, DetectionParams};
+use celestial_images::formats::image::Image;
+
+let image = Image::open("m31.fits")?;
+let stars = find_bright_stars_in_image(&image, &DetectionParams::default())?;
+```
+
+For a camera buffer, use `detect::find_bright_stars` on the pixel slice.
+See [Find Stars and Measure the Background](../book/src/images/detect.md)
+for the [runnable example](examples/detect.rs), row subtraction and reuse
+of a background model across detection settings.
+
 ## Write an image
 
 `AstroImage` builds a file from a pixel slice and header metadata, then
@@ -94,6 +112,7 @@ An `Image` you opened, or changed with `set_keyword`, saves with
 | `xisf`      | `XisfFile` reader and `XisfWriter`                                    |
 | `ser`       | `SerReader`, `SerWriter` and `SerTimestamp`                           |
 | `debayer`   | `BayerPattern` and bilinear demosaicing of `u8` and `u16` data        |
+| `detect`    | Star detection, centroiding and spatial background estimation        |
 | `stretch`   | The `Stretch` trait: auto-stretch and conversion to 8-bit for display |
 | `core`      | `BitPix`, `ByteOrder` and the `ImageError` type                       |
 
@@ -111,7 +130,8 @@ nothing.
 
 ## Features
 
-- **`parallel`** (default): demosaics rows in parallel with rayon.
+- **`parallel`** (default) enables star detection, background estimation,
+  shift-and-stack search and parallel demosaicing with Rayon.
 - **`standard-formats`**: opens and saves PNG and TIFF through `Image`.
 
 ## Where to go next

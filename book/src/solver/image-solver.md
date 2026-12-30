@@ -42,7 +42,10 @@ prints one line that starts with `Error:`. [When Solving
 Fails](./troubleshooting.md) explains each message.
 
 `RUST_LOG` overrides the log level, for example `RUST_LOG=info` for the
-stage timings without the debug lines.
+stage timings without the debug lines. Detector log targets moved from
+`celestial_solver::detect` to `celestial_images::detect`. To include both
+detection and solving in a module filter, use
+`RUST_LOG=celestial_images::detect=debug,celestial_solver=debug`.
 
 ## The report
 

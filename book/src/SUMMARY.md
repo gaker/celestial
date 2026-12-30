@@ -53,6 +53,7 @@
 - [XISF Files](./images/xisf.md)
 - [Debayering](./images/debayer.md)
 - [Stretching for Display](./images/stretch.md)
+- [Find Stars and Measure the Background](./images/detect.md)
 - [Find Moving Sources with Shift-and-Stack](./images/track-stack.md)
 - [SER Video Files](./images/ser.md)
 

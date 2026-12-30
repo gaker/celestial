@@ -3,6 +3,16 @@
 Changes in each release, newest first. Every crate in the workspace shares one
 version, so one entry covers all of them.
 
+## Unreleased
+
+### celestial-images
+
+- The default `parallel` feature now includes `detect`. Find stars in an `Image` or a pixel slice, read or subtract rows of the spatial background, and reuse the model when changing detection thresholds on the same frame.
+
+### celestial-solver
+
+- The solver uses the detector in celestial-images. Existing `celestial_solver::detect` imports and `SolveError` variants still work. Detector log targets moved to `celestial_images::detect`.
+
 ## [0.5.0] - 2026-12-09
 
 This release moves the star catalog from Gaia DR3 to Gaia DR4. The published catalogs are DR4 builds at epoch J2017.5. Only celestial-coords, celestial-catalog and celestial-solver changed. The other crates move to 0.5.0 because every crate shares one version.

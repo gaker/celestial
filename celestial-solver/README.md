@@ -115,9 +115,9 @@ let result = solve(&img, &catalog)
 
 ## Pixel types
 
-The solver takes any `Image` as it was read: 8-bit frames from a planetary
-camera, 16-bit raw frames, or stacked 32-bit float masters. You don't
-convert anything first.
+The solver takes a single-channel `Image` as it was read. It handles
+8-bit frames from a planetary camera, 16-bit raw frames and stacked
+32-bit float masters without conversion.
 
 Detection estimates the saturation level from the data. When two or more
 pixels share the image maximum and it is above the background, the limit is
@@ -125,6 +125,12 @@ pixels share the image maximum and it is above the background, the limit is
 `DetectionParams::saturation_adu` (in `celestial_solver::detect`) through
 `SolveParams` and the builder's `params` method. NaN pixels count as blank
 and are skipped.
+
+To [detect stars without solving](../book/src/images/detect.md), use
+`celestial_images::detect::find_bright_stars_in_image`. The existing
+`celestial_solver::detect` paths still work with the same types and
+`SolveError` variants. Detector log targets now start with
+`celestial_images::detect`.
 
 ## How a solve works
 

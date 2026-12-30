@@ -5,7 +5,7 @@ authors.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Pure Rust astronomical image format library (FITS and XISF support)"
+description = "Astronomical image I/O, background estimation and star detection in pure Rust"
 keywords = ["astronomy", "fits", "xisf", "image", "scientific"]
 categories = ["science", "parser-implementations"]
 
@@ -16,6 +16,7 @@ celestial-wcs.workspace = true
 byteorder.workspace = true
 libm.workspace = true
 flate2.workspace = true
+log = { workspace = true, optional = true }
 lz4_flex.workspace = true
 memmap2.workspace = true
 png = { workspace = true, optional = true }
@@ -33,8 +34,12 @@ tempfile.workspace = true
 
 [features]
 default = ["parallel"]
-parallel = ["rayon", "dep:wide"]
+parallel = ["rayon", "dep:wide", "dep:log"]
 standard-formats = ["dep:png", "dep:tiff"]
+
+[[example]]
+name = "detect"
+required-features = ["parallel"]
 
 [[bench]]
 name = "track_stack"

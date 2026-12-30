@@ -24,6 +24,15 @@ use crate::solve::SolveResult;
 const FITS_OFFSET_PX: f64 = 1.0;
 const CORNER_ORIGIN_OFFSET_PX: f64 = 0.5;
 
+// The reference pixel (CRPIX) of every WCS fit and the origin of the quad-star tangent
+// plane. Detection coordinates are 0-based: the centre of the first pixel is 0.0, so
+// the image spans -0.5 to width - 0.5 and this point is half a pixel right of and
+// below its geometric centre. In the corner-origin frame, where the first pixel's outer
+// corner is 0.0, it is (width + 1, height + 1) / 2.
+pub(crate) fn image_centre(width: usize, height: usize) -> (f64, f64) {
+    (width as f64 / 2.0, height as f64 / 2.0)
+}
+
 pub(crate) fn detection_to_fits((x, y): (f64, f64)) -> (f64, f64) {
     (x + FITS_OFFSET_PX, y + FITS_OFFSET_PX)
 }
@@ -136,6 +145,12 @@ mod tests {
     use crate::fit_wcs::fits_wcs::build_fits_wcs;
     use crate::fit_wcs::sip::SipSolution;
     use crate::fit_wcs::solution::WcsSolution;
+
+    #[test]
+    fn image_centre_is_half_the_size_in_detection_pixels() {
+        assert_eq!(image_centre(4944, 3284), (2472.0, 1642.0));
+        assert_eq!(image_centre(2327, 1761), (1163.5, 880.5));
+    }
 
     fn tan() -> WcsSolution {
         WcsSolution {

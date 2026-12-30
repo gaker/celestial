@@ -1,5 +1,6 @@
 use celestial_catalog::error::CatalogError;
 use celestial_images::core::errors::ImageError;
+use celestial_images::detect::DetectionError;
 use celestial_wcs::error::WcsError;
 use thiserror::Error;
 
@@ -66,6 +67,32 @@ pub enum SolveError {
 
     #[error(transparent)]
     Image(#[from] ImageError),
+}
+
+impl From<DetectionError> for SolveError {
+    fn from(error: DetectionError) -> Self {
+        match error {
+            DetectionError::InvalidDimensions { width, height } => {
+                Self::InvalidDimensions { width, height }
+            }
+            DetectionError::BufferLength {
+                width,
+                height,
+                expected,
+                actual,
+            } => Self::BufferLength {
+                width,
+                height,
+                expected,
+                actual,
+            },
+            DetectionError::InvalidParameter { name, reason } => {
+                Self::InvalidParameter { name, reason }
+            }
+            DetectionError::NoFinitePixels => Self::NoFinitePixels,
+            DetectionError::NonFiniteStatistic { name } => Self::NonFiniteStatistic { name },
+        }
+    }
 }
 
 impl SolveError {

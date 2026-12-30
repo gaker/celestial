@@ -20,7 +20,7 @@ celestial-time.workspace = true
 celestial-coords.workspace = true
 celestial-catalog.workspace = true
 celestial-wcs.workspace = true
-celestial-images = { workspace = true, features = ["standard-formats"] }
+celestial-images = { workspace = true, features = ["parallel", "standard-formats"] }
 
 libm.workspace = true
 log.workspace = true

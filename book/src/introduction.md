@@ -53,7 +53,7 @@ Each step takes the input its physics needs. Precession and nutation need a TT e
 | `celestial-coords` | move positions through ICRS, GCRS, CIRS, TIRS and ITRS to hour angle and azimuth/elevation |
 | `celestial-ephemeris` | compute Sun, Moon and planet positions from VSOP2013 and ELP/MPP02, or read JPL SPK kernels |
 | `celestial-wcs` | convert between pixel and sky coordinates with FITS WCS headers |
-| `celestial-images` | read and write FITS, XISF, SER, PNG and TIFF |
+| `celestial-images` | read and write FITS, XISF, SER, PNG and TIFF, find stars and measure backgrounds |
 | `celestial-catalog` | run cone searches on a Gaia DR4 and Hipparcos star catalog |
 | `celestial-solver` | plate-solve an image and write the WCS solution back to its header |
 | `celestial-pointing` | fit and apply pointing models for equatorial mounts |

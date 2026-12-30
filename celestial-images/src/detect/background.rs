@@ -1,6 +1,5 @@
 use super::stats::{mad, median_in_place, pixel_median};
-use super::Pixel;
-use crate::error::SolveError;
+use super::{DetectionError, Pixel};
 use rayon::prelude::*;
 
 /// Per-pixel background estimate across the image.
@@ -9,11 +8,13 @@ use rayon::prelude::*;
 /// f64, a row at a time. `noise` is the sigma-clipped standard deviation of the
 /// background residuals, used as an SNR denominator.
 #[derive(Debug, Clone)]
-pub(super) struct BackgroundMap {
+pub struct BackgroundMap {
     // The cell medians of each mesh row, interpolated along x: one value for each column of
     // the image.
     mesh_rows: Vec<f64>,
     grid: MeshGrid,
+    // The requested size, before MeshGrid clamps it to the image.
+    mesh_size: usize,
     /// Sigma-clipped standard deviation of background residuals.
     pub(super) noise: f64,
     /// Image width in pixels.
@@ -23,8 +24,57 @@ pub(super) struct BackgroundMap {
 }
 
 impl BackgroundMap {
-    // Writes the background of row `y` to `row`.
-    pub(super) fn fill_row(&self, y: usize, row: &mut [f64]) {
+    pub fn width(&self) -> usize {
+        self.width
+    }
+
+    pub fn height(&self) -> usize {
+        self.height
+    }
+
+    pub fn mesh_size(&self) -> usize {
+        self.mesh_size
+    }
+
+    pub fn noise(&self) -> f64 {
+        self.noise
+    }
+
+    pub fn fill_row(&self, y: usize, row: &mut [f64]) -> Result<(), DetectionError> {
+        if y >= self.height {
+            return Err(DetectionError::InvalidParameter {
+                name: "y",
+                reason: format!("row {y} is outside the image of height {}", self.height),
+            });
+        }
+        check_dimensions(row.len(), self.width, 1)?;
+        self.interpolate_row(y, row);
+        Ok(())
+    }
+
+    // Signed residuals in the original units. Blank pixels stay blank.
+    pub fn subtract_row<T: Pixel>(
+        &self,
+        y: usize,
+        pixels: &[T],
+        out: &mut [f64],
+    ) -> Result<(), DetectionError> {
+        check_dimensions(pixels.len(), self.width, 1)?;
+        self.fill_row(y, out)?;
+        for (cell, &pixel) in out.iter_mut().zip(pixels) {
+            let value = pixel.to_f64();
+            *cell = value - *cell;
+            if value.is_finite() && !cell.is_finite() {
+                return Err(DetectionError::NonFiniteStatistic {
+                    name: "background residual",
+                });
+            }
+        }
+        Ok(())
+    }
+
+    // Detection already knows the row and scratch space are in bounds.
+    pub(super) fn interpolate_row(&self, y: usize, row: &mut [f64]) {
         let (above, below, ty) = self.mesh_rows_around(y);
         for ((cell, &top), &bot) in row.iter_mut().zip(above).zip(below) {
             *cell = top + ty * (bot - top);
@@ -59,18 +109,18 @@ impl BackgroundMap {
 ///
 /// # Errors
 ///
-/// [`SolveError::InvalidDimensions`] for a zero width or height,
-/// [`SolveError::BufferLength`] when `image.len() != width * height`,
-/// [`SolveError::InvalidParameter`] for a zero `mesh_size`,
-/// [`SolveError::NoFinitePixels`] when every pixel is NaN or infinite, and
-/// [`SolveError::NonFiniteStatistic`] when the background or its noise overflows.
+/// [`DetectionError::InvalidDimensions`] for a zero width or height,
+/// [`DetectionError::BufferLength`] when `image.len() != width * height`,
+/// [`DetectionError::InvalidParameter`] for a zero `mesh_size`,
+/// [`DetectionError::NoFinitePixels`] when every pixel is NaN or infinite, and
+/// [`DetectionError::NonFiniteStatistic`] when the background or its noise overflows.
 /// A `mesh_size` larger than both image dimensions gives a single mesh cell.
-pub(super) fn estimate_background<T: Pixel>(
+pub fn estimate_background<T: Pixel>(
     image: &[T],
     width: usize,
     height: usize,
     mesh_size: usize,
-) -> Result<BackgroundMap, SolveError> {
+) -> Result<BackgroundMap, DetectionError> {
     check_geometry(image.len(), width, height, mesh_size)?;
     let grid = MeshGrid::new(width, height, mesh_size);
     let mut mesh = build_mesh(image, width, height, &grid);
@@ -78,44 +128,50 @@ pub(super) fn estimate_background<T: Pixel>(
     let mut background = BackgroundMap {
         mesh_rows: interpolate_mesh_rows(&mesh, width, &grid),
         grid,
+        mesh_size,
         noise: 0.0,
         width,
         height,
     };
     if !background.is_finite() {
-        return Err(SolveError::NonFiniteStatistic { name: "background" });
+        return Err(DetectionError::NonFiniteStatistic { name: "background" });
     }
     background.noise = estimate_noise(image, &background);
     if !background.noise.is_finite() {
-        return Err(SolveError::NonFiniteStatistic {
+        return Err(DetectionError::NonFiniteStatistic {
             name: "background noise",
         });
     }
     Ok(background)
 }
 
-fn check_geometry(
+pub(super) fn check_geometry(
     len: usize,
     width: usize,
     height: usize,
     mesh_size: usize,
-) -> Result<(), SolveError> {
+) -> Result<(), DetectionError> {
+    check_dimensions(len, width, height)?;
+    if mesh_size == 0 {
+        return Err(DetectionError::InvalidParameter {
+            name: "mesh_size",
+            reason: "must be at least 1".to_string(),
+        });
+    }
+    Ok(())
+}
+
+fn check_dimensions(len: usize, width: usize, height: usize) -> Result<(), DetectionError> {
     let expected = width.checked_mul(height);
     if width == 0 || height == 0 || expected.is_none() {
-        return Err(SolveError::InvalidDimensions { width, height });
+        return Err(DetectionError::InvalidDimensions { width, height });
     }
     if let Some(expected) = expected.filter(|&e| e != len) {
-        return Err(SolveError::BufferLength {
+        return Err(DetectionError::BufferLength {
             width,
             height,
             expected,
             actual: len,
-        });
-    }
-    if mesh_size == 0 {
-        return Err(SolveError::InvalidParameter {
-            name: "mesh_size",
-            reason: "must be at least 1".to_string(),
         });
     }
     Ok(())
@@ -183,12 +239,12 @@ fn build_mesh<T: Pixel>(image: &[T], width: usize, height: usize, grid: &MeshGri
 
 // A cell with no finite pixels (a blank border or mask) takes the median of the other
 // cells. Leaving it at 0 would make the finite pixels next to it look bright.
-fn fill_empty_cells(mesh: &mut [f64]) -> Result<(), SolveError> {
+fn fill_empty_cells(mesh: &mut [f64]) -> Result<(), DetectionError> {
     if mesh.iter().all(|v| v.is_finite()) {
         return Ok(());
     }
     let mut finite: Vec<f64> = mesh.iter().copied().filter(|v| v.is_finite()).collect();
-    let fill = median_in_place(&mut finite).ok_or(SolveError::NoFinitePixels)?;
+    let fill = median_in_place(&mut finite).ok_or(DetectionError::NoFinitePixels)?;
     for v in mesh.iter_mut().filter(|v| !v.is_finite()) {
         *v = fill;
     }
@@ -240,7 +296,7 @@ fn finite_residuals<T: Pixel>(image: &[T], background: &BackgroundMap) -> Vec<f6
         .zip(image.par_chunks(width))
         .enumerate()
         .for_each(|(y, (row, pixels))| {
-            background.fill_row(y, row);
+            background.interpolate_row(y, row);
             for (residual, &px) in row.iter_mut().zip(pixels) {
                 *residual = px.to_f64() - *residual;
             }
@@ -375,7 +431,7 @@ mod tests {
     fn full_map(bg: &BackgroundMap) -> Vec<f64> {
         let mut map = vec![0.0; bg.width * bg.height];
         for (y, row) in map.chunks_mut(bg.width).enumerate() {
-            bg.fill_row(y, row);
+            bg.fill_row(y, row).unwrap();
         }
         map
     }
@@ -480,7 +536,7 @@ mod tests {
         image[..3 * 3].fill(-1.2e308);
         assert!(matches!(
             estimate_background(&image, 3, 6, 3),
-            Err(SolveError::NonFiniteStatistic { name: "background" })
+            Err(DetectionError::NonFiniteStatistic { name: "background" })
         ));
     }
 
@@ -604,7 +660,7 @@ mod tests {
     fn all_nan_image_is_rejected() {
         let image = vec![f32::NAN; 128 * 128];
         let err = estimate_background(&image, 128, 128, 64).unwrap_err();
-        assert!(matches!(err, SolveError::NoFinitePixels));
+        assert!(matches!(err, DetectionError::NoFinitePixels));
     }
 
     // A NaN cell next to cells of 100 takes their median instead of 0.
@@ -624,14 +680,14 @@ mod tests {
         let image = vec![1.0_f32; 16];
         assert!(matches!(
             estimate_background(&image, 0, 16, 2).unwrap_err(),
-            SolveError::InvalidDimensions {
+            DetectionError::InvalidDimensions {
                 width: 0,
                 height: 16
             }
         ));
         assert!(matches!(
             estimate_background(&image, 4, 5, 2).unwrap_err(),
-            SolveError::BufferLength {
+            DetectionError::BufferLength {
                 width: 4,
                 height: 5,
                 expected: 20,
@@ -640,14 +696,14 @@ mod tests {
         ));
         assert!(matches!(
             estimate_background(&image, usize::MAX, 2, 2).unwrap_err(),
-            SolveError::InvalidDimensions {
+            DetectionError::InvalidDimensions {
                 width: usize::MAX,
                 height: 2
             }
         ));
         assert!(matches!(
             estimate_background(&image, 4, 4, 0).unwrap_err(),
-            SolveError::InvalidParameter {
+            DetectionError::InvalidParameter {
                 name: "mesh_size",
                 ..
             }
@@ -682,7 +738,7 @@ mod tests {
             .collect();
         assert!(matches!(
             estimate_background(&image, 128, 128, 64).unwrap_err(),
-            SolveError::NonFiniteStatistic {
+            DetectionError::NonFiniteStatistic {
                 name: "background noise"
             }
         ));

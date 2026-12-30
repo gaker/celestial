@@ -5,7 +5,7 @@ use std::ops::{Add, Mul};
 // Median of `buf`, which is reordered. `None` when `buf` is empty. Callers pass finite
 // values only, for which `partial_cmp` is a total order, so the `Equal` fallback is never
 // taken. For an even count the median is the mean of the two middle values.
-pub(crate) fn median_in_place<T>(buf: &mut [T]) -> Option<T>
+pub(super) fn median_in_place<T>(buf: &mut [T]) -> Option<T>
 where
     T: Copy + PartialOrd + Add<Output = T> + Mul<Output = T> + From<f32>,
 {

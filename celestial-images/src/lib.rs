@@ -1,5 +1,7 @@
 pub mod core;
 pub mod debayer;
+#[cfg(feature = "parallel")]
+pub mod detect;
 pub mod fits;
 pub mod formats;
 mod ricecomp;

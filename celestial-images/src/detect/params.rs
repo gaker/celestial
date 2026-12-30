@@ -1,12 +1,12 @@
+use super::DetectionError;
 use super::DetectionParams;
-use crate::error::SolveError;
 
 // Above this the structure filter is 2^10 + 1 = 1025 px wide, with a Gaussian kernel of
 // 1027 taps per pass: far wider than any star and tens of seconds per frame. At 32 the
 // filter-size shift overflows.
 const MAX_STRUCTURE_LAYERS: u32 = 10;
 
-pub(super) fn check_params(p: &DetectionParams) -> Result<(), SolveError> {
+pub(super) fn check_params(p: &DetectionParams) -> Result<(), DetectionError> {
     let non_negative = |v: f64| v.is_finite() && v >= 0.0;
     let checks = [
         (
@@ -38,7 +38,7 @@ pub(super) fn check_params(p: &DetectionParams) -> Result<(), SolveError> {
         ),
     ];
     match checks.iter().find(|(_, ok, _)| !ok) {
-        Some(&(name, _, requirement)) => Err(SolveError::InvalidParameter {
+        Some(&(name, _, requirement)) => Err(DetectionError::InvalidParameter {
             name,
             reason: format!("must be {requirement}"),
         }),
