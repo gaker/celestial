@@ -7,6 +7,9 @@ version, so one entry covers all of them.
 
 ### celestial-catalog
 
+- `forge` reuses the resolved URL for each GaiaSource file and reads independent Parquet ranges in parallel during reduced downloads and remote ingestion.
+- Set `HF_TOKEN` to use your Hugging Face account for DR3 downloads and remote ingestion. Anonymous access remains available.
+- On HTTP 429, `forge` pauses new requests across all download workers and honors the server's retry and rate limit headers.
 - `forge download-gaia` now saves just the nine GaiaSource columns needed for ingestion. Add `--complete` to keep the original Parquet files or upgrade a reduced download. Use `forge ingest-gaia --remote` to skip local Parquet files.
 - `forge` defaults to DR4. Pass `--catalog=dr3` to `download-gaia`, `ingest-gaia` and `ingest-hipparcos` to build at J2016.0 using the Astro Legacy Archive Parquet mirror and direct Hipparcos cross-matches.
 

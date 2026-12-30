@@ -10,6 +10,7 @@ use crate::gaia_manifest::{
 use crate::gaia_tables::{GaiaTable, Release};
 use crate::http::Downloader;
 use anyhow::Context;
+use rayon::iter::{ParallelBridge, ParallelIterator};
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -263,14 +264,16 @@ fn download_and_record(
     store: &ManifestStore,
 ) -> anyhow::Result<Progress> {
     let progress = Progress::new(files.len());
-    in_pool(job.concurrency, |s| {
-        for &file in files {
-            let progress = &progress;
-            s.spawn(move |_| match download_one(job, file, store) {
+    // Pull files as workers become free. A worker helping another file's
+    // parallel range reads must not start a stack of additional files.
+    in_pool(job.concurrency, |_| {
+        files
+            .iter()
+            .par_bridge()
+            .for_each(|file| match download_one(job, file, store) {
                 Ok(bytes) => progress.record_success(file, bytes),
                 Err(e) => progress.record_failure(file, &e),
             });
-        }
     })?;
     Ok(progress)
 }

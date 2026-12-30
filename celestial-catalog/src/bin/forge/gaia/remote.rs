@@ -15,6 +15,7 @@ use parquet::file::reader::{ChunkReader, Length};
 use parquet::file::serialized_reader::SerializedFileReader;
 use parquet::file::writer::SerializedFileWriter;
 use parquet::schema::types::Type;
+use rayon::iter::{IntoParallelIterator, ParallelIterator};
 use std::collections::BTreeMap;
 use std::io::Cursor;
 use std::ops::Range;
@@ -28,9 +29,7 @@ impl GaiaReader {
         mag_limit: f32,
         catalog: Release,
     ) -> anyhow::Result<Self> {
-        let chunks = fetch_columns(source.size, |range| {
-            http.get_range(url, source.size, &source.etag, range)
-        })?;
+        let chunks = read_source(http, url, source)?;
         Self::from_file(SerializedFileReader::new(chunks)?, mag_limit, catalog)
     }
 }
@@ -43,11 +42,9 @@ pub(crate) fn download_reduced(
     source: &RemoteFile,
     dest: &Path,
 ) -> anyhow::Result<u64> {
-    let chunks = fetch_columns(source.size, |range| {
-        http.get_range(url, source.size, &source.etag, range)
-    })?;
+    let chunks = read_source(http, url, source)?;
     write_projection(&chunks, dest, url, &source.etag)?;
-    Ok(chunks.data.values().map(|b| b.len() as u64).sum())
+    Ok(chunks.transferred)
 }
 
 const SOURCE: &str = "celestial.forge.source";
@@ -105,22 +102,48 @@ fn write_projection(chunks: &Chunks, dest: &Path, url: &str, etag: &str) -> anyh
     })
 }
 
+const FOOTER_READ: u64 = 512 * 1024;
+// On DR3, crossing 300 KiB gaps cost about 36% more bandwidth with
+// little improvement in elapsed time. Combine only small gaps.
+const MAX_GAP: u64 = 64 * 1024;
+
+fn read_source(http: &Downloader, url: &str, source: &RemoteFile) -> anyhow::Result<Chunks> {
+    let reader = http.ranges(url, source.size, &source.etag);
+    fetch_columns(source.size, |range| reader.read(range))
+}
+
 fn fetch_columns(
     size: u64,
-    mut fetch: impl FnMut(Range<u64>) -> anyhow::Result<Bytes>,
+    fetch: impl Fn(Range<u64>) -> anyhow::Result<Bytes> + Sync,
 ) -> anyhow::Result<Chunks> {
     let tail = size
         .checked_sub(8)
         .context("File too short for Parquet footer")?;
-    let trailer = fetch(tail..size)?;
-    let len = FooterTail::try_from(trailer.as_ref())?.metadata_length() as u64;
+    // A single suffix usually holds both the trailer and the metadata.
+    // On small inputs read the trailer alone to avoid fetching the whole file.
+    let probe = size
+        .checked_sub(FOOTER_READ)
+        .filter(|&pos| pos >= 4)
+        .unwrap_or(tail);
+    let suffix = fetch(probe..size)?;
+    let trailer = suffix
+        .get((tail - probe) as usize..)
+        .context("Short footer read")?;
+    let len = FooterTail::try_from(trailer)?.metadata_length() as u64;
     let start = tail
         .checked_sub(len)
         .context("Parquet footer exceeds file size")?;
     ensure!(start >= 4 && len > 0, "Invalid Parquet footer length {len}");
+    let footer = if start < probe {
+        let prefix = fetch(start..probe)?;
+        Bytes::from([prefix.as_ref(), suffix.as_ref()].concat())
+    } else {
+        suffix.slice((start - probe) as usize..)
+    };
     let mut chunks = Chunks {
         size,
-        data: BTreeMap::from([(tail, trailer), (start, fetch(start..tail)?)]),
+        transferred: size - probe.min(start),
+        data: BTreeMap::from([(start, footer)]),
     };
     let metadata = ParquetMetaDataReader::new().parse_and_finish(&chunks)?;
     let indices = parquet_columns::find_columns(&metadata, &COLUMNS)?;
@@ -144,24 +167,54 @@ fn fetch_columns(
             ranges.push(first..first + length);
         }
     }
-    ranges.sort_unstable_by_key(|range| range.start);
-    let mut ranges = ranges.into_iter().peekable();
-    while let Some(mut range) = ranges.next() {
-        while let Some(next) = ranges.next_if(|next| next.start == range.end) {
-            range.end = next.end;
-        }
-        ensure!(
-            ranges.peek().is_none_or(|next| range.end <= next.start),
-            "Overlapping Parquet columns"
-        );
-        chunks.data.insert(range.start, fetch(range)?);
+    let ranges = combine(ranges, if size > FOOTER_READ { MAX_GAP } else { 0 })?;
+    // Both callers run inside their command's worker pool. Idle file workers
+    // can fetch independent ranges without multiplying the concurrency limit.
+    let data = ranges
+        .into_par_iter()
+        .map(|range| {
+            let start = range.start;
+            fetch(range).map(|bytes| (start, bytes))
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    for (offset, bytes) in data {
+        chunks.transferred += bytes.len() as u64;
+        chunks.data.insert(offset, bytes);
     }
     Ok(chunks)
+}
+
+// Bound the extra transfer to 10% of the selected data, even for a file with
+// many tiny columns. Adjacent columns always share a request.
+fn combine(mut ranges: Vec<Range<u64>>, max_gap: u64) -> anyhow::Result<Vec<Range<u64>>> {
+    ranges.sort_unstable_by_key(|range| range.start);
+    let mut budget = ranges
+        .iter()
+        .try_fold(0u64, |total, r| total.checked_add(r.end - r.start))
+        .context("Parquet column lengths overflow")?
+        / 10;
+    let mut merged: Vec<Range<u64>> = Vec::new();
+    for range in ranges {
+        if let Some(last) = merged.last_mut() {
+            let gap = range
+                .start
+                .checked_sub(last.end)
+                .context("Overlapping Parquet columns")?;
+            if gap <= max_gap && gap <= budget {
+                budget -= gap;
+                last.end = range.end;
+                continue;
+            }
+        }
+        merged.push(range);
+    }
+    Ok(merged)
 }
 
 // Keep original file offsets. An unexpected read into a gap must fail.
 struct Chunks {
     size: u64,
+    transferred: u64,
     data: BTreeMap<u64, Bytes>,
 }
 
@@ -210,6 +263,79 @@ mod tests {
     use std::fs;
 
     #[test]
+    fn combine_limits_gap_size_and_total_extra_bytes() {
+        // 400 bytes selected, so only the first two 20-byte gaps fit.
+        assert_eq!(
+            combine(vec![120..220, 0..100, 240..340, 360..460], 20).unwrap(),
+            [0..340, 360..460]
+        );
+        assert_eq!(
+            combine(vec![0..1000, 1000..2000, 2021..3021], 20).unwrap(),
+            [0..2000, 2021..3021]
+        );
+        assert!(combine(vec![0..10, 9..20], 10).is_err());
+    }
+
+    #[test]
+    fn one_footer_read_and_parallel_ranges_share_the_worker_pool() {
+        use std::sync::{Condvar, Mutex};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.parquet");
+        let rows = [row(1, 20.0, -10.0, 17.0)];
+        write_parquet_groups(&path, &[&rows, &rows, &rows]);
+        let mut data = fs::read(&path).unwrap();
+        // Pad before the metadata without changing the column offsets.
+        let tail = data.len() - 8;
+        let len = FooterTail::try_from(&data[tail..])
+            .unwrap()
+            .metadata_length();
+        let footer = data.split_off(tail - len);
+        data.resize(data.len() + FOOTER_READ as usize, 0);
+        data.extend(footer);
+        let data = Bytes::from(data);
+        let size = data.len() as u64;
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(2)
+            .build()
+            .unwrap();
+        let calls = Mutex::new(Vec::new());
+        let second_read = Condvar::new();
+        let chunks = pool
+            .install(|| {
+                fetch_columns(size, |range| {
+                    assert_eq!(rayon::current_num_threads(), 2);
+                    let mut calls = calls.lock().unwrap();
+                    calls.push(range.clone());
+                    // Hold the first data request until the second starts.
+                    // A sequential reader must fail the test instead of hanging.
+                    if calls.len() == 2 {
+                        let (seen, _) = second_read
+                            .wait_timeout_while(calls, std::time::Duration::from_secs(5), |v| {
+                                v.len() < 3
+                            })
+                            .unwrap();
+                        assert!(seen.len() >= 3);
+                    } else if calls.len() == 3 {
+                        second_read.notify_one();
+                    }
+                    Ok(data.slice(range.start as usize..range.end as usize))
+                })
+            })
+            .unwrap();
+        let calls = calls.into_inner().unwrap();
+        assert_eq!(calls[0], size - FOOTER_READ..size);
+        assert!(calls[1..].iter().all(|r| r.end <= calls[0].start));
+        assert_eq!(
+            chunks.transferred,
+            calls.iter().map(|r| r.end - r.start).sum::<u64>()
+        );
+        assert_eq!(
+            SerializedFileReader::new(chunks).unwrap().num_row_groups(),
+            3
+        );
+    }
+
+    #[test]
     fn selective_reads_skip_unused_columns_and_write_identical_parts() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("test.parquet");
@@ -218,12 +344,13 @@ mod tests {
         write_parquet_groups(&path, &[&group1, &group2]);
         let data = Bytes::from(fs::read(&path).unwrap());
         let file = parquet_columns::open(&path).unwrap();
-        let mut requests = Vec::new();
+        let requests = std::sync::Mutex::new(Vec::new());
         let chunks = fetch_columns(data.len() as u64, |range| {
-            requests.push(range.clone());
+            requests.lock().unwrap().push(range.clone());
             Ok(data.slice(range.start as usize..range.end as usize))
         })
         .unwrap();
+        let requests = requests.into_inner().unwrap();
         for group in file.metadata().row_groups() {
             for column in group.columns() {
                 let (start, len) = column.byte_range();
@@ -279,15 +406,15 @@ mod tests {
 
     #[test]
     fn invalid_footer_stops_before_fetching_columns() {
-        let mut calls = 0;
+        let calls = std::sync::atomic::AtomicUsize::new(0);
         for tail in [b"12345678", b"\xff\xff\xff\xffPAR1"] {
             assert!(fetch_columns(100, |range| {
                 assert_eq!(range, 92..100);
-                calls += 1;
+                calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 Ok(Bytes::from_static(tail))
             })
             .is_err());
         }
-        assert_eq!(calls, 2);
+        assert_eq!(calls.into_inner(), 2);
     }
 }

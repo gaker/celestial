@@ -9,7 +9,8 @@ use std::collections::HashSet;
 const REVISION: &str = "c951dd465b2d2552cd0c499461a700200cf58771";
 pub(crate) const BASE: &str =
     "https://huggingface.co/datasets/astro-legacy-archive/gaia-dr3-source/resolve/";
-const TREE: &str = "https://huggingface.co/api/datasets/astro-legacy-archive/gaia-dr3-source/tree/";
+pub(crate) const TREE: &str =
+    "https://huggingface.co/api/datasets/astro-legacy-archive/gaia-dr3-source/tree/";
 const PIXELS: u32 = 12 * 256 * 256;
 
 #[derive(Deserialize)]

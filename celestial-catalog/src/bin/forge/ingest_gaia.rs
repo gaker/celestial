@@ -265,16 +265,17 @@ fn process_files(files: &[Input<'_>], args: &IngestGaiaArgs, cli: &Cli) -> anyho
     let pb = create_progress_bar(files.len() as u64)?;
     let results: Vec<_> = pool.install(|| {
         files
-            .par_iter()
+            .iter()
+            .par_bridge()
             .map(|file| {
                 let result = process_single_file(file, args, cli);
                 pb.inc(1);
-                result
+                (file.path(), result)
             })
             .collect()
     });
     pb.finish_with_message("Done");
-    let (counts, failed) = tally(files, results);
+    let (counts, failed) = tally(results);
     write_failed_log(&args.output, &failed)?;
     print_summary(files.len(), &counts, failed.len());
     if failed.len() == files.len() {
@@ -285,18 +286,16 @@ fn process_files(files: &[Input<'_>], args: &IngestGaiaArgs, cli: &Cli) -> anyho
 
 type FileResult = anyhow::Result<RowCounts>;
 
-fn tally<'a>(
-    files: &'a [Input<'_>],
-    results: Vec<FileResult>,
-) -> (RowCounts, Vec<(&'a Path, String)>) {
+fn tally(results: Vec<(&Path, FileResult)>) -> (RowCounts, Vec<(&Path, String)>) {
     let mut counts = RowCounts::default();
     let mut failed = Vec::new();
-    for (file, result) in files.iter().zip(results) {
+    for (path, result) in results {
         match result {
             Ok(file_counts) => counts.add(file_counts),
-            Err(e) => failed.push((file.path(), format!("{e:#}"))),
+            Err(e) => failed.push((path, format!("{e:#}"))),
         }
     }
+    failed.sort_unstable_by_key(|(path, _)| *path);
     (counts, failed)
 }
 

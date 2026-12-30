@@ -76,6 +76,12 @@ order-8 HEALPix pixels, such as `GaiaSource_000000-003111.parquet`.
 Forge checks that the ranges cover pixels 0 through 786431 once each.
 Both releases use the same nine columns and set the same quality flags.
 
+The mirror allows anonymous access. To use your account's [Hugging Face
+rate limits](https://huggingface.co/docs/hub/rate-limits), set `HF_TOKEN`
+in the environment with a [read token](https://huggingface.co/docs/hub/security-tokens).
+Forge uses it for the DR3 listing and file requests in `download-gaia`
+and `ingest-gaia --remote`. Leave it unset or empty to download anonymously.
+
 ## Download Gaia DR4
 
 Skip the first command if you plan to use `--remote`. Both workflows
@@ -92,11 +98,22 @@ original files. The second always downloads the complete table
 DR4 sources near it. `ingest-hipparcos` needs that table, because the
 Hipparcos cross-match that ESA publishes still names Gaia DR3 sources.
 
-`download-gaia` lists the files on ESA's server and downloads four at a
-time. Change that with `--concurrency`. Each failed file is retried up to
+`download-gaia` uses four workers by default. Change that with
+`--concurrency`. Files and byte ranges share those workers, so a single
+file can use several workers. Each failed request is retried up to
 three times (`--retries`), and `--limit 10` downloads only the first ten
 files, which is enough to try the later steps on a patch of sky. Pass
 `--allow-partial-sky` to `ingest-gaia` for such a patch.
+
+### Rate limits
+
+For either release, a 429 response pauses new requests from every worker
+in the same `download-gaia` or `ingest-gaia --remote` command. Transfers
+already in progress can finish. Forge waits for the longer of
+`Retry-After` and the reset time in Hugging Face's `RateLimit` header.
+Without a usable hint, the wait starts at two seconds and doubles with
+each retry up to a minute. Workers add up to one second of random delay
+to spread out requests after the pause.
 
 ### Resume or upgrade a download
 
@@ -131,8 +148,14 @@ Run this command to read directly from ESA.
 forge ingest-gaia --remote --output /data/work --mag-limit 18.5
 ```
 
-Each worker reads the Parquet footer to locate the columns and fetches
-their compressed bytes with HTTP range requests. It checks the returned
+For both remote ingestion and reduced downloads, forge reads the Parquet
+footer to locate the columns and fetches their compressed bytes with
+HTTP range requests. It reuses the download URL for the lifetime of
+each file, refreshing an expired link through the original server.
+Workers can read nearby columns together to save a round trip. The
+download progress includes any extra bytes fetched between columns.
+
+Forge checks the returned
 byte ranges, file size and ETag against the listing. A server that
 ignores a range request causes an error. Verifying the source checksum
 requires a complete file.

@@ -45,6 +45,20 @@ impl Reply {
         }
     }
 
+    pub(crate) fn rate_limited(headers: &str) -> Self {
+        Reply {
+            headers: format!("{headers}\r\n"),
+            ..Self::status("429 Too Many Requests")
+        }
+    }
+
+    pub(crate) fn redirect(url: &str) -> Self {
+        Reply {
+            headers: format!("Location: {url}\r\n"),
+            ..Self::status("302 Found")
+        }
+    }
+
     // Sends `body` with no Content-Length, so the client reads until the server closes.
     pub(crate) fn without_length(body: &[u8]) -> Self {
         Reply {
