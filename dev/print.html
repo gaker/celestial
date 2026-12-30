@@ -37,7 +37,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-f603ea3b.js";
+            window.path_to_searchindex_js = "searchindex-72772014.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-85841930.js"></script>
@@ -7819,6 +7819,11 @@ files sit directly under <code>--output</code>. Their names give inclusive range
 order-8 HEALPix pixels, such as <code>GaiaSource_000000-003111.parquet</code>.
 Forge checks that the ranges cover pixels 0 through 786431 once each.
 Both releases use the same nine columns and set the same quality flags.</p>
+<p>The mirror allows anonymous access. To use your account’s <a href="https://huggingface.co/docs/hub/rate-limits">Hugging Face
+rate limits</a>, set <code>HF_TOKEN</code>
+in the environment with a <a href="https://huggingface.co/docs/hub/security-tokens">read token</a>.
+Forge uses it for the DR3 listing and file requests in <code>download-gaia</code>
+and <code>ingest-gaia --remote</code>. Leave it unset or empty to download anonymously.</p>
 <h2 id="download-gaia-dr4"><a class="header" href="#download-gaia-dr4">Download Gaia DR4</a></h2>
 <p>Skip the first command if you plan to use <code>--remote</code>. Both workflows
 need the second command for Hipparcos.</p>
@@ -7830,11 +7835,20 @@ original files. The second always downloads the complete table
 <code>Dr3Neighbourhood</code>, ESA’s table that links each Gaia DR3 source to the
 DR4 sources near it. <code>ingest-hipparcos</code> needs that table, because the
 Hipparcos cross-match that ESA publishes still names Gaia DR3 sources.</p>
-<p><code>download-gaia</code> lists the files on ESA’s server and downloads four at a
-time. Change that with <code>--concurrency</code>. Each failed file is retried up to
+<p><code>download-gaia</code> uses four workers by default. Change that with
+<code>--concurrency</code>. Files and byte ranges share those workers, so a single
+file can use several workers. Each failed request is retried up to
 three times (<code>--retries</code>), and <code>--limit 10</code> downloads only the first ten
 files, which is enough to try the later steps on a patch of sky. Pass
 <code>--allow-partial-sky</code> to <code>ingest-gaia</code> for such a patch.</p>
+<h3 id="rate-limits"><a class="header" href="#rate-limits">Rate limits</a></h3>
+<p>For either release, a 429 response pauses new requests from every worker
+in the same <code>download-gaia</code> or <code>ingest-gaia --remote</code> command. Transfers
+already in progress can finish. Forge waits for the longer of
+<code>Retry-After</code> and the reset time in Hugging Face’s <code>RateLimit</code> header.
+Without a usable hint, the wait starts at two seconds and doubles with
+each retry up to a minute. Workers add up to one second of random delay
+to spread out requests after the pause.</p>
 <h3 id="resume-or-upgrade-a-download"><a class="header" href="#resume-or-upgrade-a-download">Resume or upgrade a download</a></h3>
 <p>For either release, rerun the command with the same <code>--output</code> to resume.
 Add <code>--complete</code> to replace reduced files with originals. A later run
@@ -7859,8 +7873,13 @@ listing anyway.</p>
 <p>Run this command to read directly from ESA.</p>
 <pre><code class="language-sh">forge ingest-gaia --remote --output /data/work --mag-limit 18.5
 </code></pre>
-<p>Each worker reads the Parquet footer to locate the columns and fetches
-their compressed bytes with HTTP range requests. It checks the returned
+<p>For both remote ingestion and reduced downloads, forge reads the Parquet
+footer to locate the columns and fetches their compressed bytes with
+HTTP range requests. It reuses the download URL for the lifetime of
+each file, refreshing an expired link through the original server.
+Workers can read nearby columns together to save a round trip. The
+download progress includes any extra bytes fetched between columns.</p>
+<p>Forge checks the returned
 byte ranges, file size and ETag against the listing. A server that
 ignores a range request causes an error. Verifying the source checksum
 requires a complete file.</p>
@@ -10692,6 +10711,9 @@ version, so one entry covers all of them.</p>
 <h2 id="unreleased"><a class="header" href="#unreleased">Unreleased</a></h2>
 <h3 id="celestial-catalog"><a class="header" href="#celestial-catalog">celestial-catalog</a></h3>
 <ul>
+<li><code>forge</code> reuses the resolved URL for each GaiaSource file and reads independent Parquet ranges in parallel during reduced downloads and remote ingestion.</li>
+<li>Set <code>HF_TOKEN</code> to use your Hugging Face account for DR3 downloads and remote ingestion. Anonymous access remains available.</li>
+<li>On HTTP 429, <code>forge</code> pauses new requests across all download workers and honors the server’s retry and rate limit headers.</li>
 <li><code>forge download-gaia</code> now saves just the nine GaiaSource columns needed for ingestion. Add <code>--complete</code> to keep the original Parquet files or upgrade a reduced download. Use <code>forge ingest-gaia --remote</code> to skip local Parquet files.</li>
 <li><code>forge</code> defaults to DR4. Pass <code>--catalog=dr3</code> to <code>download-gaia</code>, <code>ingest-gaia</code> and <code>ingest-hipparcos</code> to build at J2016.0 using the Astro Legacy Archive Parquet mirror and direct Hipparcos cross-matches.</li>
 </ul>

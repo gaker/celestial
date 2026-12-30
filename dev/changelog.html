@@ -36,7 +36,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-f603ea3b.js";
+            window.path_to_searchindex_js = "searchindex-72772014.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-85841930.js"></script>
@@ -181,6 +181,9 @@ version, so one entry covers all of them.</p>
 <h2 id="unreleased"><a class="header" href="#unreleased">Unreleased</a></h2>
 <h3 id="celestial-catalog"><a class="header" href="#celestial-catalog">celestial-catalog</a></h3>
 <ul>
+<li><code>forge</code> reuses the resolved URL for each GaiaSource file and reads independent Parquet ranges in parallel during reduced downloads and remote ingestion.</li>
+<li>Set <code>HF_TOKEN</code> to use your Hugging Face account for DR3 downloads and remote ingestion. Anonymous access remains available.</li>
+<li>On HTTP 429, <code>forge</code> pauses new requests across all download workers and honors the server’s retry and rate limit headers.</li>
 <li><code>forge download-gaia</code> now saves just the nine GaiaSource columns needed for ingestion. Add <code>--complete</code> to keep the original Parquet files or upgrade a reduced download. Use <code>forge ingest-gaia --remote</code> to skip local Parquet files.</li>
 <li><code>forge</code> defaults to DR4. Pass <code>--catalog=dr3</code> to <code>download-gaia</code>, <code>ingest-gaia</code> and <code>ingest-hipparcos</code> to build at J2016.0 using the Astro Legacy Archive Parquet mirror and direct Hipparcos cross-matches.</li>
 </ul>
