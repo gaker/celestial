@@ -249,8 +249,7 @@ fn finite_residuals<T: Pixel>(image: &[T], background: &BackgroundMap) -> Vec<f6
     residuals
 }
 
-// About how many pixels of a large image the noise is estimated from. The standard error of
-// the standard deviation of n values is 1 / sqrt(2n) of it, which is 0.3% here.
+// Maximum number of pixels to sample before checking whether enough are finite.
 const NOISE_SAMPLE: usize = 1 << 16;
 
 // The finite residuals of pixels spread evenly over a large image. `None` for a small
@@ -261,42 +260,29 @@ fn sampled_residuals<T: Pixel>(image: &[T], background: &BackgroundMap) -> Optio
         return None;
     }
     let width = background.width;
-    let stride = sample_stride(image.len(), width);
-    let mut residuals: Vec<f64> = Vec::with_capacity(image.len().div_ceil(stride));
-    // The first sampled column of the next row.
-    let mut first = 0;
-    for (y, pixels) in image.chunks(width).enumerate() {
+    // A fixed stride can land on the same phase of a repeating pattern. Take
+    // one pixel per equal-sized interval (the last can be shorter), starting
+    // xorshift64 from the same seed for each image.
+    let interval = image.len().div_ceil(NOISE_SAMPLE);
+    let mut residuals = Vec::with_capacity(image.len().div_ceil(interval));
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    for (i, pixels) in image.chunks(interval).enumerate() {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        // Scale the fraction state / 2^64 to this interval without rounding up.
+        let offset = ((state as u128 * pixels.len() as u128) >> 64) as usize;
+        let index = i * interval + offset;
+        let (x, y) = (index % width, index / width);
         let (above, below, ty) = background.mesh_rows_around(y);
-        while first < width {
-            let level = above[first] + ty * (below[first] - above[first]);
-            residuals.push(pixels[first].to_f64() - level);
-            first += stride;
-        }
-        first -= width;
+        let level = above[x] + ty * (below[x] - above[x]);
+        residuals.push(pixels[offset].to_f64() - level);
     }
     residuals.retain(|r| r.is_finite());
 
     let median = median_in_place(&mut residuals.clone())?;
     let is_enough = residuals.len() >= NOISE_SAMPLE / 2 && mad(&residuals, median) > 0.0;
     is_enough.then_some(residuals)
-}
-
-// The step between sampled pixels. It shares no factor with twice the width, so the sample
-// is from every column alike, and in each from odd and even rows. A camera's columns can
-// differ, and the colors of a color filter array repeat every two rows and columns.
-fn sample_stride(pixels: usize, width: usize) -> usize {
-    let smallest = pixels.div_ceil(NOISE_SAMPLE);
-    (smallest..)
-        .find(|&stride| gcd(stride, 2 * width) == 1)
-        .unwrap_or(smallest)
-}
-
-fn gcd(a: usize, b: usize) -> usize {
-    if b == 0 {
-        a
-    } else {
-        gcd(b, a % b)
-    }
 }
 
 // Quantised data can hold most pixels at one value. Once clipping removes the pixels one
@@ -498,38 +484,82 @@ mod tests {
         ));
     }
 
+    // Every ninth pixel of a 1024 x 512 image lands on the same phase of a
+    // three-pixel pattern. On the smaller image, alternating one- and two-pixel
+    // intervals would give the first phase twice the weight of either other phase.
     #[test]
-    fn noise_sample_is_from_odd_and_even_rows_of_every_column() {
-        for (width, height) in [(5496, 3672), (5497, 3672), (4096, 4096), (3, 1 << 20)] {
-            let stride = sample_stride(width * height, width);
-            let mut sampled = vec![false; 2 * width];
-            for pixel in (0..width * height).step_by(stride) {
-                sampled[pixel % (2 * width)] = true;
-            }
-            assert!(sampled.iter().all(|&s| s), "{width} x {height}");
+    fn periodic_noise_keeps_the_same_minimum_peak_as_the_full_image() {
+        for (width, height) in [(1024, 512), (384, 256)] {
+            let peaks = [0, 1, 2].map(|quiet| {
+                let mut state = 704_u32;
+                let image: Vec<f64> = (0..width * height)
+                    .map(|i| {
+                        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                        let noise = f64::from(state) / f64::from(u32::MAX) - 0.5;
+                        1000.0 + noise * if i % 3 == quiet { 10.0 } else { 30.0 }
+                    })
+                    .collect();
+                let bg = estimate_background(&image, width, height, 64).unwrap();
+                let full = sigma_clipped_std(&finite_residuals(&image, &bg), 3.0, 5);
+                // The weakest whole-ADU peak that clears the 5-sigma noise floor.
+                (libm::ceil(5.0 * bg.noise), libm::ceil(5.0 * full))
+            });
+            assert_eq!(peaks.map(|p| p.0), peaks.map(|p| p.1), "{width} x {height}");
+        }
+    }
+
+    #[test]
+    fn noise_sample_covers_all_four_bayer_positions() {
+        let (width, height) = (1024, 512);
+        let image: Vec<f64> = (0..width * height)
+            .map(|i| (2 * (i / width % 2) + i % 2) as f64)
+            .collect();
+        let bg = estimate_background(&image, width, height, 64).unwrap();
+        let sample = sampled_residuals(&image, &bg).unwrap();
+        for residual in [-1.5, -0.5, 0.5, 1.5] {
+            assert!(sample.contains(&residual));
         }
     }
 
     // A tilted sky with noise, so a residual from the wrong row or column is different.
     fn large_noisy_image(width: usize, height: usize) -> Vec<f32> {
         (0..width * height)
-            .map(|i| (i % width) as f32 + (i * 40_503 % 65_521) as f32 / 1000.0)
+            .map(|i| (i % width) as f32 + (i as u64 * 40_503 % 65_521) as f32 / 1000.0)
             .collect()
     }
 
     #[test]
-    fn noise_of_a_large_image_is_of_evenly_spread_pixels() {
+    fn noise_uses_one_residual_per_interval_including_the_short_last_one() {
         let (width, height) = (500, 700);
         let image = large_noisy_image(width, height);
         let bg = estimate_background(&image, width, height, 64).unwrap();
-        let stride = sample_stride(image.len(), width);
-        let sample: Vec<f64> = image
-            .iter()
-            .zip(full_map(&bg))
-            .step_by(stride)
-            .map(|(&px, level)| px as f64 - level)
-            .collect();
+        let sample = sampled_residuals(&image, &bg).unwrap();
+        let every = finite_residuals(&image, &bg);
+        let intervals = every.chunks(image.len().div_ceil(NOISE_SAMPLE));
+        assert_eq!(sample.len(), intervals.len());
+        for (interval, residual) in intervals.zip(&sample) {
+            assert!(interval.contains(residual));
+        }
         assert_eq!(bg.noise, sigma_clipped_std(&sample, 3.0, 5));
+    }
+
+    #[test]
+    fn sampled_noise_is_independent_of_thread_count() {
+        let (width, height) = (500, 700);
+        let image = large_noisy_image(width, height);
+        let estimate = || {
+            estimate_background(&image, width, height, 64)
+                .unwrap()
+                .noise
+        };
+        let noise = |threads| {
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(threads)
+                .build()
+                .unwrap()
+                .install(estimate)
+        };
+        assert_eq!(noise(1), noise(4));
     }
 
     // A flat sky with one star, and an image that is blank except for a small part.
