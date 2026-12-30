@@ -37,10 +37,10 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-fe4bdd93.js";
+            window.path_to_searchindex_js = "searchindex-d1f3e758.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-1af05ec6.js"></script>
+        <script src="toc-be462202.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -6465,6 +6465,381 @@ stretch it.</li>
 work on.</li>
 </ul>
 <div style="break-before: page; page-break-before: always;"></div>
+<h1 id="find-moving-sources-with-shift-and-stack"><a class="header" href="#find-moving-sources-with-shift-and-stack">Find Moving Sources with Shift-and-Stack</a></h1>
+<p>Average fifty registered frames and the stars get cleaner, but an asteroid
+disappears. It’s on a different pixel in each frame, so averaging spreads its
+light into a streak too faint to see. If you knew how it moved, you could shift
+each frame to follow it, and its light would pile up on one pixel.</p>
+<p>You usually don’t know how it moved, so you try many motions and keep the best
+one at every pixel. That’s shift-and-stack, also called synthetic tracking, and
+<code>track_stack::search</code> does it. Here a source too faint to see in any one frame
+crosses 40 frames of noise:</p>
+<pre><code class="language-rust ignore">use celestial_images::track_stack::{search, Cube, Offset, Region, TrackGroup, TrackPlan};
+
+const FRAMES: usize = 40;
+const SIZE: usize = 64;
+
+fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
+    // A faint source moving right at 0.5 pixels per frame. It reaches
+    // (32, 30) at frame 20.
+    let mut signal = noise(FRAMES * SIZE * SIZE);
+    for frame in 0..FRAMES {
+        let x = 32 + moved(0.5, frame);
+        signal[(frame * SIZE + 30) * SIZE + x as usize] += 1.5;
+    }
+    let weight = vec![1.0; signal.len()];
+
+    // One group per trial speed, from -1 to 1 pixel per frame.
+    let speeds: Vec&lt;f64&gt; = (-10..=10).map(|i| f64::from(i) / 10.0).collect();
+    let groups = speeds
+        .iter()
+        .map(|&amp;speed| TrackGroup {
+            frame_offsets: (0..FRAMES).map(|f| Offset { x: moved(speed, f), y: 0 }).collect(),
+            tracks: vec![vec![Offset { x: 0, y: 0 }]],
+        })
+        .collect();
+    let plan = TrackPlan { segments: vec![0; FRAMES], segment_count: 1, groups };
+
+    let cube = Cube { signal: &amp;signal, weight: &amp;weight, frames: FRAMES, height: SIZE, width: SIZE };
+    let region = Region { x: 0, y: 0, width: SIZE, height: SIZE };
+    let tiles = search(&amp;cube, &amp;plan, region, SIZE)?;
+
+    let tile = &amp;tiles[0];
+    let best = (0..tile.score.len())
+        .max_by(|&amp;a, &amp;b| tile.score[a].total_cmp(&amp;tile.score[b]))
+        .ok_or("empty tile")?;
+    println!("pixel ({}, {})", best % tile.width, best / tile.width);
+    println!("speed {:.1} pixels per frame", speeds[tile.track[best] as usize]);
+    println!("score {:.1}", tile.score[best]);
+    Ok(())
+}
+
+// Whole pixels moved between frame 20 and `frame`.
+fn moved(speed: f64, frame: usize) -&gt; i32 {
+    (speed * (frame as f64 - 20.0)).round() as i32
+}
+
+// Noise with standard deviation 1, the same on every run.
+fn noise(count: usize) -&gt; Vec&lt;f32&gt; {
+    let mut state = 88172645463325252u64;
+    let mut uniform = || {
+        state ^= state &lt;&lt; 13;
+        state ^= state &gt;&gt; 7;
+        state ^= state &lt;&lt; 17;
+        (state &gt;&gt; 40) as f32 / (1u32 &lt;&lt; 24) as f32
+    };
+    (0..count).map(|_| (0..12).map(|_| uniform()).sum::&lt;f32&gt;() - 6.0).collect()
+}</code></pre>
+<pre><code class="language-text">pixel (32, 30)
+speed 0.5 pixels per frame
+score 10.6
+</code></pre>
+<p>The source is 1.5 times the noise in one frame, which is nothing: hundreds of
+pixels in every frame are brighter. Adding 40 frames along its path multiplies
+its light by 40 and the noise by only √40, so you’d expect a signal-to-noise
+ratio of 1.5 × √40, or 9.5. The noise under this source happened to add a
+little more.</p>
+<p>The pixel is where the source was at frame 20, because <code>moved</code> measures from
+there. You choose that reference time.</p>
+<h2 id="take-the-stars-out-first"><a class="header" href="#take-the-stars-out-first">Take the stars out first</a></h2>
+<p>Real frames have stars in them, thousands of times brighter than what you’re
+looking for. A trial motion that crosses one in a frame or two beats every
+asteroid in the field. So before you search, subtract everything that stays
+still, and mask what doesn’t subtract cleanly:</p>
+<pre><code class="language-rust ignore">// `bright` is a height above the sky. Star pixels over it are masked.
+fn prepare(frames: &amp;[Vec&lt;f32&gt;], bright: f32) -&gt; (Vec&lt;f32&gt;, Vec&lt;f32&gt;) {
+    // Remove each frame's sky level first, because it changes through the night.
+    let level: Vec&lt;Vec&lt;f32&gt;&gt; = frames
+        .iter()
+        .map(|frame| {
+            let sky = median(frame.clone());
+            frame.iter().map(|v| v - sky).collect()
+        })
+        .collect();
+    let pixels = level.first().map_or(0, Vec::len);
+    let still: Vec&lt;f32&gt; = (0..pixels)
+        .map(|i| median(level.iter().map(|frame| frame[i]).collect()))
+        .collect();
+
+    let (mut signal, mut weight) = (Vec::new(), Vec::new());
+    for frame in &amp;level {
+        let left: Vec&lt;f32&gt; = frame.iter().zip(&amp;still).map(|(v, s)| v - s).collect();
+        let sigma = 1.4826 * median(left.iter().map(|v| v.abs()).collect());
+        for (&amp;v, &amp;s) in left.iter().zip(&amp;still) {
+            let usable = v.is_finite() &amp;&amp; s &lt; bright;
+            let w = if usable { 1.0 / (sigma * sigma) } else { 0.0 };
+            signal.push(if usable { v * w } else { 0.0 });
+            weight.push(w);
+        }
+    }
+    (signal, weight)
+}
+
+// Skips NaN pixels, which registration often leaves at the borders.
+fn median(mut values: Vec&lt;f32&gt;) -&gt; f32 {
+    values.retain(|v| v.is_finite());
+    values.sort_by(f32::total_cmp);
+    let n = values.len();
+    if n == 0 {
+        return f32::NAN;
+    }
+    // Average the two middle values. Always taking the upper one would leave a
+    // small bias in every pixel, and a track adds it up.
+    (values[(n - 1) / 2] + values[n / 2]) / 2.0
+}</code></pre>
+<p><code>frames</code> holds registered images of the same size, each row by row. If haze or
+altitude dims some of them, scale them to the same star brightness first, or the
+stars won’t cancel.</p>
+<p>The median over time at each pixel is the part that stays still. An asteroid
+crosses any one pixel too quickly to change it. Bright stars leave noisy remains
+even after the subtraction, so pixels above <code>bright</code> get zero signal and zero
+weight, and tracks pass over them without counting them.</p>
+<p>Dividing by the noise variance σ² makes a noisy frame count for less. <code>search</code>
+adds up <code>signal</code> along a track and divides by the square root of the summed
+<code>weight</code>. With <code>value / σ²</code> and <code>1 / σ²</code> that’s the signal-to-noise ratio,
+whatever units your images are in.</p>
+<p>One step is left. A source’s light covers several pixels, but the search reads
+one pixel per frame. Gather the light first: convolve each frame’s <code>signal</code> with
+the point spread function (PSF), and its <code>weight</code> with the square of the PSF.
+Masked pixels then add nothing to their neighbors, and the PSF’s own scale
+cancels out.</p>
+<p>Here’s what each step does to a simulated field with 150 stars and 48 frames.
+The asteroid’s peak is 0.8 times the noise in one frame:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>After this step</th><th>Highest score</th><th>What it is</th></tr>
+</thead>
+<tbody>
+<tr><td>Sky level removed</td><td>13091.0</td><td>a bright star</td></tr>
+<tr><td>Median subtracted</td><td>230.4</td><td>remains of the same star</td></tr>
+<tr><td>Bright pixels masked</td><td>6.7</td><td>remains of another star</td></tr>
+<tr><td>Convolved with the PSF</td><td>8.1</td><td>the asteroid</td></tr>
+</tbody>
+</table>
+</div>
+<p>In 20 fields like this one, the asteroid had the highest score in 4 after the
+third step, and in all 20 after the last.</p>
+<h2 id="choose-the-motions-to-try"><a class="header" href="#choose-the-motions-to-try">Choose the motions to try</a></h2>
+<p>Space the trial velocities so that neighbors end up about a pixel apart at the
+ends of the run. In a 4-hour run timed from its middle, a step of 0.5 pixels per
+hour does that. Wider steps smear the source. Narrower ones cost time, because
+halving the step means four times as many velocities, and they give noise more
+chances to look like a source.</p>
+<p><code>search</code> takes whole-pixel offsets and doesn’t care where they came from. That
+keeps the motion model yours: straight lines, the curve Earth’s orbit adds, or
+an ephemeris all work.</p>
+<p>The count grows fast. Covering -11 to 11 pixels per hour on both axes at that
+step takes 2025 velocities, and adding up all 48 frames for each one repeats a
+lot of work, since similar motions barely differ over half an hour. A
+<code>TrackPlan</code> lets them share it:</p>
+<ul>
+<li><strong>Segments</strong> split the frames into a few stretches of time.</li>
+<li><strong>A group</strong> holds similar tracks. Its frames are summed once per segment,
+along the group’s own path.</li>
+<li><strong>Each track</strong> adds up those segment sums, each shifted to where the track is
+in that segment.</li>
+</ul>
+<p>This builds such a plan for straight lines:</p>
+<pre><code class="language-rust ignore">use celestial_images::track_stack::{Offset, TrackGroup, TrackPlan};
+
+const FRAMES_PER_SEGMENT: usize = 8;
+
+fn main() {
+    // 48 frames over 4 hours, timed from the middle of the run.
+    let times: Vec&lt;f64&gt; = (0..48).map(|f| 4.0 * (f as f64 / 47.0 - 0.5)).collect();
+
+    // Group centers every 2.5 pixels per hour, from -10 to 10 on both axes.
+    let mut centers = Vec::new();
+    for y in -4..=4 {
+        for x in -4..=4 {
+            centers.push((2.5 * f64::from(x), 2.5 * f64::from(y)));
+        }
+    }
+    let (plan, velocities) = straight_lines(&amp;times, &amp;centers);
+    println!("{} tracks in {} groups", velocities.len(), plan.groups.len());
+    println!("{} segments", plan.segment_count);
+}
+
+// Also returns the velocity of each track, indexed by track number.
+fn straight_lines(times: &amp;[f64], centers: &amp;[(f64, f64)]) -&gt; (TrackPlan, Vec&lt;(f64, f64)&gt;) {
+    let segments: Vec&lt;usize&gt; = (0..times.len()).map(|f| f / FRAMES_PER_SEGMENT).collect();
+    let middles: Vec&lt;f64&gt; = times
+        .chunks(FRAMES_PER_SEGMENT)
+        .map(|t| t.iter().sum::&lt;f64&gt;() / t.len() as f64)
+        .collect();
+    let mut velocities = Vec::new();
+    let mut groups = Vec::new();
+    for &amp;center in centers {
+        // The group's own path, shared by all of its tracks.
+        let frame_offsets = times
+            .iter()
+            .zip(&amp;segments)
+            .map(|(&amp;t, &amp;s)| {
+                let (at, from) = (moved(center, t), moved(center, middles[s]));
+                Offset { x: at.x - from.x, y: at.y - from.y }
+            })
+            .collect();
+        // 25 tracks, 0.5 pixels per hour apart, around the center.
+        let mut tracks = Vec::new();
+        for y in -2..=2 {
+            for x in -2..=2 {
+                let v = (center.0 + 0.5 * f64::from(x), center.1 + 0.5 * f64::from(y));
+                tracks.push(middles.iter().map(|&amp;t| moved(v, t)).collect());
+                velocities.push(v);
+            }
+        }
+        groups.push(TrackGroup { frame_offsets, tracks });
+    }
+    let plan = TrackPlan { segments, segment_count: middles.len(), groups };
+    (plan, velocities)
+}
+
+// Whole pixels moved in `t` hours at a velocity in pixels per hour.
+fn moved(velocity: (f64, f64), t: f64) -&gt; Offset {
+    Offset { x: (velocity.0 * t).round() as i32, y: (velocity.1 * t).round() as i32 }
+}</code></pre>
+<pre><code class="language-text">2025 tracks in 81 groups
+6 segments
+</code></pre>
+<p>On the simulated field, this plan took 44 ms on an M4 Max. One group per
+velocity, as in the first example, took 384 ms.</p>
+<p>The price is a little accuracy. Inside a segment, a track follows its group’s
+velocity instead of its own. Here they differ by at most 1 pixel per hour on
+each axis, which is 0.3 pixels by the end of a segment, and the asteroid scored
+8.1 instead of 8.5. Keep that drift well below the width of your PSF, with
+narrower groups or shorter segments.</p>
+<p>For frame <code>f</code> in segment <code>s</code>, the search reads the pixel at
+<code>start + track[s] + frame_offsets[f]</code>. Here <code>track[s]</code> moves from the reference
+position to the middle of the segment. All tracks in the group share the
+motion from there to frame <code>f</code>.</p>
+<h2 id="read-the-result"><a class="header" href="#read-the-result">Read the result</a></h2>
+<p><code>search</code> splits the region into square tiles and returns a <code>TileResult</code> for
+each. <code>score</code> and <code>track</code> hold the best score and the number of the track that
+reached it, for every start pixel in the tile, row by row. Tracks are numbered
+in plan order, so <code>velocities[track]</code> from the example above is the motion.</p>
+<p>One source lights up many entries, because nearby pixels and similar motions
+catch part of its light. Keep the highest score and drop its neighbors:</p>
+<pre><code class="language-rust ignore">use celestial_images::track_stack::TileResult;
+
+// Score, x, y and track number of each detection, best first.
+fn peaks(tiles: &amp;[TileResult], threshold: f32) -&gt; Vec&lt;(f32, usize, usize, u32)&gt; {
+    let mut found = Vec::new();
+    for tile in tiles {
+        for (i, (&amp;score, &amp;track)) in tile.score.iter().zip(&amp;tile.track).enumerate() {
+            if score &gt;= threshold {
+                found.push((score, tile.x + i % tile.width, tile.y + i / tile.width, track));
+            }
+        }
+    }
+    found.sort_by(|a, b| b.0.total_cmp(&amp;a.0));
+    let mut kept: Vec&lt;(f32, usize, usize, u32)&gt; = Vec::new();
+    for p in found {
+        if kept.iter().all(|k| k.1.abs_diff(p.1) &gt; 5 || k.2.abs_diff(p.2) &gt; 5) {
+            kept.push(p);
+        }
+    }
+    kept
+}</code></pre>
+<p>If two tracks tie, the first one wins. A pixel where nothing scores above zero
+has score 0 and track 0. The results don’t depend on the number of threads.</p>
+<h2 id="is-it-real"><a class="header" href="#is-it-real">Is it real?</a></h2>
+<p>Try enough pixels and motions, and noise alone will line up somewhere. The first
+example makes 86,016 tries: 4096 pixels times 21 speeds. Run 1000 times without
+the source, its highest score reached:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Score</th><th>Runs out of 1000</th></tr>
+</thead>
+<tbody>
+<tr><td>4.0</td><td>921</td></tr>
+<tr><td>4.5</td><td>228</td></tr>
+<tr><td>5.0</td><td>24</td></tr>
+<tr><td>5.5</td><td>1</td></tr>
+</tbody>
+</table>
+</div>
+<p>A score of 5 sounds safe, and here it’s a false alarm in about one field out of
+40. A larger search has more chances, so its threshold must be higher. Find
+yours the same way: simulate frames without a moving source, search them with
+the same plan and tiles, and record the highest score of each run. Real noise
+isn’t as tidy as this example’s, so match your observing times, masks,
+correlated noise and star remains as closely as you can.</p>
+<p>Three things that aren’t noise can also score high:</p>
+<ul>
+<li><strong>Star remains</strong> win at very low speeds, where a track stays on the star for
+most of the run. Leave out motions that cover less than a few PSF widths.</li>
+<li><strong>A cosmic ray or satellite</strong> needs only one frame. A single pixel at 50 times
+the noise gives every track through it a score of about 7 over 48 frames. Add
+up the winning track again with each segment left out in turn, and use the
+lowest score. In a test on 24 fields with one such pixel each, that removed
+all 50 false detections above 5. It also lost 11 of 95 real ones.</li>
+<li><strong>Hot pixels</strong> stay put on the sensor, so in registered frames they drift as
+the mount does, and look like a moving source. Remove them before you
+register.</li>
+</ul>
+<p>Searching your own frames in reverse time order is a cheaper check than a
+simulation, but only if your trial motions all point roughly one way. A source
+moving right looks like one moving left when time runs backwards, so a plan that
+covers both finds it again at full strength.</p>
+<h2 id="compare-tiles-with-scatter"><a class="header" href="#compare-tiles-with-scatter">Compare tiles with <code>scatter</code></a></h2>
+<p>Noise isn’t the same everywhere, and a score of 6 means less in a tile full of
+star remains. <code>scatter</code> estimates the noise of single track scores in a tile,
+before the best one is picked. It’s near 1 if the noise is independent from
+frame to frame and your weights describe it correctly. Divide a score by its
+tile’s <code>scatter</code> before you compare it with one from another tile. If you set a
+threshold on that ratio, simulate the ratio too.</p>
+<p>The estimate is the median absolute score times 1.4826, which equals the
+standard deviation for Gaussian noise centered on zero. Star remains aren’t
+centered on zero, so they raise it. So does a mistake in the preparation. When
+<code>median</code> above returned the upper of the two middle values instead of their
+average, <code>scatter</code> went from 1.00 to 1.30 on the simulated field.</p>
+<p>To stay fast, it samples every 16th track and every 7th pixel of the tile, both
+counted from 0. Check that those steps don’t line up with a pattern in your
+plan. If you list 32 directions around a circle at each speed, the sample only
+contains two of them, in opposite directions. In a tile whose width divides by
+7, it reads the same columns in every row. Changing the track order or the tile
+size can therefore change <code>scatter</code> while the scores stay the same.</p>
+<p><code>scatter</code> moves in steps of about 0.074, because the scores are counted in bins
+0.05 wide. Scores from 99.95 up share the last bin. If no sampled track has any
+weight, <code>scatter</code> is <code>None</code>.</p>
+<h2 id="pick-a-tile-size"><a class="header" href="#pick-a-tile-size">Pick a tile size</a></h2>
+<p>Tiles are searched in parallel, so use at least as many tiles as you have cores.
+The simulated field is 256 pixels square. On 16 cores it took 21 ms with
+64-pixel tiles, and 44 ms with 128-pixel tiles, because that makes only four.
+Very small tiles waste time on their borders, which each tile sums for itself:
+32-pixel tiles took 28 ms.</p>
+<p>A tile should also be at least as wide as the spread of a group’s tracks in any
+segment. If it isn’t, the search splits the group. The results are the same, but
+less work is shared.</p>
+<p>Working memory is capped at 1.5 GiB for each call. A 128-pixel tile with six
+segments takes about 13 MB, so you won’t notice the cap at that size. As tiles
+grow, fewer run at once, and a tile that doesn’t fit by itself is an error that
+gives the bytes it needs. The cap doesn’t cover the input, which is 8 bytes per
+pixel per frame, or the result, which is 8 bytes per pixel.</p>
+<h2 id="limits-3"><a class="header" href="#limits-3">Limits</a></h2>
+<ul>
+<li><strong>Slow sources subtract themselves.</strong> If a source stays within its own width
+for half the run, it ends up in the median. Use frames from a longer run.</li>
+<li><strong>Positions are whole pixels.</strong> Each frame is read up to half a pixel off on
+each axis, which costs the most light when the PSF is narrow.</li>
+<li><strong>Bad samples are errors.</strong> <code>search</code> checks the whole cube first. It rejects
+NaN, infinite values, negative weights, a signal where the weight is zero, and
+values too large to add up in <code>f32</code>. Tracks may leave the image, and the
+pixels outside count as masked.</li>
+<li><strong>Offsets are limited</strong> to 1,048,576 pixels on each axis.</li>
+<li><strong>The <code>parallel</code> feature is required.</strong> It’s on by default.</li>
+</ul>
+<h2 id="where-next-32"><a class="header" href="#where-next-32">Where next</a></h2>
+<ul>
+<li><a href="#open-and-save-images">Open and Save Images</a>: load the frames you want to
+search.</li>
+<li><a href="#pixels-and-sky-coordinates">Pixels and Sky Coordinates</a>: turn a detection’s
+pixel position into right ascension and declination.</li>
+<li><a href="#stretching-for-display">Stretching for Display</a>: look at the stacked frames by eye.</li>
+</ul>
+<div style="break-before: page; page-break-before: always;"></div>
 <h1 id="ser-video-files"><a class="header" href="#ser-video-files">SER Video Files</a></h1>
 <p>Planetary and lunar imaging records thousands of short frames, then stacks
 the sharpest ones. Capture programs save those frames as SER files: one
@@ -6590,7 +6965,7 @@ unaffected. It keeps reading the file it opened.</li>
 the file sits on a drive that may be unplugged while you read, use only the
 methods that copy, so a lost drive is an error and not a crash. To work on a
 file that may be rewritten in place, copy it first and open the copy.</p>
-<h2 id="where-next-32"><a class="header" href="#where-next-32">Where next</a></h2>
+<h2 id="where-next-33"><a class="header" href="#where-next-33">Where next</a></h2>
 <ul>
 <li><a href="#debayering">Debayering</a>: turn the frames of a color capture into RGB.</li>
 <li><a href="#stretching-for-display">Stretching for Display</a>: make a stacked result visible on
@@ -6666,7 +7041,7 @@ data.</li>
 <li><strong>Two command-line tools.</strong> <code>query-catalog</code> searches a file from the
 shell, and <code>forge</code> builds a new file from the survey data.</li>
 </ul>
-<h2 id="limits-3"><a class="header" href="#limits-3">Limits</a></h2>
+<h2 id="limits-4"><a class="header" href="#limits-4">Limits</a></h2>
 <ul>
 <li><strong>The catalog is thinned in crowded regions.</strong> Each patch of sky keeps a
 fixed number of its brightest stars. Away from the Milky Way that’s often
@@ -7958,7 +8333,7 @@ an order of 2 or more was chosen.</li>
 well as pixel to sky. Positions are ICRS, at the epoch of the image:
 catalog stars are moved by their proper motion from the catalog epoch,
 J2017.5, to the date in the header.</p>
-<h2 id="limits-4"><a class="header" href="#limits-4">Limits</a></h2>
+<h2 id="limits-5"><a class="header" href="#limits-5">Limits</a></h2>
 <ul>
 <li><strong>There is no blind solving.</strong> The solver searches around a position
 hint and a plate scale, and won’t search the whole sky. <a href="#hints-and-image-metadata">Hints and
@@ -8722,7 +9097,7 @@ Observation #61 is a weak outlier candidate.
 <p><code>INDAT</code> reads the file and prints it back. <code>USE</code> adds terms to the model at
 zero, and <code>FIT</code> fits them by least squares. Without <code>--plain</code>, <code>pointing</code>
 opens a full-screen UI that runs the same commands and adds plots beside them.</p>
-<h2 id="read-the-result"><a class="header" href="#read-the-result">Read the result</a></h2>
+<h2 id="read-the-result-1"><a class="header" href="#read-the-result-1">Read the result</a></h2>
 <p>Each row gives a term’s change in this fit, its value and its sigma, all in
 arcseconds. A term is measured when its value is several times its sigma. Here
 IH, ID, CH and ME are many sigma from zero. MA is at 2.5 sigma, so it’s
