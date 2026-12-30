@@ -1,6 +1,5 @@
 use super::stats::{mad, median_in_place, pixel_median};
-use super::DetectionError;
-use super::Pixel;
+use super::{DetectionError, Pixel};
 use rayon::prelude::*;
 
 /// Per-pixel background estimate across the image.
@@ -9,11 +8,13 @@ use rayon::prelude::*;
 /// f64, a row at a time. `noise` is the sigma-clipped standard deviation of the
 /// background residuals, used as an SNR denominator.
 #[derive(Debug, Clone)]
-pub(super) struct BackgroundMap {
+pub struct BackgroundMap {
     // The cell medians of each mesh row, interpolated along x: one value for each column of
     // the image.
     mesh_rows: Vec<f64>,
     grid: MeshGrid,
+    // The requested size, before MeshGrid clamps it to the image.
+    mesh_size: usize,
     /// Sigma-clipped standard deviation of background residuals.
     pub(super) noise: f64,
     /// Image width in pixels.
@@ -23,8 +24,57 @@ pub(super) struct BackgroundMap {
 }
 
 impl BackgroundMap {
-    // Writes the background of row `y` to `row`.
-    pub(super) fn fill_row(&self, y: usize, row: &mut [f64]) {
+    pub fn width(&self) -> usize {
+        self.width
+    }
+
+    pub fn height(&self) -> usize {
+        self.height
+    }
+
+    pub fn mesh_size(&self) -> usize {
+        self.mesh_size
+    }
+
+    pub fn noise(&self) -> f64 {
+        self.noise
+    }
+
+    pub fn fill_row(&self, y: usize, row: &mut [f64]) -> Result<(), DetectionError> {
+        if y >= self.height {
+            return Err(DetectionError::InvalidParameter {
+                name: "y",
+                reason: format!("row {y} is outside the image of height {}", self.height),
+            });
+        }
+        check_dimensions(row.len(), self.width, 1)?;
+        self.interpolate_row(y, row);
+        Ok(())
+    }
+
+    // Signed residuals in the original units. Blank pixels stay blank.
+    pub fn subtract_row<T: Pixel>(
+        &self,
+        y: usize,
+        pixels: &[T],
+        out: &mut [f64],
+    ) -> Result<(), DetectionError> {
+        check_dimensions(pixels.len(), self.width, 1)?;
+        self.fill_row(y, out)?;
+        for (cell, &pixel) in out.iter_mut().zip(pixels) {
+            let value = pixel.to_f64();
+            *cell = value - *cell;
+            if value.is_finite() && !cell.is_finite() {
+                return Err(DetectionError::NonFiniteStatistic {
+                    name: "background residual",
+                });
+            }
+        }
+        Ok(())
+    }
+
+    // Detection already knows the row and scratch space are in bounds.
+    pub(super) fn interpolate_row(&self, y: usize, row: &mut [f64]) {
         let (above, below, ty) = self.mesh_rows_around(y);
         for ((cell, &top), &bot) in row.iter_mut().zip(above).zip(below) {
             *cell = top + ty * (bot - top);
@@ -65,7 +115,7 @@ impl BackgroundMap {
 /// [`DetectionError::NoFinitePixels`] when every pixel is NaN or infinite, and
 /// [`DetectionError::NonFiniteStatistic`] when the background or its noise overflows.
 /// A `mesh_size` larger than both image dimensions gives a single mesh cell.
-pub(super) fn estimate_background<T: Pixel>(
+pub fn estimate_background<T: Pixel>(
     image: &[T],
     width: usize,
     height: usize,
@@ -78,6 +128,7 @@ pub(super) fn estimate_background<T: Pixel>(
     let mut background = BackgroundMap {
         mesh_rows: interpolate_mesh_rows(&mesh, width, &grid),
         grid,
+        mesh_size,
         noise: 0.0,
         width,
         height,
@@ -94,12 +145,23 @@ pub(super) fn estimate_background<T: Pixel>(
     Ok(background)
 }
 
-fn check_geometry(
+pub(super) fn check_geometry(
     len: usize,
     width: usize,
     height: usize,
     mesh_size: usize,
 ) -> Result<(), DetectionError> {
+    check_dimensions(len, width, height)?;
+    if mesh_size == 0 {
+        return Err(DetectionError::InvalidParameter {
+            name: "mesh_size",
+            reason: "must be at least 1".to_string(),
+        });
+    }
+    Ok(())
+}
+
+fn check_dimensions(len: usize, width: usize, height: usize) -> Result<(), DetectionError> {
     let expected = width.checked_mul(height);
     if width == 0 || height == 0 || expected.is_none() {
         return Err(DetectionError::InvalidDimensions { width, height });
@@ -110,12 +172,6 @@ fn check_geometry(
             height,
             expected,
             actual: len,
-        });
-    }
-    if mesh_size == 0 {
-        return Err(DetectionError::InvalidParameter {
-            name: "mesh_size",
-            reason: "must be at least 1".to_string(),
         });
     }
     Ok(())
@@ -240,7 +296,7 @@ fn finite_residuals<T: Pixel>(image: &[T], background: &BackgroundMap) -> Vec<f6
         .zip(image.par_chunks(width))
         .enumerate()
         .for_each(|(y, (row, pixels))| {
-            background.fill_row(y, row);
+            background.interpolate_row(y, row);
             for (residual, &px) in row.iter_mut().zip(pixels) {
                 *residual = px.to_f64() - *residual;
             }
@@ -375,7 +431,7 @@ mod tests {
     fn full_map(bg: &BackgroundMap) -> Vec<f64> {
         let mut map = vec![0.0; bg.width * bg.height];
         for (y, row) in map.chunks_mut(bg.width).enumerate() {
-            bg.fill_row(y, row);
+            bg.fill_row(y, row).unwrap();
         }
         map
     }

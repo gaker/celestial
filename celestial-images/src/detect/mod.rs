@@ -12,7 +12,7 @@
 //! let stars = find_bright_stars(&image, 4656, 3520, &DetectionParams::default())?;
 //! ```
 
-mod background;
+pub mod background;
 mod centroid;
 mod components;
 mod dedup;
@@ -204,17 +204,54 @@ pub fn find_bright_stars<T: Pixel>(
         t.elapsed(),
         bg.noise
     );
+    Ok(detect(image, &bg, params))
+}
+
+// Reuse the map and noise of this same, unchanged frame. Geometry and mesh size
+// can be checked here, but the model does not retain a copy of the pixels.
+pub fn find_bright_stars_with_background<T: Pixel>(
+    image: &[T],
+    width: usize,
+    height: usize,
+    params: &DetectionParams,
+    bg: &BackgroundMap,
+) -> Result<Vec<DetectedStar>, DetectionError> {
+    check_params(params)?;
+    background::check_geometry(image.len(), width, height, params.mesh_size)?;
+    if (width, height) != (bg.width, bg.height) {
+        return Err(DetectionError::InvalidParameter {
+            name: "background",
+            reason: format!("expected {width}x{height}, got {}x{}", bg.width, bg.height),
+        });
+    }
+    if params.mesh_size != bg.mesh_size() {
+        return Err(DetectionError::InvalidParameter {
+            name: "mesh_size",
+            reason: format!("must match the background mesh size of {}", bg.mesh_size()),
+        });
+    }
+    if !image.iter().any(|v| v.to_f64().is_finite()) {
+        return Err(DetectionError::NoFinitePixels);
+    }
+    Ok(detect(image, bg, params))
+}
+
+fn detect<T: Pixel>(
+    image: &[T],
+    bg: &BackgroundMap,
+    params: &DetectionParams,
+) -> Vec<DetectedStar> {
     // A noise of 0 means every finite residual is equal (or at most one pixel is
     // finite), so no pixel stands above the background. Returning here also keeps the
     // SNR from dividing by 0.
     if bg.noise == 0.0 {
-        return Ok(Vec::new());
+        return Vec::new();
     }
 
-    let regions = find_regions(image, &bg, params);
-    let settings = centroid_settings(image, &bg, params);
-    let stars = centroid_regions(image, &bg, &regions, &settings, params.max_saturated_pixels);
-    Ok(brightest_first(stars, params.min_spacing))
+    let regions = find_regions(image, bg, params);
+    let settings = centroid_settings(image, bg, params);
+    let stars = centroid_regions(image, bg, &regions, &settings, params.max_saturated_pixels);
+    brightest_first(stars, params.min_spacing)
 }
 
 fn centroid_settings<T: Pixel>(
@@ -223,9 +260,9 @@ fn centroid_settings<T: Pixel>(
     params: &DetectionParams,
 ) -> CentroidSettings {
     CentroidSettings {
-        saturation_limit: params
-            .saturation_adu
-            .unwrap_or_else(|| estimate_saturation(image, bg.width, |y, row| bg.fill_row(y, row))),
+        saturation_limit: params.saturation_adu.unwrap_or_else(|| {
+            estimate_saturation(image, bg.width, |y, row| bg.interpolate_row(y, row))
+        }),
         min_snr: params.min_snr,
         allow_clustered: params.allow_clustered,
         background_noise: bg.noise,

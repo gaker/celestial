@@ -171,7 +171,7 @@ impl<'a, T: Pixel> HighpassRows<'a, T> {
     // The positive part of each pixel minus its background.
     fn subtract(&mut self, y: usize) {
         let w = self.bg.width;
-        self.bg.fill_row(y, &mut self.background);
+        self.bg.interpolate_row(y, &mut self.background);
         let pixels = &self.image[y * w..(y + 1) * w];
         let out = self.subtracted.row_mut(y);
         for ((cell, &px), &bg) in out.iter_mut().zip(pixels).zip(&self.background) {
@@ -410,7 +410,7 @@ mod tests {
         let mut background = vec![0.0; w];
         let mut subtracted = Vec::new();
         for (y, pixels) in image.chunks(w).enumerate() {
-            bg.fill_row(y, &mut background);
+            bg.fill_row(y, &mut background).unwrap();
             let above = pixels.iter().zip(&background);
             subtracted.extend(above.map(|(&v, &b)| ((v as f64 - b) as f32).max(0.0)));
         }
