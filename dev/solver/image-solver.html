@@ -36,10 +36,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-d1f3e758.js";
+            window.path_to_searchindex_js = "../searchindex-b154f221.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-be462202.js"></script>
+        <script src="../toc-85841930.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -213,7 +213,10 @@ starts. The output directory is created if it doesn’t exist.</p>
 prints one line that starts with <code>Error:</code>. <a href="./troubleshooting.html">When Solving
 Fails</a> explains each message.</p>
 <p><code>RUST_LOG</code> overrides the log level, for example <code>RUST_LOG=info</code> for the
-stage timings without the debug lines.</p>
+stage timings without the debug lines. Detector log targets moved from
+<code>celestial_solver::detect</code> to <code>celestial_images::detect</code>. To include both
+detection and solving in a module filter, use
+<code>RUST_LOG=celestial_images::detect=debug,celestial_solver=debug</code>.</p>
 <h2 id="the-report"><a class="header" href="#the-report">The report</a></h2>
 <p>The report for the M106 frame is on <a href="./first-solve.html#solve-from-the-command-line">Solve Your First
 Image</a>. Its lines, in order:</p>

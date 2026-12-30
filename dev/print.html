@@ -37,10 +37,10 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-d1f3e758.js";
+            window.path_to_searchindex_js = "searchindex-b154f221.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-be462202.js"></script>
+        <script src="toc-85841930.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -225,7 +225,7 @@ fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
 <tr><td><code>celestial-coords</code></td><td>move positions through ICRS, GCRS, CIRS, TIRS and ITRS to hour angle and azimuth/elevation</td></tr>
 <tr><td><code>celestial-ephemeris</code></td><td>compute Sun, Moon and planet positions from VSOP2013 and ELP/MPP02, or read JPL SPK kernels</td></tr>
 <tr><td><code>celestial-wcs</code></td><td>convert between pixel and sky coordinates with FITS WCS headers</td></tr>
-<tr><td><code>celestial-images</code></td><td>read and write FITS, XISF, SER, PNG and TIFF</td></tr>
+<tr><td><code>celestial-images</code></td><td>read and write FITS, XISF, SER, PNG and TIFF, find stars and measure backgrounds</td></tr>
 <tr><td><code>celestial-catalog</code></td><td>run cone searches on a Gaia DR4 and Hipparcos star catalog</td></tr>
 <tr><td><code>celestial-solver</code></td><td>plate-solve an image and write the WCS solution back to its header</td></tr>
 <tr><td><code>celestial-pointing</code></td><td>fit and apply pointing models for equatorial mounts</td></tr>
@@ -6465,6 +6465,105 @@ stretch it.</li>
 work on.</li>
 </ul>
 <div style="break-before: page; page-break-before: always;"></div>
+<h1 id="find-stars-and-measure-the-background"><a class="header" href="#find-stars-and-measure-the-background">Find Stars and Measure the Background</a></h1>
+<p>To measure star positions without a catalog or a plate solve, open a
+single-channel image and pass it to <code>find_bright_stars_in_image</code>. This
+uses the same detector as the <a href="#how-solving-works">plate solver</a>.
+The <code>detect</code> module needs the <code>parallel</code> feature, enabled by default.</p>
+<pre><code class="language-rust ignore">use celestial_images::detect::{find_bright_stars_in_image, DetectionParams};
+use celestial_images::formats::image::Image;
+
+fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
+    let path = std::env::args_os().nth(1).ok_or("expected an image path")?;
+    let image = Image::open(path)?;
+    let stars = find_bright_stars_in_image(&amp;image, &amp;DetectionParams::default())?;
+
+    println!("{} stars", stars.len());
+    for star in stars.iter().take(5) {
+        println!(
+            "({:.2}, {:.2})  flux {:.3}  SNR {:.1}",
+            star.x, star.y, star.flux, star.snr
+        );
+    }
+    Ok(())
+}</code></pre>
+<p>Run the example from the workspace root on the Cygnus Wall cutout.</p>
+<pre><code class="language-sh">cargo run -p celestial-images --example detect -- celestial-images/test_data/cygnus.fit
+</code></pre>
+<p>The detector finds 66 stars in this cutout. The first is at (322.12, 176.43).
+Positions refer to the pixels as stored in the image. The first pixel
+center is (0, 0), x increases along a row and y increases down the rows.
+Add 1 to each coordinate for FITS pixel centers.</p>
+<p>Each <code>DetectedStar</code> gives the centroid, flux above the local background,
+peak signal-to-noise ratio, saturation flag and count, and the background
+measured around that star. Stars come in descending order of flux.
+The detector starts at a brightness-weighted center and refines it with a
+Gaussian window that adapts to the star’s width. It keeps the starting
+position if the window reaches an edge or a blank pixel, or fails to settle.</p>
+<h2 id="start-with-camera-pixels"><a class="header" href="#start-with-camera-pixels">Start with camera pixels</a></h2>
+<p>For a row-major slice, pass its width and height directly. This works
+with signed and unsigned integers of 8, 16, 32 or 64 bits and with
+<code>f32</code> and <code>f64</code>. Both entry points work in the original sample units.</p>
+<pre><code class="language-rust ignore">use celestial_images::detect::{find_bright_stars, DetectionParams};
+
+let params = DetectionParams {
+    min_snr: 8.0,
+    min_spacing: 15.0,
+    ..DetectionParams::default()
+};
+let stars = find_bright_stars(&amp;pixels, width, height, &amp;params)?;</code></pre>
+<p>The defaults require a peak at least 5 times the noise above the local
+background and drop a fainter detection within 20 pixels of a brighter
+one. The example raises the threshold and lets closer pairs through.</p>
+<h2 id="use-the-same-background-twice"><a class="header" href="#use-the-same-background-twice">Use the same background twice</a></h2>
+<p>To inspect a gradient or try different detection settings, estimate the
+background once. Each mesh cell is 64 pixels on a side by default. The
+model interpolates the cell medians and measures noise from the
+sigma-clipped residuals across the frame. This noise sets a floor for
+the noise measured around each star.</p>
+<pre><code class="language-rust ignore">use celestial_images::detect::background::estimate_background;
+use celestial_images::detect::{find_bright_stars_with_background, DetectionParams};
+
+let mut params = DetectionParams::default();
+let bg = estimate_background(&amp;pixels, width, height, params.mesh_size)?;
+println!("{} x {} pixels, noise {}", bg.width(), bg.height(), bg.noise());
+
+let y = height / 2;
+let mut row = vec![0.0; width];
+bg.fill_row(y, &amp;mut row)?;
+println!("Sky at the center pixel is {}", row[width / 2]);
+
+let samples = &amp;pixels[y * width..(y + 1) * width];
+bg.subtract_row(y, samples, &amp;mut row)?;
+println!("Signal above sky is {}", row[width / 2]);
+
+for threshold in [5.0, 8.0] {
+    params.min_snr = threshold;
+    let stars = find_bright_stars_with_background(&amp;pixels, width, height, &amp;params, &amp;bg)?;
+    println!("{} stars at SNR {threshold} or higher", stars.len());
+}</code></pre>
+<p>Both row methods take a zero-based row number and require exactly
+<code>bg.width()</code> samples in each buffer. The output is <code>f64</code>. Subtraction
+keeps negative residuals and leaves non-finite samples blank.</p>
+<p><strong>Pass the original, unchanged frame to detection.</strong> Detection subtracts
+the model internally. It checks the dimensions, buffer length and exact
+requested <code>mesh_size</code>, even when two mesh sizes would both give one cell.
+It cannot tell whether the pixels changed. Estimate a new model after
+editing the frame or changing the mesh size.</p>
+<h2 id="empty-results-and-errors"><a class="header" href="#empty-results-and-errors">Empty results and errors</a></h2>
+<p>A flat image or a frame with no qualifying stars gives an empty vector.
+A plate solve needs stars and reports <code>SolveError::NoStars</code> in that case.
+The detector skips non-finite pixels and returns
+<code>DetectionError::NoFinitePixels</code> when all pixels are blank. It expects
+exactly <code>width * height</code> samples, so an RGB buffer gives
+<code>DetectionError::BufferLength</code>. Select a single plane before detection.</p>
+<p>The module <code>celestial_solver::detect</code> still exports <code>DetectionParams</code>,
+<code>DetectedStar</code> and <code>pixel::Pixel</code>. They are the same types and trait as
+in <code>celestial_images::detect</code>. The solver’s <code>find_bright_stars</code> continues
+to return <code>SolveError</code> on failure. Pass a star list from either crate to
+<a href="#solving-from-a-list-of-stars"><code>solve_stars</code></a> to skip
+detection during a solve.</p>
+<div style="break-before: page; page-break-before: always;"></div>
 <h1 id="find-moving-sources-with-shift-and-stack"><a class="header" href="#find-moving-sources-with-shift-and-stack">Find Moving Sources with Shift-and-Stack</a></h1>
 <p>Average fifty registered frames and the stars get cleaner, but an asteroid
 disappears. It’s on a different pixel in each frame, so averaging spreads its
@@ -8211,9 +8310,11 @@ fit if it fails.</li>
 “Astrometry.net: Blind astrometric calibration of arbitrary astronomical
 images” (AJ 139, 1782).</p>
 <h2 id="finding-the-stars"><a class="header" href="#finding-the-stars">Finding the stars</a></h2>
-<p>Detection has to find stars and only stars. Hot pixels, nebulosity,
-galaxy cores and gradients from the moon all stand above the background
-too, and each false star is noise for the matcher.</p>
+<p>The solver calls the <a href="#find-stars-and-measure-the-background">star detector in celestial-images</a>.
+You can run that step on its own to inspect the stars or the background.</p>
+<p>Hot pixels, nebulosity, galaxy cores and gradients from the moon all
+stand above the background too, and each false star is noise for the
+matcher.</p>
 <p>The detector first models the background on a grid of 64-pixel cells, so a
 gradient across the frame doesn’t read as signal. It then builds a
 structure map: the image minus a smoothed copy of itself, which keeps
@@ -8222,12 +8323,12 @@ of that map become candidates. Regions under 5 pixels are hot pixels or
 cosmic rays, regions over 2000 pixels are nebulae or galaxies, and both are
 dropped. So are regions within 5 pixels of the edge, whose light is cut
 off.</p>
-<p>Each surviving region gets a centroid, a sub-pixel position from the
-pixel values above the local background. A star needs a signal-to-noise
-ratio of at least 5, and a fainter detection within 20 pixels of a
-brighter one is dropped as a duplicate. Stars with large saturated cores
-are rejected, because their centroids are poor. The output is a list
-sorted by flux, brightest first.</p>
+<p>For each surviving region the detector refines a brightness-weighted
+center with a Gaussian window as wide as the star. A star needs a
+signal-to-noise ratio of at least 5, and a fainter detection within
+20 pixels of a brighter one is dropped as a duplicate. Stars with large
+saturated cores are rejected because their centroids are poor. The
+output is a list sorted by flux, brightest first.</p>
 <p>Detection works on whatever pixel type the file holds: 8-bit and 16-bit
 camera frames and 32-bit float stacks all solve without conversion.</p>
 <h2 id="matching-star-patterns"><a class="header" href="#matching-star-patterns">Matching star patterns</a></h2>
@@ -8494,11 +8595,12 @@ ignored.</p>
 <p>The <code>image-solver</code> command has no flags for the position or the epoch, so
 an image without them in its header needs the library.</p>
 <h2 id="solving-from-a-list-of-stars"><a class="header" href="#solving-from-a-list-of-stars">Solving from a list of stars</a></h2>
-<p>If your program has its own star detector, or no longer has the pixels,
-pass the stars to <code>solve_stars</code> instead of an image. It skips the
-solver’s detector, and the rest of the solve is the same:</p>
+<p>If you already <a href="#find-stars-and-measure-the-background">detected stars with celestial-images</a>,
+pass that list directly to <code>solve_stars</code>. It skips detection and runs the
+rest of the solve as usual. You can also supply positions from your own
+detector.</p>
 <pre><code class="language-rust ignore">use celestial_catalog::query::catalog::Catalog;
-use celestial_solver::detect::DetectedStar;
+use celestial_images::detect::DetectedStar;
 use celestial_solver::error::SolveError;
 use celestial_solver::metadata::image_metadata::ImageMetadata;
 use celestial_solver::solve::{solve_stars, SolveParams, SolveResult};
@@ -8858,7 +8960,10 @@ starts. The output directory is created if it doesn’t exist.</p>
 prints one line that starts with <code>Error:</code>. <a href="#when-solving-fails">When Solving
 Fails</a> explains each message.</p>
 <p><code>RUST_LOG</code> overrides the log level, for example <code>RUST_LOG=info</code> for the
-stage timings without the debug lines.</p>
+stage timings without the debug lines. Detector log targets moved from
+<code>celestial_solver::detect</code> to <code>celestial_images::detect</code>. To include both
+detection and solving in a module filter, use
+<code>RUST_LOG=celestial_images::detect=debug,celestial_solver=debug</code>.</p>
 <h2 id="the-report"><a class="header" href="#the-report">The report</a></h2>
 <p>The report for the M106 frame is on <a href="#solve-from-the-command-line">Solve Your First
 Image</a>. Its lines, in order:</p>
@@ -10543,6 +10648,15 @@ Graph written to scatter.svg
 <h1 id="changelog"><a class="header" href="#changelog">Changelog</a></h1>
 <p>Changes in each release, newest first. Every crate in the workspace shares one
 version, so one entry covers all of them.</p>
+<h2 id="unreleased"><a class="header" href="#unreleased">Unreleased</a></h2>
+<h3 id="celestial-images"><a class="header" href="#celestial-images">celestial-images</a></h3>
+<ul>
+<li>The default <code>parallel</code> feature now includes <code>detect</code>. Find stars in an <code>Image</code> or a pixel slice, read or subtract rows of the spatial background, and reuse the model when changing detection thresholds on the same frame.</li>
+</ul>
+<h3 id="celestial-solver"><a class="header" href="#celestial-solver">celestial-solver</a></h3>
+<ul>
+<li>The solver uses the detector in celestial-images. Existing <code>celestial_solver::detect</code> imports and <code>SolveError</code> variants still work. Detector log targets moved to <code>celestial_images::detect</code>.</li>
+</ul>
 <h2 id="050---2026-12-09"><a class="header" href="#050---2026-12-09">[0.5.0] - 2026-12-09</a></h2>
 <p>This release moves the star catalog from Gaia DR3 to Gaia DR4. The published catalogs are DR4 builds at epoch J2017.5. Only celestial-coords, celestial-catalog and celestial-solver changed. The other crates move to 0.5.0 because every crate shares one version.</p>
 <p>CI now runs clippy and the tests for every crate on Linux and Windows, with all features enabled.</p>
@@ -10561,13 +10675,13 @@ version, so one entry covers all of them.</p>
 <li><code>forge ingest-hipparcos</code> propagates Hipparcos stars to J2017.5 and links them to DR4 sources through ESA’s Dr3Neighbourhood table. Pass its directory with <code>--dr3-neighbourhood</code>.</li>
 <li><code>--allow-partial-sky</code> and <code>--no-concat</code> allow missing files only. Repeated files and overlapping sky regions are an error.</li>
 </ul>
-<h3 id="celestial-solver"><a class="header" href="#celestial-solver">celestial-solver</a></h3>
+<h3 id="celestial-solver-1"><a class="header" href="#celestial-solver-1">celestial-solver</a></h3>
 <ul>
 <li>The solve report prints <code>Reference catalog ........ Gaia - Celestial Catalog v0.5.0</code>, without a Gaia release, because the solve result does not record which release built the catalog.</li>
 </ul>
 <h2 id="040---2026-12-09"><a class="header" href="#040---2026-12-09">[0.4.0] - 2026-12-09</a></h2>
 <p>This release adds FITS image extensions, multi-image reads and image orientation to celestial-images. Only celestial-images changed. The other crates move to 0.4.0 because every crate shares one version.</p>
-<h3 id="celestial-images"><a class="header" href="#celestial-images">celestial-images</a></h3>
+<h3 id="celestial-images-1"><a class="header" href="#celestial-images-1">celestial-images</a></h3>
 <ul>
 <li><strong>Breaking:</strong> <code>Image</code> has a private field, and <code>xisf::header::image_info::ImageInfo</code> has a new public field, <code>id</code>. Code that builds either with a struct literal no longer compiles.</li>
 <li><strong>Breaking:</strong> <code>Image::open</code> returns an error for a FITS file whose <code>ROWORDER</code> is neither <code>'TOP-DOWN'</code> nor <code>'BOTTOM-UP'</code>.</li>
@@ -10585,7 +10699,7 @@ version, so one entry covers all of them.</p>
 </ul>
 <h2 id="030---2026-11-30"><a class="header" href="#030---2026-11-30">[0.3.0] - 2026-11-30</a></h2>
 <p>This release speeds up SER frame reads on captures that aren’t in the page cache yet. Only celestial-images changed. The other crates move to 0.3.0 because every crate shares one version.</p>
-<h3 id="celestial-images-1"><a class="header" href="#celestial-images-1">celestial-images</a></h3>
+<h3 id="celestial-images-2"><a class="header" href="#celestial-images-2">celestial-images</a></h3>
 <ul>
 <li><strong>Breaking:</strong> <code>ImageError</code>, <code>FitsError</code>, <code>XisfError</code> and <code>SerError</code> are <code>#[non_exhaustive]</code>, so a <code>match</code> on them needs a wildcard arm. Later variants won’t break callers.</li>
 <li><strong>Breaking:</strong> <code>SerError</code> has a new variant, <code>RowsOutOfBounds</code>, returned when a row range is reversed or ends past the frame height.</li>
@@ -10891,7 +11005,7 @@ version, so one entry covers all of them.</p>
 <li>In a terminal, the <code>pointing</code> binary opens a full-screen UI with residual graphs, model and observation tabs, point masking, and a cancellable <code>FAUTO</code>. <code>--plain</code> gives a line editor, and a script path or stdin runs a script. The shell adds <code>APPEND</code>, <code>FLIST</code>, <code>LOO</code>, <code>G</code>, <code>INPRO</code>/<code>CALL</code> procedures and <code>GC</code> (SVG output). It drops <code>ADJUST</code>, <code>APPLY</code>, <code>CHAIN</code>, <code>CLIST</code>, <code>CORRECT</code>, <code>GDEC</code>, <code>GHA</code>, <code>GHYST</code>, <code>GMAP</code>, <code>LST</code>, <code>OPTIMAL</code>, <code>OUTL</code>, <code>PARALLEL</code>, <code>PREDICT</code>, <code>RESET</code> and <code>SHOW</code>.</li>
 <li>Add a <code>serde</code> feature. Drop the dependencies on <code>nalgebra</code>, <code>regex</code>, <code>rayon</code>, <code>bitflags</code>, <code>dirs</code>, <code>plotters</code> and <code>textplots</code>. Without <code>cli</code>, the library depends only on the celestial crates, <code>libm</code> and <code>thiserror</code>.</li>
 </ul>
-<h3 id="celestial-images-2"><a class="header" href="#celestial-images-2">celestial-images</a></h3>
+<h3 id="celestial-images-3"><a class="header" href="#celestial-images-3">celestial-images</a></h3>
 <ul>
 <li><strong>Breaking:</strong> The crate root and the module files no longer re-export anything. Import each type from the module that defines it, for example <code>celestial_images::formats::image::Image</code>, <code>celestial_images::fits::io::reader::FitsFile</code> or <code>celestial_images::xisf::reader::XisfFile</code>. <code>formats::unified</code> is split into <code>formats::{image, astro_image, pixel_data, format, kind}</code>.</li>
 <li><strong>Breaking:</strong> Removed <code>ImageWriter</code>, <code>TelescopeParams</code>, <code>formats::ImageInfo</code>, <code>FitsWriter</code>, <code>KeywordBuilder</code>, <code>FrameType</code>, <code>FitsImage</code>, <code>WcsInfo</code>, <code>HeaderParser</code>, <code>HeaderCard</code> and <code>Header::get_keyword_value</code>. Also removed: the <code>ricecomp</code> and <code>fits::util</code> modules, <code>compress_tile</code>, <code>decompress_tile</code>, the typed <code>read_column_*</code> table readers, <code>XisfFile::header</code>, <code>XisfFile::read_image_data</code>, <code>XisfFile::fits_keywords</code>, <code>XisfWriter::set_fits_keyword</code> and <code>wcs_to_xisf_properties</code>. Write files with <code>Image::save</code>, <code>Image::save_fits_compressed</code> or <code>AstroImage</code>. Set capture metadata with their <code>exposure</code>, <code>gain</code>, <code>filter</code>, <code>object</code> and <code>date_obs</code> setters. Read values with <code>Header::get</code>, table columns with <code>get_column_values</code>, and XISF pixels with <code>read_image_data_typed</code>. The <code>simd</code> feature is removed.</li>
@@ -10949,7 +11063,7 @@ version, so one entry covers all of them.</p>
 <li>Drop the <code>celestial-coords</code>, <code>memmap2</code> and <code>chrono</code> dependencies, and add <code>thiserror</code> and <code>wide</code>. The <code>serde</code> feature only enables <code>serde</code> in celestial-core and celestial-time.</li>
 <li>In <code>vsop2013-gen</code> and <code>elpmpp02-gen</code> (feature <code>cli</code>), <code>--threshold</code> defaults to each shipped table’s cut. <code>vsop2013-gen</code> used to require it. <code>elpmpp02-gen</code> used to default to 1e-5 while the shipped table used 1e-3. Generated tables record the command that produced them.</li>
 </ul>
-<h3 id="celestial-solver-1"><a class="header" href="#celestial-solver-1">celestial-solver</a></h3>
+<h3 id="celestial-solver-2"><a class="header" href="#celestial-solver-2">celestial-solver</a></h3>
 <ul>
 <li>First release. <code>celestial-solver</code> plate-solves an astronomical image. It takes a <code>celestial_images</code> <code>Image</code> and a <code>celestial_catalog</code> <code>Catalog</code>, and returns the image’s WCS. The WCS is a TAN projection, with SIP distortion when the fit selects it. A solve needs a position hint and a plate scale, because the solver does not search the whole sky.</li>
 <li><code>celestial_solver::solve::solve(&amp;image, &amp;catalog).run()</code> returns a <code>SolveResult</code> or a <code>SolveError</code>. The solver reads three things from the FITS or XISF header:

@@ -36,10 +36,10 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-d1f3e758.js";
+            window.path_to_searchindex_js = "searchindex-b154f221.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-be462202.js"></script>
+        <script src="toc-85841930.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -178,6 +178,15 @@
                         <h1 id="changelog"><a class="header" href="#changelog">Changelog</a></h1>
 <p>Changes in each release, newest first. Every crate in the workspace shares one
 version, so one entry covers all of them.</p>
+<h2 id="unreleased"><a class="header" href="#unreleased">Unreleased</a></h2>
+<h3 id="celestial-images"><a class="header" href="#celestial-images">celestial-images</a></h3>
+<ul>
+<li>The default <code>parallel</code> feature now includes <code>detect</code>. Find stars in an <code>Image</code> or a pixel slice, read or subtract rows of the spatial background, and reuse the model when changing detection thresholds on the same frame.</li>
+</ul>
+<h3 id="celestial-solver"><a class="header" href="#celestial-solver">celestial-solver</a></h3>
+<ul>
+<li>The solver uses the detector in celestial-images. Existing <code>celestial_solver::detect</code> imports and <code>SolveError</code> variants still work. Detector log targets moved to <code>celestial_images::detect</code>.</li>
+</ul>
 <h2 id="050---2026-12-09"><a class="header" href="#050---2026-12-09">[0.5.0] - 2026-12-09</a></h2>
 <p>This release moves the star catalog from Gaia DR3 to Gaia DR4. The published catalogs are DR4 builds at epoch J2017.5. Only celestial-coords, celestial-catalog and celestial-solver changed. The other crates move to 0.5.0 because every crate shares one version.</p>
 <p>CI now runs clippy and the tests for every crate on Linux and Windows, with all features enabled.</p>
@@ -196,13 +205,13 @@ version, so one entry covers all of them.</p>
 <li><code>forge ingest-hipparcos</code> propagates Hipparcos stars to J2017.5 and links them to DR4 sources through ESA’s Dr3Neighbourhood table. Pass its directory with <code>--dr3-neighbourhood</code>.</li>
 <li><code>--allow-partial-sky</code> and <code>--no-concat</code> allow missing files only. Repeated files and overlapping sky regions are an error.</li>
 </ul>
-<h3 id="celestial-solver"><a class="header" href="#celestial-solver">celestial-solver</a></h3>
+<h3 id="celestial-solver-1"><a class="header" href="#celestial-solver-1">celestial-solver</a></h3>
 <ul>
 <li>The solve report prints <code>Reference catalog ........ Gaia - Celestial Catalog v0.5.0</code>, without a Gaia release, because the solve result does not record which release built the catalog.</li>
 </ul>
 <h2 id="040---2026-12-09"><a class="header" href="#040---2026-12-09">[0.4.0] - 2026-12-09</a></h2>
 <p>This release adds FITS image extensions, multi-image reads and image orientation to celestial-images. Only celestial-images changed. The other crates move to 0.4.0 because every crate shares one version.</p>
-<h3 id="celestial-images"><a class="header" href="#celestial-images">celestial-images</a></h3>
+<h3 id="celestial-images-1"><a class="header" href="#celestial-images-1">celestial-images</a></h3>
 <ul>
 <li><strong>Breaking:</strong> <code>Image</code> has a private field, and <code>xisf::header::image_info::ImageInfo</code> has a new public field, <code>id</code>. Code that builds either with a struct literal no longer compiles.</li>
 <li><strong>Breaking:</strong> <code>Image::open</code> returns an error for a FITS file whose <code>ROWORDER</code> is neither <code>'TOP-DOWN'</code> nor <code>'BOTTOM-UP'</code>.</li>
@@ -220,7 +229,7 @@ version, so one entry covers all of them.</p>
 </ul>
 <h2 id="030---2026-11-30"><a class="header" href="#030---2026-11-30">[0.3.0] - 2026-11-30</a></h2>
 <p>This release speeds up SER frame reads on captures that aren’t in the page cache yet. Only celestial-images changed. The other crates move to 0.3.0 because every crate shares one version.</p>
-<h3 id="celestial-images-1"><a class="header" href="#celestial-images-1">celestial-images</a></h3>
+<h3 id="celestial-images-2"><a class="header" href="#celestial-images-2">celestial-images</a></h3>
 <ul>
 <li><strong>Breaking:</strong> <code>ImageError</code>, <code>FitsError</code>, <code>XisfError</code> and <code>SerError</code> are <code>#[non_exhaustive]</code>, so a <code>match</code> on them needs a wildcard arm. Later variants won’t break callers.</li>
 <li><strong>Breaking:</strong> <code>SerError</code> has a new variant, <code>RowsOutOfBounds</code>, returned when a row range is reversed or ends past the frame height.</li>
@@ -526,7 +535,7 @@ version, so one entry covers all of them.</p>
 <li>In a terminal, the <code>pointing</code> binary opens a full-screen UI with residual graphs, model and observation tabs, point masking, and a cancellable <code>FAUTO</code>. <code>--plain</code> gives a line editor, and a script path or stdin runs a script. The shell adds <code>APPEND</code>, <code>FLIST</code>, <code>LOO</code>, <code>G</code>, <code>INPRO</code>/<code>CALL</code> procedures and <code>GC</code> (SVG output). It drops <code>ADJUST</code>, <code>APPLY</code>, <code>CHAIN</code>, <code>CLIST</code>, <code>CORRECT</code>, <code>GDEC</code>, <code>GHA</code>, <code>GHYST</code>, <code>GMAP</code>, <code>LST</code>, <code>OPTIMAL</code>, <code>OUTL</code>, <code>PARALLEL</code>, <code>PREDICT</code>, <code>RESET</code> and <code>SHOW</code>.</li>
 <li>Add a <code>serde</code> feature. Drop the dependencies on <code>nalgebra</code>, <code>regex</code>, <code>rayon</code>, <code>bitflags</code>, <code>dirs</code>, <code>plotters</code> and <code>textplots</code>. Without <code>cli</code>, the library depends only on the celestial crates, <code>libm</code> and <code>thiserror</code>.</li>
 </ul>
-<h3 id="celestial-images-2"><a class="header" href="#celestial-images-2">celestial-images</a></h3>
+<h3 id="celestial-images-3"><a class="header" href="#celestial-images-3">celestial-images</a></h3>
 <ul>
 <li><strong>Breaking:</strong> The crate root and the module files no longer re-export anything. Import each type from the module that defines it, for example <code>celestial_images::formats::image::Image</code>, <code>celestial_images::fits::io::reader::FitsFile</code> or <code>celestial_images::xisf::reader::XisfFile</code>. <code>formats::unified</code> is split into <code>formats::{image, astro_image, pixel_data, format, kind}</code>.</li>
 <li><strong>Breaking:</strong> Removed <code>ImageWriter</code>, <code>TelescopeParams</code>, <code>formats::ImageInfo</code>, <code>FitsWriter</code>, <code>KeywordBuilder</code>, <code>FrameType</code>, <code>FitsImage</code>, <code>WcsInfo</code>, <code>HeaderParser</code>, <code>HeaderCard</code> and <code>Header::get_keyword_value</code>. Also removed: the <code>ricecomp</code> and <code>fits::util</code> modules, <code>compress_tile</code>, <code>decompress_tile</code>, the typed <code>read_column_*</code> table readers, <code>XisfFile::header</code>, <code>XisfFile::read_image_data</code>, <code>XisfFile::fits_keywords</code>, <code>XisfWriter::set_fits_keyword</code> and <code>wcs_to_xisf_properties</code>. Write files with <code>Image::save</code>, <code>Image::save_fits_compressed</code> or <code>AstroImage</code>. Set capture metadata with their <code>exposure</code>, <code>gain</code>, <code>filter</code>, <code>object</code> and <code>date_obs</code> setters. Read values with <code>Header::get</code>, table columns with <code>get_column_values</code>, and XISF pixels with <code>read_image_data_typed</code>. The <code>simd</code> feature is removed.</li>
@@ -584,7 +593,7 @@ version, so one entry covers all of them.</p>
 <li>Drop the <code>celestial-coords</code>, <code>memmap2</code> and <code>chrono</code> dependencies, and add <code>thiserror</code> and <code>wide</code>. The <code>serde</code> feature only enables <code>serde</code> in celestial-core and celestial-time.</li>
 <li>In <code>vsop2013-gen</code> and <code>elpmpp02-gen</code> (feature <code>cli</code>), <code>--threshold</code> defaults to each shipped table’s cut. <code>vsop2013-gen</code> used to require it. <code>elpmpp02-gen</code> used to default to 1e-5 while the shipped table used 1e-3. Generated tables record the command that produced them.</li>
 </ul>
-<h3 id="celestial-solver-1"><a class="header" href="#celestial-solver-1">celestial-solver</a></h3>
+<h3 id="celestial-solver-2"><a class="header" href="#celestial-solver-2">celestial-solver</a></h3>
 <ul>
 <li>First release. <code>celestial-solver</code> plate-solves an astronomical image. It takes a <code>celestial_images</code> <code>Image</code> and a <code>celestial_catalog</code> <code>Catalog</code>, and returns the image’s WCS. The WCS is a TAN projection, with SIP distortion when the fit selects it. A solve needs a position hint and a plate scale, because the solver does not search the whole sky.</li>
 <li><code>celestial_solver::solve::solve(&amp;image, &amp;catalog).run()</code> returns a <code>SolveResult</code> or a <code>SolveError</code>. The solver reads three things from the FITS or XISF header:
