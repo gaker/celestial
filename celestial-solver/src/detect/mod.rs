@@ -305,6 +305,35 @@ mod tests {
         );
     }
 
+    // A star far out of focus is a ring. It fills less of its bounding box than
+    // `min_coverage` asks by default, and noise gives it several maxima. The light is on
+    // a circle of radius 12 around (64.3, 63.8), with even noise of up to 10 on either
+    // side of 0.
+    #[test]
+    fn find_bright_stars_centres_a_wide_ring_when_it_may_be_hollow() {
+        let (w, h) = (128, 128);
+        let mut state = 5_u64;
+        let image: Vec<u16> = (0..w * h)
+            .map(|i| {
+                state = state
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
+                let r = libm::hypot((i % w) as f64 - 64.3, (i / w) as f64 - 63.8);
+                let ring = 300.0 * libm::exp(-(r - 12.0) * (r - 12.0) / 4.5);
+                (990.0 + ring) as u16 + ((state >> 33) % 21) as u16
+            })
+            .collect();
+        let params = DetectionParams {
+            min_coverage: 0.1,
+            allow_clustered: true,
+            ..DetectionParams::default()
+        };
+        let stars = find_bright_stars(&image, w, h, &params).unwrap();
+        let centers: Vec<(f64, f64)> = stars.iter().map(|s| (s.x, s.y)).collect();
+        // 0.026 and 0.084 px from the true centre.
+        assert_eq!(centers, [(64.32621737362012, 63.883524989221755)]);
+    }
+
     #[test]
     fn find_bright_stars_sorts_by_descending_flux() {
         let w = 256;
@@ -373,8 +402,7 @@ mod tests {
             .collect();
         let stars = find_bright_stars(&image, w, h, &DetectionParams::default()).unwrap();
         assert_eq!(stars.len(), 1, "u16 image should detect one star");
-        // The Gaussian is centred on (64, 64); the centroid's y is 1.4e-14 px from it.
-        assert_eq!((stars[0].x, stars[0].y), (64.0, 63.999999999999986));
+        assert_eq!((stars[0].x, stars[0].y), (64.0, 64.0));
     }
 
     #[test]
