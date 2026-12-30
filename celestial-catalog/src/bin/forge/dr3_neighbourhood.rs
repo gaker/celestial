@@ -84,7 +84,8 @@ fn check_coverage(dir: &Path, files: &[PathBuf], allow_partial_sky: bool) -> any
 
 fn read_rows(path: &Path, wanted: &HashSet<i64>) -> anyhow::Result<Vec<Row>> {
     let file = parquet_columns::open(path)?;
-    let [dr4_index, dr3_index, probable_index] = parquet_columns::find_columns(&file, &COLUMNS)?;
+    let [dr4_index, dr3_index, probable_index] =
+        parquet_columns::find_columns(file.metadata(), &COLUMNS)?;
     let mut rows = Vec::new();
     for i in 0..file.num_row_groups() {
         let group = file.get_row_group(i)?;

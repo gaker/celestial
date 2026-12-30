@@ -11,7 +11,7 @@ use crate::gaia_listing::{list_remote_files, RemoteFile};
 use crate::gaia_manifest::{
     has_size, load_manifest, plan_downloads, ManifestStore, MANIFEST_FILENAME,
 };
-use crate::gaia_tables::GaiaTable;
+use crate::gaia_tables::{GaiaTable, CDN_BASE};
 use crate::http::Downloader;
 use anyhow::Context;
 use std::fs;
@@ -19,7 +19,6 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-const CDN_BASE: &str = "https://cdn.gea.esac.esa.int/";
 const BYTES_PER_GB: f64 = 1_073_741_824.0;
 
 struct DownloadJob<'a> {

@@ -259,6 +259,7 @@ version = "0.5.0"
 dependencies = [
  "anyhow",
  "bytemuck",
+ "bytes",
  "celestial-coords",
  "celestial-core",
  "celestial-time",

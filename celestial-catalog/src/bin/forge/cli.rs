@@ -64,10 +64,24 @@ pub(crate) struct DownloadGaiaArgs {
 }
 
 #[derive(Parser)]
+#[command(group(clap::ArgGroup::new("input").required(true).args(["path", "remote"])))]
 pub(crate) struct IngestGaiaArgs {
     /// Directory searched, with its subdirectories, for GaiaSource_*.parquet files
     #[arg(long)]
-    pub(crate) path: PathBuf,
+    pub(crate) path: Option<PathBuf>,
+
+    #[arg(
+        long,
+        help = "Read only the required GaiaSource columns from ESA. Use download-gaia to keep full Parquet files"
+    )]
+    pub(crate) remote: bool,
+
+    #[arg(
+        long,
+        conflicts_with = "path",
+        help = "Read the first N remote files (use with --allow-partial-sky or --no-concat)"
+    )]
+    pub(crate) limit: Option<std::num::NonZeroUsize>,
 
     /// Magnitude limit (keep stars brighter than this)
     #[arg(long, default_value = "15.0")]
@@ -85,7 +99,7 @@ pub(crate) struct IngestGaiaArgs {
     #[arg(long)]
     pub(crate) allow_partial_sky: bool,
 
-    /// Number of threads for parallel processing (0 = all cores)
+    /// Worker threads (0 = all cores locally, up to four workers remotely)
     #[arg(short, long, default_value = "0")]
     pub(crate) threads: usize,
 }
@@ -146,4 +160,28 @@ fn parse_healpix_order(text: &str) -> Result<u32, String> {
     let order = text.parse::<u32>().map_err(|e| e.to_string())?;
     crate::build_index::check_build_order(order)?;
     Ok(order)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gaia_ingest_requires_one_source_and_limits_remote_files_only() {
+        let parse = |args: &[&str]| {
+            Cli::try_parse_from(
+                ["forge", "ingest-gaia", "--output", "out"]
+                    .into_iter()
+                    .chain(args.iter().copied()),
+            )
+        };
+        assert!(parse(&["--path", "input"]).is_ok());
+        assert!(parse(&["--remote"]).is_ok());
+        assert!(parse(&["--remote", "--limit", "1", "--no-concat"]).is_ok());
+        assert!(parse(&[]).is_err());
+        assert!(parse(&["--limit", "1"]).is_err());
+        assert!(parse(&["--path", "input", "--remote"]).is_err());
+        assert!(parse(&["--path", "input", "--limit", "1"]).is_err());
+        assert!(parse(&["--remote", "--limit", "0"]).is_err());
+    }
 }

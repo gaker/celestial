@@ -12,9 +12,9 @@ use celestial_catalog::query::catalog::{
 use parquet::basic::Type as PhysicalType;
 use parquet::data_type::{DoubleType, FloatType, Int64Type};
 use parquet::file::reader::{FileReader, RowGroupReader};
-use parquet::file::serialized_reader::SerializedFileReader;
-use std::fs::File;
 use std::path::Path;
+
+mod remote;
 
 // Gaia DR4 positions are given at epoch J2017.5. A row's ref_epoch must equal it.
 pub(crate) const GAIA_DR4_EPOCH: f64 = 2017.5;
@@ -92,7 +92,7 @@ struct RowGroup {
 }
 
 pub(crate) struct GaiaReader {
-    file: SerializedFileReader<File>,
+    file: Box<dyn FileReader>,
     indices: ColumnIndices,
     mag_limit: f32,
     next_group: usize,
@@ -103,10 +103,13 @@ pub(crate) struct GaiaReader {
 
 impl GaiaReader {
     pub(crate) fn open(path: &Path, mag_limit: f32) -> anyhow::Result<Self> {
-        let file = parquet_columns::open(path)?;
-        let indices = ColumnIndices(parquet_columns::find_columns(&file, &COLUMNS)?);
+        Self::from_file(parquet_columns::open(path)?, mag_limit)
+    }
+
+    fn from_file(file: impl FileReader + 'static, mag_limit: f32) -> anyhow::Result<Self> {
+        let indices = ColumnIndices(parquet_columns::find_columns(file.metadata(), &COLUMNS)?);
         Ok(Self {
-            file,
+            file: Box::new(file),
             indices,
             mag_limit,
             next_group: 0,

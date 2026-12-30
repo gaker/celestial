@@ -5,6 +5,10 @@ version, so one entry covers all of them.
 
 ## Unreleased
 
+### celestial-catalog
+
+- `forge ingest-gaia --remote` reads nine Gaia DR4 columns directly from ESA. Use `forge download-gaia` to keep the full Parquet files for local builds.
+
 ### celestial-images
 
 - The default `parallel` feature now includes `detect`. Find stars in an `Image` or a pixel slice, read or subtract rows of the spatial background, and reuse the model when changing detection thresholds on the same frame.

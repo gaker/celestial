@@ -29,6 +29,7 @@ memmap2.workspace = true
 thiserror.workspace = true
 
 # CLI and pipeline dependencies (only needed for the forge and query-catalog binaries)
+bytes = { workspace = true, optional = true }
 anyhow = { workspace = true, optional = true }
 clap = { workspace = true, optional = true }
 flate2 = { workspace = true, optional = true }
@@ -48,4 +49,4 @@ tempfile.workspace = true
 default = []
 # Exposes query::test_support, which writes small catalog files, to sibling crates' tests
 test-support = []
-cli = ["dep:anyhow", "dep:clap", "dep:flate2", "dep:rayon", "dep:indicatif", "dep:serde", "dep:serde_json", "dep:reqwest", "dep:quick-xml", "dep:md-5", "dep:parquet"]
+cli = ["dep:bytes", "dep:anyhow", "dep:clap", "dep:flate2", "dep:rayon", "dep:indicatif", "dep:serde", "dep:serde_json", "dep:reqwest", "dep:quick-xml", "dep:md-5", "dep:parquet"]

@@ -4,7 +4,8 @@
 use anyhow::Context;
 use parquet::basic::Type as PhysicalType;
 use parquet::data_type::DataType;
-use parquet::file::reader::{FileReader, RowGroupReader};
+use parquet::file::metadata::ParquetMetaData;
+use parquet::file::reader::RowGroupReader;
 use parquet::file::serialized_reader::SerializedFileReader;
 use std::fs::File;
 use std::path::Path;
@@ -18,10 +19,10 @@ pub(crate) fn open(path: &Path) -> anyhow::Result<SerializedFileReader<File>> {
 // The schema positions of `columns`, in order. Each must be a top-level column of the given
 // physical type.
 pub(crate) fn find_columns<const N: usize>(
-    file: &SerializedFileReader<File>,
+    metadata: &ParquetMetaData,
     columns: &[(&str, PhysicalType); N],
 ) -> anyhow::Result<[usize; N]> {
-    let schema = file.metadata().file_metadata().schema_descr();
+    let schema = metadata.file_metadata().schema_descr();
     let mut indices = [0; N];
     for (slot, &(name, physical)) in indices.iter_mut().zip(columns) {
         let index = schema

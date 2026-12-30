@@ -4,6 +4,7 @@
 
 use crate::gaia_coverage::{Naming, DR3_NEIGHBOURHOOD_FILES, GAIA_SOURCE_FILES};
 
+pub(crate) const CDN_BASE: &str = "https://cdn.gea.esac.esa.int/";
 const BUCKET_URL: &str = "https://gaia-dr4.eu-1.cdn77-storage.com/";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]

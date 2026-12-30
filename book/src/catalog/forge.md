@@ -7,21 +7,21 @@ catalog you built and checked yourself.
 
 ## Before you start
 
-The download is the slow part, and it needs a lot of disk:
+Choose how to read the 2,813 GaiaSource Parquet files.
 
-- **The download is 609 GB** from ESA: 581 GB of Gaia source files in
-  2,813 parquet files, and the 28 GB table that links Hipparcos stars to
-  Gaia DR4. At a steady 100 Mbit/s that's about 14 hours.
-- **The build needs about 680 GB of disk**: the source files, plus about
-  70 GB of working files at magnitude 18.5. The Gaia ingest and the
-  merged file are 23.3 GB each, and `build-index` writes a third file of
-  that size while it sorts.
+- **Read columns from ESA** with `forge ingest-gaia --remote`. This
+  fetches the footer and nine columns from each file and keeps only the
+  resulting star records on disk. Allow about 100 GB of disk for a build
+  at magnitude 18.5, including the 28 GB Hipparcos cross-match table.
+- **Keep the full files** with `forge download-gaia`. This is useful for
+  repeated builds with different magnitude limits or for working offline.
+  The source files take 581 GB and the cross-match table takes 28 GB.
+  Allow about 680 GB of disk including working files.
 
-After that, the build is quick. The Gaia ingest reads only the eight
-columns forge needs out of each file's 127, so it went through all 2.0
-billion rows in about a minute on a 16-core Mac. Building each of the
-three pre-built files from the merged file took 94 to 118 seconds, so you
-can try several orders and caps without repeating the earlier steps.
+Both builds need about 70 GB of working space at magnitude 18.5. The Gaia
+ingest and merged file are 23.3 GB each, and `build-index` writes a third
+file of that size while it sorts. You can try several orders and caps
+with the same merged file.
 
 ## The steps
 
@@ -29,10 +29,10 @@ Install `forge` with the `cli` feature, as [Get a Catalog
 File](./get-a-catalog.md#install-the-command-line-tools) shows. The build
 runs in five steps:
 
-1. `download-gaia` fetches the Gaia DR4 source files and the table that
-   links Hipparcos stars to them.
-2. `ingest-gaia` reads them and keeps the stars brighter than a magnitude
-   limit.
+1. `download-gaia` fetches the table that links Hipparcos stars to Gaia
+   DR4 and, optionally, the full GaiaSource files.
+2. `ingest-gaia` reads GaiaSource locally or from ESA and keeps stars
+   down to a magnitude limit.
 3. `ingest-hipparcos` reads the Hipparcos catalog, links its stars to
    Gaia, and moves its positions to the Gaia epoch, J2017.5.
 4. `merge` combines the two and drops the Gaia or Hipparcos copy of each
@@ -47,6 +47,9 @@ The ingest steps write to one working directory, and `merge` and
 directory.
 
 ## Download Gaia DR4
+
+Skip the first command if you plan to use `--remote`. Both workflows
+need the second command for Hipparcos.
 
 ```sh
 forge download-gaia --output /data/gaia/GaiaSource
@@ -86,21 +89,42 @@ listing anyway.
 
 ## Ingest Gaia
 
+Run this command to read directly from ESA.
+
+```sh
+forge ingest-gaia --remote --output /data/work --mag-limit 18.5
+```
+
+Each worker reads the Parquet footer to locate the columns and fetches
+their compressed bytes with HTTP range requests. It checks the returned
+byte ranges, file size and ETag against the listing. A server that
+ignores a range request causes an error. Whole-file MD5 verification
+requires a full download.
+
+To try one file, add `--limit 1 --no-concat`. Rerun without those two
+options to finish the sky. Keep `gaia_remote_sources.json` with the
+parts so the next run can check that their source files haven't changed.
+If you switch between remote and local input mid-build, use a separate
+working directory.
+
+Use the following command if you downloaded the full files.
+
 ```sh
 forge ingest-gaia --path /data/gaia/GaiaSource --output /data/work --mag-limit 18.5
 ```
 
-This keeps every Gaia star brighter than G 18.5 and writes them to
-`/data/work/gaia_ingest.bin`. It finds the files anywhere under `--path`,
-so ESA's region folders can stay as they are. The pre-built files used
-18.5, which keeps 416 million stars. The default limit is 15.0. Each half magnitude fainter
-adds a lot of stars, so pick the faintest limit you need rather than the
-faintest you can store.
+Local ingestion finds files anywhere under `--path`, so ESA's region
+folders can stay as they are. Both commands keep stars down to G 18.5
+and write them to `/data/work/gaia_ingest.bin`. The pre-built files used
+18.5, which keeps 416 million stars. The default limit is 15.0. Each
+half magnitude fainter adds a lot of stars, so pick the faintest limit
+you need.
 
-The command processes files in parallel, one per core unless you pass
-`--threads`. It writes a part file for each input file and joins them at
-the end, deleting the parts. If a run stops partway, the next run skips
-every input file that already has a part file. A file fails if one of
+By default, the command runs one worker per core, capped at four workers
+for remote input. Set `--threads` to change this. Each worker writes
+a part file per input. The command joins them at the end and deletes
+the parts. On a rerun, it checks each part's length, epoch and magnitude
+limit before skipping the corresponding input. A file fails if one of
 its rows has a `ref_epoch` other than J2017.5, since forge stores every
 place at that epoch. If a file fails to
 read, the command lists it in `failed_files.log` and

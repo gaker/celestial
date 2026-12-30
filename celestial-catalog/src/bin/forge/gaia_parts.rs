@@ -23,12 +23,6 @@ pub(crate) fn part_path(input: &Path, output_dir: &Path) -> Option<PathBuf> {
     Some(output_dir.join(format!("{PART_PREFIX}{stem}.bin")))
 }
 
-pub(crate) fn part_exists(input: &Path, output_dir: &Path) -> bool {
-    part_path(input, output_dir)
-        .and_then(|path| fs::metadata(path).ok())
-        .is_some_and(|meta| meta.len() > 0)
-}
-
 // Writes the reader's rows to `output` through a temporary file, so an interrupted run leaves
 // no part file that a later run would take as complete.
 pub(crate) fn write_part(
@@ -123,7 +117,7 @@ fn check_part_coverage(
     )
 }
 
-fn collect_part_files(output_dir: &Path) -> anyhow::Result<Vec<PathBuf>> {
+pub(crate) fn collect_part_files(output_dir: &Path) -> anyhow::Result<Vec<PathBuf>> {
     let mut files = Vec::new();
     for entry in fs::read_dir(output_dir)? {
         let path = entry?.path();
@@ -172,7 +166,7 @@ fn total_records(parts: &[PathBuf], mag_limit: f32) -> anyhow::Result<u64> {
 
 // open_path checks the magic, the version and the claimed count against the file length.
 // Part files written before they had a header fail the magic check.
-fn read_part_header(path: &Path, mag_limit: f32) -> anyhow::Result<Header> {
+pub(crate) fn read_part_header(path: &Path, mag_limit: f32) -> anyhow::Result<Header> {
     let (header, _) = intermediate::open_path(path, Kind::Gaia).with_context(|| {
         format!(
             "{path:?} is not a part file of this version; delete the {PART_PREFIX}*.bin files \

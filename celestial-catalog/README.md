@@ -169,11 +169,10 @@ If you use the pre-built catalog in published work, please cite Gaia DR4 per ESA
 
 ## Build the catalog from source
 
-Start with a pre-built file if you can. Building your own means
-downloading 609 GB from ESA, 581 GB of it the 2,813 Gaia source files, and
-needs about 680 GB of disk in all, with the working files. The `forge` binary runs the
-pipeline in five steps: download, ingest Gaia, ingest Hipparcos, merge and
-index. Every subcommand takes `--verbose` (`-v`) and `--help`.
+At magnitude 18.5, allow about 100 GB of disk if you read GaiaSource
+columns from ESA, or 680 GB if you keep the full Parquet files. The
+`forge` binary runs the pipeline in five steps. Every subcommand takes
+`--verbose` (`-v`) and `--help`.
 
 The ingest steps write to one working directory, and `merge` and
 `build-index` read from it. The examples use `/path/to/workdir`.
@@ -185,7 +184,8 @@ forge download-gaia --output /path/to/gaia/GaiaSource
 forge download-gaia --table dr3-neighbourhood --output /path/to/gaia/Dr3Neighbourhood
 ```
 
-The first command fetches the source catalog. The second fetches
+The first command saves all 581 GB of GaiaSource files for local reuse.
+Skip it if you plan to use `--remote` in step 2. The second command fetches
 `Dr3Neighbourhood` (28 GB), which step 3 needs to link Hipparcos stars to
 DR4. Files keep ESA's layout, `data/region=<region>/sector_<sector>/`.
 
@@ -208,6 +208,19 @@ files cover the sky, and stops if ESA's listing leaves a gap.
 
 ### Step 2: Ingest Gaia
 
+This command fetches the nine columns needed for ingestion.
+
+```sh
+forge ingest-gaia --remote --output /path/to/workdir --mag-limit 18.5
+```
+
+For a trial, add `--limit 1 --no-concat`. Keep `gaia_remote_sources.json`
+with the parts when resuming. Remote ingestion checks the file size,
+ETag and returned byte ranges. See the [forge guide](../book/src/catalog/forge.md)
+for disk requirements and download options.
+
+Use this command to read the full files you saved in step 1.
+
 ```sh
 forge ingest-gaia \
     --path /path/to/gaia/GaiaSource \
@@ -215,8 +228,9 @@ forge ingest-gaia \
     --mag-limit 18.5
 ```
 
-`--mag-limit` defaults to 15.0. The pre-built catalog uses 18.5. Optional
-flags: `--threads` (`-t`, default 0 for all cores) and `--no-concat`, which
+`--mag-limit` defaults to 15.0. The pre-built catalog uses 18.5.
+Set `--threads` (`-t`) to change the default of one worker per core,
+capped at four for remote reads. The `--no-concat` flag
 keeps the per-file `gaia_part_*.bin` files and skips writing
 `gaia_ingest.bin`. Ingest finds the files anywhere under `--path`, and reads
 only the nine columns it needs, so it goes through all 2.0 billion rows in
@@ -231,7 +245,7 @@ way. To build from part of the sky, such as a `--limit` download, pass
 run that joins the parts checks them. Neither flag allows a file that appears
 twice or a region that overlaps another.
 
-Ingest skips any input file whose `gaia_part_*.bin` file already exists in
+Ingest skips input files with a valid `gaia_part_*.bin` file in
 `--output`, so an interrupted run picks up where it stopped. A finished run
 deletes the part files. To change `--mag-limit` after an interrupted run,
 delete the leftover `gaia_part_*.bin` files first, because ingest refuses to
