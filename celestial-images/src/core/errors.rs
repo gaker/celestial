@@ -22,6 +22,9 @@ pub enum ImageError {
     #[error("Invalid dimensions: {0}")]
     InvalidDimensions(String),
 
+    #[error("Image memory allocation failed: {0}")]
+    Allocation(#[from] std::collections::TryReserveError),
+
     #[error("Invalid input: {0}")]
     InvalidInput(String),
 
